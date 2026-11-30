@@ -6,7 +6,7 @@ require (
 	github.com/compforge/codegraph v0.17.12-0.20261130060022-4e56a2d516e5
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.104.0
+	github.com/compforge/repokit/toolkit/go v0.105.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.35.0

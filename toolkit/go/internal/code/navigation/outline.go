@@ -45,6 +45,35 @@ type OutlineReport struct {
 	Diagnostics []cg.Diagnostic `json:"diagnostics,omitempty"`
 }
 
+// EntriesInRange selects declarations intersecting the inclusive, one-based line
+// range in path, plus their ancestors. Invalid or unmatched ranges select nothing.
+// +spec=Filtering a range preserves source order and owner context without modifying the original outline or including unrelated siblings.
+func (r OutlineReport) EntriesInRange(path string, firstLine, lastLine int) []*OutlineEntry {
+	if firstLine < 1 || lastLine < firstLine {
+		return nil
+	}
+	var selectEntries func([]*OutlineEntry) []*OutlineEntry
+	selectEntries = func(entries []*OutlineEntry) []*OutlineEntry {
+		var selected []*OutlineEntry
+		for _, entry := range entries {
+			children := selectEntries(entry.Children)
+			loc := entry.Location
+			end := loc.EndLine
+			if end > loc.Line && loc.EndColumn == 1 {
+				end-- // The end of a CodeGraph location is exclusive.
+			}
+			intersects := loc.Path == path && loc.Line <= lastLine && end >= firstLine
+			if intersects || len(children) > 0 {
+				match := *entry
+				match.Children = children
+				selected = append(selected, &match)
+			}
+		}
+		return selected
+	}
+	return selectEntries(r.Entries)
+}
+
 func Outline(ctx context.Context, req analysis.InputRequest, target OutlineTarget) (OutlineReport, error) {
 	if err := target.validate(); err != nil {
 		return OutlineReport{}, err
@@ -214,8 +243,8 @@ func outlineEntries(ctx context.Context, children map[string][]cg.Node, nodes []
 		}
 		seen[n.ID] = true
 		signature := n.Signature
-		if n.Kind == cg.Variable || n.Kind == cg.Constant || n.Language == "python" && (n.Kind == cg.Field || n.Kind == cg.Property) {
-			// Binding headers can include the entire initializer.
+		if n.Language == "python" && (n.Kind == cg.Variable || n.Kind == cg.Constant || n.Kind == cg.Field || n.Kind == cg.Property) {
+			// Python chained and unpacked assignments can share a header across distinct bindings.
 			signature = ""
 		}
 		members := children[n.ID]
