@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/forge/internal/listing"
 	"github.com/compforge/repokit/toolkit/go/forge/internal/transport"
 	"github.com/compforge/repokit/toolkit/go/forge/model"
 	"github.com/compforge/repokit/toolkit/go/forge/pr"
@@ -20,6 +21,7 @@ type PullRequest = pr.PullRequest
 type CreateRequest = pr.CreateRequest
 type UpdateRequest = pr.UpdateRequest
 type PullRequests struct {
+	Listed     listing.Publish
 	Connection *transport.Client
 	Mutate     func(context.Context, model.Key, func() (pr.PullRequest, error)) (pr.PullRequest, error)
 }
@@ -30,6 +32,7 @@ type githubPR struct {
 	Number             int
 	Title, Body, State string
 	URL                string `json:"html_url"`
+	MergeCommit        string `json:"merge_commit_sha"`
 	Merged             bool
 	MergedAt           *string `json:"merged_at"`
 	Draft              bool
@@ -40,6 +43,7 @@ type githubPR struct {
 		}
 	}
 	Base struct {
+		SHA  string
 		Ref  string
 		Repo struct {
 			Name string `json:"full_name"`
@@ -62,10 +66,15 @@ func (c *PullRequests) decodePR(ctx context.Context, repository string, data jso
 	pr.SHA = wire.Head.SHA
 	pr.SourceBranch = wire.Head.Ref
 	pr.TargetBranch = wire.Base.Ref
+	pr.BaseSHA = wire.Base.SHA
 	pr.SourceRepository = c.Connection.Repository(wire.Head.Repo.Name)
 	pr.Draft = wire.Draft
 	if wire.Merged || wire.MergedAt != nil {
 		pr.State = "merged"
+		pr.MergeCommitSHA = wire.MergeCommit
+		if wire.MergedAt != nil {
+			pr.MergedAt = *wire.MergedAt
+		}
 	}
 	if wire.Base.Repo.Name != "" && wire.Base.Repo.Name != repository {
 		return pr, errors.New("PR target repository mismatch")
@@ -75,6 +84,26 @@ func (c *PullRequests) decodePR(ctx context.Context, repository string, data jso
 		return pr, errors.New("invalid PR response")
 	}
 	return pr, nil
+}
+
+func listedFields(row map[string]json.RawMessage) listing.Fields {
+	var head, base map[string]json.RawMessage
+	// Nested types have already been validated by decodePR.
+	_ = json.Unmarshal(row["head"], &head)
+	_ = json.Unmarshal(row["base"], &base)
+	return listing.Fields{
+		Lifecycle:        string(row["state"]) == `"open"` || listing.Present(row, "merged_at") || listing.Present(row, "merged"),
+		Title:            listing.Present(row, "title"),
+		Body:             listing.Present(row, "body"),
+		Draft:            listing.Present(row, "draft"),
+		Head:             listing.Present(head, "sha"),
+		SourceBranch:     listing.Present(head, "ref"),
+		SourceRepository: listing.Present(head, "repo"),
+		TargetBranch:     listing.Present(base, "ref"),
+		Base:             listing.Present(base, "sha"),
+		MergedAt:         listing.Present(row, "merged_at"),
+		MergeCommit:      listing.Present(row, "merge_commit_sha"),
+	}
 }
 
 func (c *PullRequests) Get(ctx context.Context, repository string, number int) (result PullRequest, err error) {
@@ -126,6 +155,15 @@ func (c *PullRequests) List(ctx context.Context, repository, state, source, bran
 			}
 			if state != "all" && pr.State != state || source != "" && pr.SourceRepository.Path != source || branch != "" && pr.SourceBranch != branch {
 				continue
+			}
+			if c.Listed != nil {
+				var fields map[string]json.RawMessage
+				if err := json.Unmarshal(row, &fields); err != nil {
+					return nil, err
+				}
+				if err := c.Listed(ctx, pr, listedFields(fields)); err != nil {
+					return nil, err
+				}
 			}
 			result = append(result, pr)
 		}

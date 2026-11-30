@@ -12,13 +12,13 @@ import (
 	"github.com/compforge/repokit/toolkit/go/forge/model"
 )
 
-func (c *Comments) graphql(ctx context.Context, query string, variables map[string]any, dest any, write bool) error {
+func graphql(ctx context.Context, connection *transport.Client, query string, variables map[string]any, dest any, write bool) error {
 	var response struct {
 		Data   json.RawMessage   `json:"data"`
 		Errors []json.RawMessage `json:"errors"`
 	}
-	endpoint := strings.TrimSuffix(c.Connection.Base(), "/v3") + "/graphql"
-	if err := c.Connection.RequestURL(ctx, http.MethodPost, endpoint, map[string]any{"query": query, "variables": variables}, &response, write); err != nil {
+	endpoint := strings.TrimSuffix(connection.Base(), "/v3") + "/graphql"
+	if err := connection.RequestURL(ctx, http.MethodPost, endpoint, map[string]any{"query": query, "variables": variables}, &response, write); err != nil {
 		return err
 	}
 	var err error
@@ -73,7 +73,7 @@ func (c *Comments) githubThreads(ctx context.Context, key model.Key) ([]githubTh
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
-		if err := c.graphql(ctx, query, map[string]any{"owner": owner, "name": name, "number": key.Number, "cursor": cursor}, &data, false); err != nil {
+		if err := graphql(ctx, c.Connection, query, map[string]any{"owner": owner, "name": name, "number": key.Number, "cursor": cursor}, &data, false); err != nil {
 			return nil, err
 		}
 		if data.Repository == nil || data.Repository.PR == nil {
