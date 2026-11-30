@@ -1,0 +1,69 @@
+package repokit_test
+
+import (
+	"context"
+	"reflect"
+	"testing"
+
+	cg "github.com/compforge/codegraph"
+	"github.com/compforge/repokit/toolkit/go"
+)
+
+// +case=The file groups a same-file receiver once; selecting its type adds only methods belonging to that package.
+func TestCodeOutlineGoMembers(t *testing.T) {
+	root := fixture(t)
+	put(t, root, "pkg/box.go", "package box\ntype Box struct { Value int }\nfunc Free() {}\nfunc (Box) Get() {}\n")
+	put(t, root, "pkg/methods.go", "package box\nfunc (*Box) Set() {}")
+	put(t, root, "other/box.go", "package box\ntype Box struct{}\nfunc (Box) Other() {}\n")
+	input := repokit.InputRequest{Repository: root}
+	target := repokit.OutlineTarget{Path: "pkg/box.go"}
+	r, err := repokit.CodeOutline(context.Background(), input, target)
+	if err != nil || len(r.Entries) != 2 || r.Entries[0].Name != "Box" || r.Entries[1].Name != "Free" {
+		t.Fatalf("file: %+v, %v", r, err)
+	}
+	box := r.Entries[0]
+	if len(box.Children) != 2 || box.Children[0].Name != "Value" || box.Children[1].Name != "Get" {
+		t.Fatalf("file members: %+v", box.Children)
+	}
+	target.Line, target.Column = box.NameLocation.Line, box.NameLocation.Column
+	r, err = repokit.CodeOutline(context.Background(), input, target)
+	if err != nil || len(r.Entries) != 1 || len(r.Entries[0].Children) != 3 {
+		t.Fatalf("type: %+v, %v", r, err)
+	}
+	if set := r.Entries[0].Children[2]; set.Name != "Set" || set.Location.Path != "pkg/methods.go" || set.Location.Line != 2 {
+		t.Fatalf("external method: %+v", set)
+	}
+}
+
+// +case=An existing graph can be projected without any repository checkout. Same-named nested declarations retain distinct owners.
+func TestOutlineFromGraph(t *testing.T) {
+	const source = "class A:\n    class Inner:\n        flag = 'secret'\n        def first(self): pass\nclass B:\n    class Inner:\n        def second(self): pass\n"
+	ctx := context.Background()
+	g, _, err := cg.Build(ctx, "review-before", []cg.Document{{Path: "nested.py", Content: []byte(source)}}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := repokit.OutlineFromGraph(ctx, g, repokit.OutlineTarget{Path: "nested.py"})
+	if err != nil || r.Snapshot != "review-before" || len(r.Entries) != 2 {
+		t.Fatalf("file: %+v, %v", r, err)
+	}
+	for _, root := range r.Entries {
+		if len(root.Children) != 1 || root.Children[0].Name != "Inner" {
+			t.Fatalf("missing nested type: %+v", root)
+		}
+		inner := root.Children[0]
+		focused, err := repokit.OutlineFromGraph(ctx, g, repokit.OutlineTarget{Path: "nested.py", Line: inner.NameLocation.Line, Column: inner.NameLocation.Column})
+		if err != nil || len(focused.Entries) != 1 || !reflect.DeepEqual(focused.Entries[0], inner) {
+			t.Fatalf("wrong owner: %+v, %v", focused, err)
+		}
+	}
+	a, b := r.Entries[0].Children[0].Children, r.Entries[1].Children[0].Children
+	if len(a) != 2 || a[0].Name != "flag" || a[0].Signature != "" || a[1].Name != "first" || len(b) != 1 || b[0].Name != "second" {
+		t.Fatalf("unexpected members: %+v, %+v", a, b)
+	}
+	for _, target := range []repokit.OutlineTarget{{Path: "../nested.py"}, {Path: "nested.py", Line: 1}, {Path: "nested.py", Line: 7, Column: 13}, {Path: "absent.py"}} {
+		if _, err := repokit.OutlineFromGraph(ctx, g, target); err == nil {
+			t.Errorf("accepted %+v", target)
+		}
+	}
+}

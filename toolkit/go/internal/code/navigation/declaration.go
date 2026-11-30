@@ -64,8 +64,17 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 		}
 		return report, nil, fmt.Errorf("file %q omitted from code graph", req.Path)
 	}
+	target, err := declarationAt(result.Graph, req, description, kinds...)
+	if err != nil {
+		return report, nil, err
+	}
+	report.Target = target
+	return report, result.Graph, nil
+}
+
+func declarationAt(graph *cg.Graph, req Position, description string, kinds ...cg.NodeKind) (cg.Node, error) {
 	var target cg.Node
-	for _, n := range result.Graph.Find(req.Path, "", "") {
+	for _, n := range graph.Find(req.Path, "", "") {
 		if !slices.Contains(kinds, n.Kind) {
 			continue
 		}
@@ -74,13 +83,12 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 			continue
 		}
 		if target.ID != "" {
-			return report, nil, fmt.Errorf("ambiguous declaration at %s:%d:%d", req.Path, req.Line, req.Column)
+			return cg.Node{}, fmt.Errorf("ambiguous declaration at %s:%d:%d", req.Path, req.Line, req.Column)
 		}
 		target = n
 	}
 	if target.ID == "" {
-		return report, nil, fmt.Errorf("no indexed %s declaration name at %s:%d:%d", description, req.Path, req.Line, req.Column)
+		return cg.Node{}, fmt.Errorf("no indexed %s declaration name at %s:%d:%d", description, req.Path, req.Line, req.Column)
 	}
-	report.Target = target
-	return report, result.Graph, nil
+	return target, nil
 }

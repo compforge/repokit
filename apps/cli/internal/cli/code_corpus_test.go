@@ -21,6 +21,15 @@ type corpusCall struct {
 	sites          []string
 }
 
+type corpusOutline struct {
+	file                 string
+	typeKind             cg.NodeKind
+	clock, gauge         string
+	clockTick, gaugeTick string
+	poll, sample         string
+	externalReset        string
+}
+
 type corpusHierarchy struct {
 	at       string
 	parents  []string
@@ -109,19 +118,79 @@ func checkCorpusCalls(t *testing.T, root, home string, pair corpusCall, knownExt
 	}
 }
 
+// +case=File and type outlines preserve declaration order and distinguish same-named methods by position. A Go receiver in a different file appears only in its type outline.
+func checkCorpusOutline(t *testing.T, root, home string, want corpusOutline) {
+	t.Helper()
+	var file repokit.OutlineReport
+	codeQuery(t, root, home, &file, "outline", "--file", want.file)
+	if file.Path != want.file || len(file.Entries) != 4 {
+		t.Fatalf("file outline %s: got path %q and %d roots, want four roots", want.file, file.Path, len(file.Entries))
+	}
+	check := func(entry *repokit.OutlineEntry, kind cg.NodeKind, name, at string) {
+		t.Helper()
+		if entry == nil {
+			t.Fatalf("missing %s %s at %s", kind, name, at)
+		}
+		if pos := corpusPosition(t, entry.NameLocation); pos != at || entry.Kind != kind || entry.Name != name {
+			t.Fatalf("got %s %s at %s, want %s %s at %s", entry.Kind, entry.Name, pos, kind, name, at)
+		}
+	}
+	tick := "tick"
+	if want.typeKind == cg.Struct {
+		tick = "Tick"
+	}
+	for i, typ := range []struct{ name, at, tickAt string }{{"Clock", want.clock, want.clockTick}, {"Gauge", want.gauge, want.gaugeTick}} {
+		entry := file.Entries[i]
+		check(entry, want.typeKind, typ.name, typ.at)
+		if len(entry.Children) != 1 {
+			t.Fatalf("file view: %s has %d members, want only %s", typ.name, len(entry.Children), tick)
+		}
+		check(entry.Children[0], cg.Method, tick, typ.tickAt)
+
+		var focused repokit.OutlineReport
+		codeQuery(t, root, home, &focused, "outline", "--at", corpusPosition(t, entry.NameLocation))
+		if len(focused.Entries) != 1 {
+			t.Fatalf("type view: got %d roots for %s", len(focused.Entries), typ.name)
+		}
+		check(focused.Entries[0], want.typeKind, typ.name, typ.at)
+		members := focused.Entries[0].Children
+		count := 1
+		if typ.name == "Clock" && want.externalReset != "" {
+			count++
+		}
+		if len(members) != count {
+			t.Fatalf("type view: %s has %d members, want %d", typ.name, len(members), count)
+		}
+		check(members[0], cg.Method, tick, typ.tickAt)
+		if count == 2 {
+			check(members[1], cg.Method, "Reset", want.externalReset)
+		}
+	}
+	check(file.Entries[2], cg.Function, "poll", want.poll)
+	check(file.Entries[3], cg.Function, "sample", want.sample)
+}
+
 // +case=The public CLI distinguishes unused declarations from cross-file uses and preserves language-specific type relations.
 func TestCodeCorpus(t *testing.T) {
 	for _, tc := range []struct {
 		language           string
 		imports, receiver  corpusCall
 		knownReceiverExtra map[string]string
+		outline            corpusOutline
 		hierarchy          []corpusHierarchy
 		idleAt, idleName   string
 	}{
 		{
-			language:  "go",
-			imports:   corpusCall{"app.go:8:6", "tasks/jobs.go:3:6", []string{"app.go:9:2", "app.go:10:2"}},
-			receiver:  corpusCall{"bound.go:9:6", "bound.go:6:14", []string{"bound.go:9:24"}},
+			language: "go",
+			imports:  corpusCall{"app.go:8:6", "tasks/jobs.go:3:6", []string{"app.go:9:2", "app.go:10:2"}},
+			receiver: corpusCall{"bound.go:9:6", "bound.go:6:14", []string{"bound.go:9:24"}},
+			outline: corpusOutline{
+				file: "bound.go", typeKind: cg.Struct,
+				clock: "bound.go:3:6", gauge: "bound.go:4:6",
+				clockTick: "bound.go:6:14", gaugeTick: "bound.go:7:14",
+				poll: "bound.go:9:6", sample: "bound.go:10:6",
+				externalReset: "clock.go:3:14",
+			},
 			hierarchy: []corpusHierarchy{{"types.go:4:6", []string{"extends Reader"}, nil}, {"types.go:9:6", nil, nil}},
 			idleAt:    "tasks/jobs.go:4:6", idleName: "Idle",
 		},
@@ -130,13 +199,25 @@ func TestCodeCorpus(t *testing.T) {
 			imports:            corpusCall{"app.py:4:5", "tasks.py:1:5", []string{"app.py:5:5", "app.py:6:5"}},
 			receiver:           corpusCall{"bound.py:9:5", "bound.py:2:9", []string{"bound.py:10:5"}},
 			knownReceiverExtra: map[string]string{"callers": "bound.py:12:5 at bound.py:13:5", "callees": "bound.py:6:9 at bound.py:10:5"},
-			hierarchy:          []corpusHierarchy{{"types_demo.py:4:7", []string{"extends Root"}, []string{"extends Leaf"}}},
-			idleAt:             "tasks.py:4:5", idleName: "idle",
+			outline: corpusOutline{
+				file: "bound.py", typeKind: cg.Class,
+				clock: "bound.py:1:7", gauge: "bound.py:5:7",
+				clockTick: "bound.py:2:9", gaugeTick: "bound.py:6:9",
+				poll: "bound.py:9:5", sample: "bound.py:12:5",
+			},
+			hierarchy: []corpusHierarchy{{"types_demo.py:4:7", []string{"extends Root"}, []string{"extends Leaf"}}},
+			idleAt:    "tasks.py:4:5", idleName: "idle",
 		},
 		{
-			language:  "typescript",
-			imports:   corpusCall{"app.ts:4:17", "tasks.ts:1:17", []string{"app.ts:5:3", "app.ts:6:3"}},
-			receiver:  corpusCall{"bound.ts:4:10", "bound.ts:1:15", []string{"bound.ts:4:27"}},
+			language: "typescript",
+			imports:  corpusCall{"app.ts:4:17", "tasks.ts:1:17", []string{"app.ts:5:3", "app.ts:6:3"}},
+			receiver: corpusCall{"bound.ts:4:10", "bound.ts:1:15", []string{"bound.ts:4:27"}},
+			outline: corpusOutline{
+				file: "bound.ts", typeKind: cg.Class,
+				clock: "bound.ts:1:7", gauge: "bound.ts:2:7",
+				clockTick: "bound.ts:1:15", gaugeTick: "bound.ts:2:15",
+				poll: "bound.ts:4:10", sample: "bound.ts:5:10",
+			},
 			hierarchy: []corpusHierarchy{{"types.ts:2:7", []string{"implements Reader"}, []string{"extends FileStream"}}},
 			idleAt:    "tasks.ts:2:10", idleName: "idle",
 		},
@@ -147,6 +228,7 @@ func TestCodeCorpus(t *testing.T) {
 				t.Fatal(err)
 			}
 			gitCommand(t, root, "init", "-q")
+			t.Run("outline", func(t *testing.T) { checkCorpusOutline(t, root, home, tc.outline) })
 			t.Run("import_alias", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.imports, nil) })
 			t.Run("typed_receiver", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.receiver, tc.knownReceiverExtra) })
 			t.Run("unused_callers", func(t *testing.T) {

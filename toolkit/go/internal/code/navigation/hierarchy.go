@@ -7,6 +7,8 @@ import (
 	cg "github.com/compforge/codegraph"
 )
 
+var typeKinds = []cg.NodeKind{cg.Class, cg.Interface, cg.Struct, cg.Type, cg.TypeAlias, cg.Trait, cg.Record, cg.Enum, cg.Union}
+
 type Direction string
 
 const (
@@ -52,7 +54,7 @@ func Hierarchy(ctx context.Context, req HierarchyRequest) (HierarchyReport, erro
 	if req.Direction == "" {
 		req.Direction = Both
 	}
-	decl, graph, err := resolve(ctx, req.Position, "type", cg.Class, cg.Interface, cg.Struct, cg.Type, cg.TypeAlias, cg.Trait, cg.Record, cg.Enum, cg.Union)
+	decl, graph, err := resolve(ctx, req.Position, "type", typeKinds...)
 	report := HierarchyReport{Declaration: decl, Direction: req.Direction}
 	if err != nil {
 		return report, err

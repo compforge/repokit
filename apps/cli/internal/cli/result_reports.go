@@ -119,6 +119,9 @@ func describeResult(r *commandResult, data any) {
 			r.Summary = fmt.Sprintf("%d static call site(s) for %s", len(v.Callers), v.Target.QualifiedName)
 		}
 		r.symbolDiagnostics(v.Snapshot, v.Diagnostics)
+	case repokit.OutlineReport:
+		r.Summary = fmt.Sprintf("Declaration outline for %s", v.Path)
+		r.graphDiagnostics(v.Diagnostics)
 	case repokit.CalleesReport:
 		r.Summary = "Callee lookup"
 		if v.Target.ID != "" {
@@ -269,6 +272,10 @@ func (r *commandResult) maintenanceDiagnostics(v state.WorktreeCleanReport, seve
 
 func (r *commandResult) symbolDiagnostics(snapshot repokit.SnapshotReport, diagnostics []cg.Diagnostic) {
 	r.analysisDiagnostics(snapshot.Diagnostics, "snapshot", "/data/snapshot/diagnostics")
+	r.graphDiagnostics(diagnostics)
+}
+
+func (r *commandResult) graphDiagnostics(diagnostics []cg.Diagnostic) {
 	for i, d := range diagnostics {
 		r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "graph", Message: d.Message, Path: d.Location.Path, Line: d.Location.Line, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
 	}
