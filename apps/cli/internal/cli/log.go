@@ -119,10 +119,22 @@ func pruneLogs(dir string, now time.Time) error {
 }
 
 func (run *commandLog) finish(result commandResult, code int, err error) {
-	fields := []any{"command", result.Command, "elapsed_ms", time.Since(run.started).Milliseconds(), "exit_code", code}
+	fields := []any{"command", result.Command, "elapsed_ms", time.Since(run.started).Milliseconds(), "exit_code", code, "outcome", result.Outcome}
+	hint := result.Hint
+	problem := result.Error
+	// A delivery error can follow a completed operation and leave its outcome intact.
+	if problem != nil || errors.As(err, &problem) {
+		fields = append(fields, "error_code", problem.Code)
+		if problem.Hint != "" {
+			hint = problem.Hint
+		}
+	}
+	if hint != "" {
+		fields = append(fields, "hint", hint)
+	}
 	if err != nil {
 		if result.Command == "repocli worktree ensure" {
-			fields = append(fields, run.ensureFailureFields(result, err)...)
+			fields = append(fields, run.ensureFailureFields(result)...)
 		}
 		run.logger.Error("command.failed", fields...)
 	} else {
@@ -130,12 +142,8 @@ func (run *commandLog) finish(result commandResult, code int, err error) {
 	}
 }
 
-func (run *commandLog) ensureFailureFields(result commandResult, err error) []any {
+func (run *commandLog) ensureFailureFields(result commandResult) []any {
 	var fields []any
-	problem := result.Error
-	if problem != nil || errors.As(err, &problem) {
-		fields = append(fields, "error_code", problem.Code)
-	}
 	if report, ok := result.Data.(worktree.EnsureReport); ok {
 		fields = append(fields, "confirmed", report.Confirmed)
 		if report.Preparation != nil {

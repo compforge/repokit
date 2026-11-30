@@ -18,6 +18,7 @@ import (
 	"time"
 
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
+	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/spf13/cobra"
 )
 
@@ -193,6 +194,86 @@ func TestNewCommandInheritsLogging(t *testing.T) {
 		t.Fatal(logs)
 	}
 	assertNoLogStreams(t, logs)
+}
+
+// +case=Commands can publish one hint on success or failure. Terminal logs prefer the structured error hint.
+func TestCommandResultHint(t *testing.T) {
+	for _, tc := range []struct {
+		name, resultHint string
+		problem          *errs.Error
+		wantHint         string
+	}{
+		{name: "ordinary success"},
+		{name: "success with hint", resultHint: "Inspect coverage.", wantHint: "Inspect coverage."},
+		{name: "error with hint", resultHint: "Inspect coverage.", problem: &errs.Error{Code: "fixture.failed", Message: "fixture failed", Hint: "Inspect the failure."}, wantHint: "Inspect the failure."},
+		{name: "error without hint", resultHint: "Inspect coverage.", problem: &errs.Error{Code: "fixture.failed", Message: "fixture failed"}, wantHint: "Inspect coverage."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			root := newRootCommand(&cmdutil.Options{})
+			root.AddCommand(&cobra.Command{Use: "fixture", RunE: func(cmd *cobra.Command, _ []string) error {
+				cmdutil.SetHint(cmd.OutOrStdout(), tc.resultHint)
+				cmdutil.Record(cmd.OutOrStdout(), "available evidence")
+				if tc.problem != nil {
+					return tc.problem
+				}
+				return nil
+			}})
+			var out, stderr bytes.Buffer
+			code := execute(context.Background(), root, []string{"fixture", "--json"}, nil, &out, &stderr)
+			var result commandResult
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			logs := readLogs(t, home)
+			if result.Hint != tc.resultHint || (tc.resultHint == "" && strings.Contains(out.String(), `"hint"`)) {
+				t.Fatal(out.String())
+			}
+			if tc.problem == nil {
+				if code != 0 || !strings.Contains(logs, "outcome=succeeded") || strings.Contains(logs, "error_code=") {
+					t.Fatal(logs)
+				}
+			} else if code != 1 || !strings.Contains(logs, "outcome=failed") || !strings.Contains(logs, "error_code=fixture.failed") {
+				t.Fatal(logs)
+			}
+			if tc.wantHint == "" {
+				if strings.Contains(logs, "hint=") {
+					t.Fatal(logs)
+				}
+			} else if strings.Count(logs, "hint=") != 1 || !strings.Contains(logs, fmt.Sprintf("hint=%q", tc.wantHint)) {
+				t.Fatal(logs)
+			}
+		})
+	}
+}
+
+func TestCallLookupHintUsesQueriedFile(t *testing.T) {
+	repo := fixture(t)
+	put(t, repo, "bad.py", "def :\n")
+	put(t, repo, "ok.py", "def idle():\n    pass\n")
+	for _, command := range []string{"callers", "callees"} {
+		for _, file := range []string{"bad.py", "ok.py"} {
+			t.Run(command+"/"+file, func(t *testing.T) {
+				home := t.TempDir()
+				t.Setenv("HOME", home)
+				var out, stderr bytes.Buffer
+				exit := Execute(context.Background(), []string{"code", command, "--repo", repo, "--at", file + ":1:5", "--json"}, nil, &out, &stderr)
+				var result commandResult
+				if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				log := readLogs(t, home)
+				if file == "ok.py" {
+					if exit != 0 || result.Hint != "" || strings.Contains(log, "hint=") {
+						t.Fatal(out.String(), log)
+					}
+				} else if exit != 1 || result.Error == nil || result.Error.Hint == "" || !strings.Contains(log, fmt.Sprintf("hint=%q", result.Error.Hint)) {
+					t.Fatal(out.String(), log)
+				}
+			})
+		}
+	}
 }
 
 func TestLogFailurePreservesSuccessfulDiff(t *testing.T) {

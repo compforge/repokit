@@ -40,6 +40,13 @@ func ExecutionFailure(err error) error {
 	return errs.Wrap(err, "execution.failed", "execution", "")
 }
 
+// SetHint attaches one short, actionable observation to the command result.
+func SetHint(w io.Writer, hint string) {
+	if output, ok := w.(interface{ SetHint(string) }); ok {
+		output.SetHint(hint)
+	}
+}
+
 func AddDiagnostic(w io.Writer, d Diagnostic) {
 	if output, ok := w.(interface{ RecordDiagnostic(Diagnostic) }); ok {
 		output.RecordDiagnostic(d)

@@ -133,6 +133,9 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 			recordPhases(cmd.OutOrStdout(), report.Phases)
 			// Preserve available check evidence even if final capture or bookkeeping fails.
 			if report.SchemaVersion != 0 {
+				if !report.InputsConsistent && len(report.Components) > 0 {
+					cmdutil.SetHint(cmd.OutOrStdout(), "Inputs changed during validation. Rerun once the checkout is stable.")
+				}
 				cmdutil.Record(cmd.OutOrStdout(), report)
 			}
 			if err != nil {

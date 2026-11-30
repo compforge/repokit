@@ -12,7 +12,11 @@ Readable `slog` records are prefixed with `[repocli]` and appended to
 
 - Start time, `run_id`, tool version, working directory, and arguments. `args` is
   a JSON array encoded as a text-log string, preserving argument boundaries.
-- Completion or failure, command path, elapsed milliseconds, and exit code.
+- Completion or failure, command path, elapsed milliseconds, exit code, and the declared
+  operation `outcome`. A delivery failure can have a nonzero exit code after a successful operation.
+- The terminal record includes `error_code` for a structured error and at most one optional
+  `hint`. The error hint takes precedence over the command result hint. Commands choose short
+  hints that identify an observed limitation and a next step.
 
 Command reports and errors go to their original output streams. Their contents,
 including diagnostics and selected tests, are not copied into execution logs.
