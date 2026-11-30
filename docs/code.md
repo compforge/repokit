@@ -8,6 +8,7 @@ Code 是 RepoKit 的代码分析领域：结合仓库上下文、代码事实和
 
 | 子能力 | 关注的问题 | 当前状态 |
 | --- | --- | --- |
+| 声明大纲 | 大文件有哪些声明？类型有哪些成员、实现在哪几行？ | `repocli code outline --file <path>` 或 `--at <file:line:column>` / Go `CodeOutline` |
 | 调用方查询 | 给定声明名在源码中的位置，哪些位置直接调用了它？ | 已实现：`repocli code callers --at <file:line:column>` / Go `FindCallers` |
 | 下游调用查询 | 当前声明直接调用了哪些声明？ | `repocli code callees --at <file:line:column>` / Go `FindCallees` |
 | 类型层级 | 哪些类型是祖先、后代，关系是继承还是实现？ | `repocli code hierarchy --at <file:line:column>` / Go `TypeHierarchy` |
@@ -19,6 +20,21 @@ Code 是 RepoKit 的代码分析领域：结合仓库上下文、代码事实和
 文件、声明、类型、语言模块和工程 Component 是不同的观察粒度。类型成员按语义归属统计，
 不能只按同文件或词法嵌套判断；工程 Component 的身份和边界来自 Repository 分析。
 子能力按实际需求实现，不为规划方向预建空包或统一规则引擎。
+
+## 先看文件结构，再定位实现
+
+```sh
+repocli code outline --file internal/service.go
+repocli code outline --at internal/service.go:18:6
+```
+
+文件视图按词法层级展示声明，同层按源码顺序排列。同文件有明确归属的 Go receiver 方法挂在类型下。
+每行给出声明范围和简短签名。`@18:6` 表示名称在第 18 行、第 6 个 UTF-8 字节列，可直接用于类型查询。
+类型视图以该声明为根，列出静态图中确认的成员，跨文件成员带仓库相对路径。读取实现时按输出的行段取源码。
+
+`--json` 的 `data.entries` 保留结构树、声明种类、名称、签名、源码范围和名称位置；`data.diagnostics` 记录文档、声明和成员归属的覆盖缺口。
+CLI 在当前工作树读取源码。Go 调用方可用 `CodeOutline` 选择仓库输入，或用 `OutlineFromGraph` 投影已有图；后者的覆盖取决于该图保留的声明与关系。
+文件视图只构建目标文件的图。类型视图纳入绑定所需的仓库上下文，Go receiver 方法限定在声明所在包。
 
 ## 从声明查调用方
 
@@ -44,7 +60,7 @@ repocli code hierarchy --at types.ts:12:7
 
 从仓库根运行 `go test -count=1 -v ./apps/cli/internal/cli -run '^TestCodeCorpus$'`。每个子用例从[语料目录](../apps/cli/internal/cli/testdata/code)对应的 Go、Python 或 TypeScript 源码创建临时仓库，经 CLI 查询工作树。可用 `-run '^TestCodeCorpus$/python/typed_receiver'` 单独复测 Python 的同名方法。
 
-[用例预期](../apps/cli/internal/cli/code_corpus_test.go)按声明位置和调用位置核对双向查询，覆盖导入别名、重复调用、不同类型的同名方法，以及无调用者的声明。类型层级和文件范围的 deadcode 另有独立断言。Python 的 `poll(c: Clock)` 只应调用 `Clock.tick`；若多出已知的 `Gauge.tick` 弱匹配，测试在核对完整结果后报告 `SKIP` 并打印差异。反向查询同理。升级依赖后，精确命中会自动显示 `PASS`，缺失预期调用或出现其他误报会显示 `FAIL`。
+[用例预期](../apps/cli/internal/cli/code_corpus_test.go)按声明位置和调用位置核对双向查询，覆盖导入别名、重复调用、不同类型的同名方法，以及无调用者的声明。运行 `-run '^TestCodeCorpus$/.*/outline$'` 可核对三种语言的文件大纲、类型成员归属，以及 Go 跨文件 receiver 方法的位置。类型层级和文件范围的 deadcode 另有独立断言。Python 的 `poll(c: Clock)` 只应调用 `Clock.tick`；若多出已知的 `Gauge.tick` 弱匹配，测试在核对完整结果后报告 `SKIP` 并打印差异。反向查询同理。升级依赖后，精确命中会自动显示 `PASS`，缺失预期调用或出现其他误报会显示 `FAIL`。
 
 ## 与底层能力的边界
 
