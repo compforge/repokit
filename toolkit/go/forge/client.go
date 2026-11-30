@@ -15,6 +15,7 @@ import (
 	"github.com/compforge/repokit/toolkit/go/forge/comment"
 	"github.com/compforge/repokit/toolkit/go/forge/internal/github"
 	"github.com/compforge/repokit/toolkit/go/forge/internal/gitlab"
+	"github.com/compforge/repokit/toolkit/go/forge/internal/listing"
 	"github.com/compforge/repokit/toolkit/go/forge/internal/transport"
 	"github.com/compforge/repokit/toolkit/go/forge/model"
 	"github.com/compforge/repokit/toolkit/go/forge/pr"
@@ -89,16 +90,28 @@ func NewClient(config Config) (result *Client, err error) {
 
 // PullRequests selects the provider implementation; observation remains owned by Client.
 func (c *Client) PullRequests() pr.Forge {
+	return c.prProvider(nil)
+}
+
+type provider interface {
+	pr.Forge
+	pr.DetailReader
+}
+
+func (c *Client) prProvider(listed listing.Publish) provider {
 	if c.config.Provider == "github" {
-		return &github.PullRequests{Connection: c.transport, Mutate: c.mutate}
+		return &github.PullRequests{Connection: c.transport, Mutate: c.mutate, Listed: listed}
 	}
-	return &gitlab.PullRequests{Connection: c.transport, Mutate: c.mutate}
+	return &gitlab.PullRequests{Connection: c.transport, Mutate: c.mutate, Listed: listed}
 }
 func (c *Client) Get(ctx context.Context, repository string, number int) (PullRequest, error) {
 	return c.PullRequests().Get(ctx, repository, number)
 }
 func (c *Client) List(ctx context.Context, repository, state, source, branch string) ([]PullRequest, error) {
-	return c.PullRequests().List(ctx, repository, state, source, branch)
+	started := time.Now().UTC()
+	return c.prProvider(func(ctx context.Context, row PullRequest, fields listing.Fields) error {
+		return c.observeListed(ctx, started, row, fields)
+	}).List(ctx, repository, state, source, branch)
 }
 func (c *Client) Create(ctx context.Context, r CreateRequest) (PullRequest, error) {
 	return c.PullRequests().Create(ctx, r)

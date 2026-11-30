@@ -18,6 +18,9 @@ type PullRequest struct {
 	SourceBranch     string            `json:"sourceBranch"`
 	TargetBranch     string            `json:"targetBranch"`
 	SourceRepository common.Repository `json:"sourceRepository"`
+	BaseSHA          string            `json:"baseSha,omitempty"`
+	MergedAt         string            `json:"mergedAt,omitempty"`
+	MergeCommitSHA   string            `json:"mergeCommitSha,omitempty"`
 	Draft            bool              `json:"draft"`
 }
 

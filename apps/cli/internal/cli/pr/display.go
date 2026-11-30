@@ -2,8 +2,10 @@ package pr
 
 import (
 	"fmt"
-	"github.com/compforge/repokit/toolkit/go/forge/comment"
 	"io"
+
+	"github.com/compforge/repokit/toolkit/go/forge"
+	"github.com/compforge/repokit/toolkit/go/forge/comment"
 )
 
 func displayComment(w io.Writer, c comment.Comment) {
@@ -21,4 +23,32 @@ func displayComment(w io.Writer, c comment.Comment) {
 		fmt.Fprintln(w)
 	}
 	fmt.Fprintln(w, c.Body)
+}
+
+func displayDetails(w io.Writer, value forge.PullRequestDetails) {
+	if value.MergedAt != "" {
+		fmt.Fprintf(w, "Merged at %s\n", value.MergedAt)
+	}
+	if value.MergeCommitSHA != "" {
+		fmt.Fprintf(w, "Merge commit %s\n", value.MergeCommitSHA)
+	}
+	if value.Commits != nil {
+		fmt.Fprintf(w, "Commits (%d)\n", len(*value.Commits))
+		for _, commit := range *value.Commits {
+			fmt.Fprintf(w, "  %s  %s\n", commit.SHA, commit.Title)
+		}
+	}
+	if value.Checks != nil {
+		fmt.Fprintf(w, "Checks (%d)\n", len(*value.Checks))
+		for _, check := range *value.Checks {
+			fmt.Fprintf(w, "  %s  %s", check.Name, check.Status)
+			if check.Conclusion != "" {
+				fmt.Fprintf(w, " (%s)", check.Conclusion)
+			}
+			if check.URL != "" {
+				fmt.Fprintf(w, "  %s", check.URL)
+			}
+			fmt.Fprintln(w)
+		}
+	}
 }

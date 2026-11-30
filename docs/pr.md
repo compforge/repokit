@@ -376,6 +376,7 @@ part of the PR client. The CLI exposes these operations through `repocli pr`:
 ```sh
 repocli pr create --repo . --base main --title 'Describe the change' --body-file /tmp/pr-body
 repocli pr show 123 --json
+repocli pr show 123 --commits --checks --json
 repocli pr list --state open --json
 repocli pr update 123 --body-file /tmp/pr-body
 repocli pr close 123
@@ -388,6 +389,18 @@ It does not retry writes; interrupted, malformed or server-failed write response
 Go `Client.Load` owns optional read-through PR observations under `Config.Home`; `Get` remains
 a live read. `repocli pr show --max-age 0` requests a fresh observation. Connection scopes remain
 isolated across credentials and providers; cleanup uses current source-verified PR facts.
+A merged PR includes `mergedAt` and `mergeCommitSha` when supplied by the Forge.
+List reads publish the fields each returned row contains. A complete, fresh row can satisfy
+a subsequent show without a point request. An incomplete row requires a point read.
+List backfill preserves existing Python and TypeScript point observations.
+Listing alone does not enroll a PR in background refresh.
+
+`--commits` includes commit SHAs and titles. Commit lists with a known base SHA are reusable
+across metadata refreshes for the same source, head, target branch and base SHA.
+`--checks` reads GitHub check runs and commit status contexts, or GitLab statuses on the source
+commit. Check observations have their own freshness limit, including when the head is unchanged.
+Requested sections with no items are empty arrays. Omitted flags incur no detail requests.
+`--max-age 0` refreshes metadata and each requested section.
 See [storage, freshness and migration](home.md).
 
 Breaking migration: Go worktree exports moved from the module root to its `worktree` package.

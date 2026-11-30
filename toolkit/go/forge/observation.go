@@ -16,6 +16,7 @@ import (
 
 	"github.com/compforge/quality-harness/sdks/go/common"
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/forge/internal/listing"
 	"github.com/compforge/repokit/toolkit/go/forge/model"
 	repostate "github.com/compforge/repokit/toolkit/go/state"
 )
@@ -66,6 +67,11 @@ func (c *Client) Load(ctx context.Context, repository string, number int, maxAge
 		if reusable && len(previous.Observation.LastError) == 0 && previous.Observation.Snapshot != nil && previous.Observation.Snapshot.DetailsComplete && age >= 0 && age < maxAge {
 			result = previous.Observation.Snapshot.PullRequest
 			result.Key = key
+			if result.State != "merged" && previous.Observation.NextRefreshAt == nil {
+				next := previous.Observation.ObservedAt.Add(time.Minute)
+				previous.Observation.NextRefreshAt = &next
+				return repostate.Write(path, previous, owned)
+			}
 			return nil
 		}
 		result, err = c.Get(ctx, repository, number)
@@ -121,9 +127,45 @@ func (c *Client) readObservation(key model.Key, path, connection string) (prReco
 }
 
 func (c *Client) writeObservation(key model.Key, pr PullRequest, previous prRecord, directory, path, connection string, owned func() error) error {
-	now := time.Now().UTC()
-	observation := prObservation{Key: key, Snapshot: &observedPR{pr, key.Repository, key.Number, true}, ObservedAt: now, AttemptedAt: now}
-	if pr.State != "merged" {
+	return c.storeObservation(key, pr, previous, directory, path, connection, owned, time.Now().UTC(), true, true)
+}
+
+// +spec=`A list may publish only observed fields and cannot supersede a newer point read or enroll all listed PRs in background maintenance.`
+func (c *Client) observeListed(ctx context.Context, started time.Time, row PullRequest, fields listing.Fields) error {
+	key := row.Key
+	directory, path, connection := c.observationLocation(key)
+	if err := repostate.RecordObjectAccess(ctx, c.config.Home, filepath.Base(directory), "prs", strconv.Itoa(key.Number)); err != nil {
+		return err
+	}
+	return repostate.WithLock(ctx, path, func(owned func() error) error {
+		previous, _, err := c.readObservation(key, path, connection)
+		if err != nil {
+			return err
+		}
+		observation := previous.Observation
+		// Other SDKs publish the shared identity at the snapshot root and can
+		// include readiness facts that Go list responses did not observe.
+		if observation.Snapshot != nil && observation.Snapshot.Key.Number == 0 {
+			return nil
+		}
+		if !observation.AttemptedAt.Before(started) {
+			return nil
+		}
+		var prior PullRequest
+		if observation.Snapshot != nil {
+			prior = observation.Snapshot.PullRequest
+			if prior.State == "merged" && row.State != "merged" {
+				return nil
+			}
+		}
+		updated, complete := fields.Apply(row, prior)
+		return c.storeObservation(key, updated, previous, directory, path, connection, owned, started, complete, observation.NextRefreshAt != nil)
+	})
+}
+
+func (c *Client) storeObservation(key model.Key, pr PullRequest, previous prRecord, directory, path, connection string, owned func() error, now time.Time, complete, track bool) error {
+	observation := prObservation{Key: key, Snapshot: &observedPR{pr, key.Repository, key.Number, complete}, ObservedAt: now, AttemptedAt: now}
+	if track && pr.State != "merged" {
 		next := now.Add(time.Minute)
 		observation.NextRefreshAt = &next
 	}

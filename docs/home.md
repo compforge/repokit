@@ -114,6 +114,7 @@ checkout.json 拥有位置登记，状态字段标明观测时间；淘汰动态
     prs/<number>/
       access.json
       <connection-key>.json
+      details/{commits,checks}/<connection-key>.json
       comments/
         access.json
         <comment-key>/<connection-key>.json

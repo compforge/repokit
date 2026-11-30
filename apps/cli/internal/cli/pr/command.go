@@ -26,12 +26,15 @@ func NewCommand(opts *cmdutil.Options) *cobra.Command {
 	for _, operation := range []string{"create", "show", "list", "update", "close", "merge"} {
 		var title, bodyFile, sourceBranch, targetBranch, state, expectedSHA, method string
 		var maxAge time.Duration
+		var details forge.DetailOptions
 		command := &cobra.Command{Use: operation, Args: cobra.NoArgs}
 		if operation == "show" || operation == "update" || operation == "close" || operation == "merge" {
 			command.Use += " <number>"
 			command.Args = cobra.ExactArgs(1)
 		}
 		if operation == "show" {
+			command.Flags().BoolVar(&details.Commits, "commits", false, "include commits belonging to this PR")
+			command.Flags().BoolVar(&details.Checks, "checks", false, "include CI checks for the PR head")
 			command.Flags().DurationVar(&maxAge, "max-age", time.Minute, "maximum age of cached PR metadata; 0 forces refresh")
 		}
 		command.RunE = func(cmd *cobra.Command, args []string) error {
@@ -84,7 +87,7 @@ func NewCommand(opts *cmdutil.Options) *cobra.Command {
 			var result any
 			switch operation {
 			case "show":
-				result, err = prContext.Client.Load(ctx, target, number, maxAge)
+				result, err = prContext.Client.LoadDetails(ctx, target, number, maxAge, details)
 			case "list":
 				result, err = prContext.Client.List(ctx, target, state, "", sourceBranch)
 			case "create":
@@ -142,6 +145,9 @@ func NewCommand(opts *cmdutil.Options) *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "#%d %s %s\n%s\n", pr.Key.Number, pr.State, pr.Title, pr.URL)
 			}
 			switch value := result.(type) {
+			case forge.PullRequestDetails:
+				display(value.PullRequest)
+				displayDetails(cmd.OutOrStdout(), value)
 			case forge.PullRequest:
 				display(value)
 			case []forge.PullRequest:

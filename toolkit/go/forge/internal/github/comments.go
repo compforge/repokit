@@ -305,7 +305,7 @@ func (c *Comments) Resolve(ctx context.Context, key model.Key, id string, resolv
 			ResolvedBy *struct{ Login string } `json:"resolvedBy"`
 		} `json:"thread"`
 	}
-	e = c.graphql(ctx, fmt.Sprintf("mutation CommentResolution($thread:ID!){%s(input:{threadId:$thread}){thread{id isResolved resolvedBy{login}}}}", action), map[string]any{"thread": t.ID}, &data, true)
+	e = graphql(ctx, c.Connection, fmt.Sprintf("mutation CommentResolution($thread:ID!){%s(input:{threadId:$thread}){thread{id isResolved resolvedBy{login}}}}", action), map[string]any{"thread": t.ID}, &data, true)
 	if e != nil {
 		return target, e
 	}
