@@ -36,6 +36,8 @@ repocli code outline --at internal/service.go:18:6
 CLI 在当前工作树读取源码。Go 调用方可用 `CodeOutline` 选择仓库输入，或用 `OutlineFromGraph` 投影已有图；后者的覆盖取决于该图保留的声明与关系。
 文件视图只构建目标文件的图。类型视图纳入绑定所需的仓库上下文，Go receiver 方法限定在声明所在包。
 
+Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstLine, lastLine)`，按文件和闭区间行号取相交声明及其祖先。结果沿用原树顺序和源码位置。Go、TypeScript 等语言的绑定保留 CodeGraph 提供的声明头，Python 赋值绑定按名称展示。
+
 ## 从声明查调用方
 
 在仓库中运行 `repocli code callers --at service.go:12:8`，把位置指向函数、方法或构造器的声明名。文件路径相对仓库根，行号和 UTF-8 字节列号从 1 起算。可先用 `rg -n --column` 定位名称。命令读取当前工作树快照，每处静态调用单列调用者、调用位置和 CodeGraph 的置信度。`--json` 额外保留声明、关系证据和分析诊断。

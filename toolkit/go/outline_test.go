@@ -67,3 +67,53 @@ func TestOutlineFromGraph(t *testing.T) {
 		}
 	}
 }
+
+// +case=An out-of-line member retains its owner across files; equal line numbers in another file and the exclusive end of a declaration never match.
+func TestOutlineEntriesInRange(t *testing.T) {
+	field := &repokit.OutlineEntry{Name: "ID", Location: cg.Location{Path: "types.go", Line: 3, EndLine: 3, EndColumn: 12}}
+	method := &repokit.OutlineEntry{Name: "Run", Location: cg.Location{Path: "methods.go", Line: 3, EndLine: 8, EndColumn: 1}}
+	owner := &repokit.OutlineEntry{Name: "Service", Location: cg.Location{Path: "types.go", Line: 2, EndLine: 4, EndColumn: 2}, Children: []*repokit.OutlineEntry{field, method}}
+	report := repokit.OutlineReport{Entries: []*repokit.OutlineEntry{owner}}
+	for _, tc := range []struct {
+		path       string
+		start, end int
+		child      string
+	}{
+		{"methods.go", 3, 7, "Run"}, {"types.go", 3, 3, "ID"}, {"methods.go", 8, 8, ""}, {"other.go", 3, 7, ""}, {"methods.go", 0, 3, ""}, {"methods.go", 5, 4, ""},
+	} {
+		got := report.EntriesInRange(tc.path, tc.start, tc.end)
+		if tc.child == "" {
+			if len(got) != 0 {
+				t.Errorf("unexpected match for %+v", tc)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].Name != "Service" || len(got[0].Children) != 1 || got[0].Children[0].Name != tc.child {
+			t.Errorf("wrong subtree for %+v: %+v", tc, got)
+		}
+	}
+	if got := report.EntriesInRange("types.go", 2, 2); len(got) != 1 || len(got[0].Children) != 0 || len(owner.Children) != 2 {
+		t.Fatal("owner-only range or original tree changed")
+	}
+}
+
+// +case=Typed binding headers keep their types and omit the initializer in file navigation.
+func TestOutlineBindingHeaders(t *testing.T) {
+	for _, tc := range []struct{ path, source, name, header string }{
+		{"vars.go", "package demo\nvar Count int = 123\n", "Count", "var Count int"},
+		{"vars.ts", "export const limit: number = 123;", "limit", "export const limit: number"},
+	} {
+		ctx := context.Background()
+		g, _, err := cg.Build(ctx, "source", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := repokit.OutlineFromGraph(ctx, g, repokit.OutlineTarget{Path: tc.path})
+		if err != nil || len(r.Entries) != 1 {
+			t.Fatalf("%s: %+v %v", tc.path, r, err)
+		}
+		if n := r.Entries[0]; n.Name != tc.name || n.Signature != tc.header {
+			t.Errorf("%s: got %s %q; want %s %q", tc.path, n.Name, n.Signature, tc.name, tc.header)
+		}
+	}
+}
