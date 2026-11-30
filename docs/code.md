@@ -40,6 +40,12 @@ repocli code hierarchy --at types.ts:12:7
 
 `--json` 输出深度优先排列的关系条目，`depth` 从 1 起算，关系保留 CodeGraph 记录的方向和证据。范围取决于快照和静态绑定。Go 接口嵌入可产生 `extends`，struct 嵌入表示组合；基于方法名集合推断的接口实现保留 `heuristic` 置信度。动态基类等未解析关系可结合诊断查看。
 
+## 运行 CLI 自测语料
+
+从仓库根运行 `go test -count=1 -v ./apps/cli/internal/cli -run '^TestCodeCorpus$'`。每个子用例从[语料目录](../apps/cli/internal/cli/testdata/code)对应的 Go、Python 或 TypeScript 源码创建临时仓库，经 CLI 查询工作树。可用 `-run '^TestCodeCorpus$/python/typed_receiver'` 单独复测 Python 的同名方法。
+
+[用例预期](../apps/cli/internal/cli/code_corpus_test.go)按声明位置和调用位置核对双向查询，覆盖导入别名、重复调用、不同类型的同名方法，以及无调用者的声明。类型层级和文件范围的 deadcode 另有独立断言。Python 的 `poll(c: Clock)` 只应调用 `Clock.tick`；若多出已知的 `Gauge.tick` 弱匹配，测试在核对完整结果后报告 `SKIP` 并打印差异。反向查询同理。升级依赖后，精确命中会自动显示 `PASS`，缺失预期调用或出现其他误报会显示 `FAIL`。
+
 ## 与底层能力的边界
 
 - **CodeGraph** 提供通用代码事实与查询：声明、成员、命名空间、源码范围、依赖关系及证据。
