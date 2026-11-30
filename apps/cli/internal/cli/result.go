@@ -29,6 +29,7 @@ type commandResult struct {
 	Command       string       `json:"command"`
 	Outcome       string       `json:"outcome"`
 	Summary       string       `json:"summary"`
+	Hint          string       `json:"hint,omitempty"`
 	Diagnostics   []diagnostic `json:"diagnostics"`
 	Data          any          `json:"data"`
 	Artifacts     []artifact   `json:"artifacts"`
@@ -165,6 +166,9 @@ func (o *resultOutput) finish(command string, err error, code int, stderr io.Wri
 				}
 			}
 		}
+		if r.Hint != "" && (r.Error == nil || r.Error.Hint == "") {
+			fmt.Fprintln(stderr, "Hint:", r.Hint)
+		}
 		if exportedPath == "" {
 			return code, err
 		}
@@ -258,6 +262,8 @@ func requestedJSON(root *cobra.Command, args []string) bool {
 	}
 	return enabled
 }
+
+func (o *resultOutput) SetHint(hint string) { o.result.Hint = hint }
 
 func (o *resultOutput) RecordDiagnostic(d command.Diagnostic) {
 	o.result.Diagnostics = append(o.result.Diagnostics, d)

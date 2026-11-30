@@ -2,6 +2,7 @@ package code
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -9,14 +10,38 @@ import (
 	cg "github.com/compforge/codegraph"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go"
+	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/spf13/cobra"
 )
 
 func newCalleesCommand(opts *cmdutil.Options) *cobra.Command {
 	return symbolCommand(opts, "callees", "List direct outgoing static call sites for a declaration", callHelp, "callable", func(ctx context.Context, w io.Writer, req repokit.SymbolPosition) error {
 		report, err := repokit.FindCallees(ctx, req)
+		err = annotateCallLookup(w, req.Path, report.Diagnostics, err)
 		return deliverLookup(w, opts.JSON, report, report.Snapshot.Snapshot, err, writeCallees)
 	})
+}
+
+// A parse error elsewhere in the graph does not establish a gap in this file.
+func annotateCallLookup(w io.Writer, path string, diagnostics []cg.Diagnostic, err error) error {
+	for _, d := range diagnostics {
+		if d.Code != "parse_error" || d.Location.Path != path {
+			continue
+		}
+		const hint = "The queried file has a parse error. Inspect its graph diagnostics before relying on the call sites."
+		var problem *errs.Error
+		if errors.As(err, &problem) && problem.Hint == "" {
+			annotated := *problem
+			annotated.Hint = hint
+			annotated.Cause = err
+			return &annotated
+		}
+		if err == nil {
+			cmdutil.SetHint(w, hint)
+		}
+		break
+	}
+	return err
 }
 
 func newHierarchyCommand(opts *cmdutil.Options) *cobra.Command {

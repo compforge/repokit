@@ -54,6 +54,9 @@ repocli validate --component apps/cli --json > result.json  # 仅通过 shell �
 | `artifacts` | 成功导出的证据数组；没有导出为 `[]`。 |
 | `cost` | 本次调用的耗时；具体语义见下节。 |
 
+命令可在顶层 `hint` 中给出一条简短提示，适用于成功或已产生领域报告的调用。未赋值时省略。
+默认 text 模式向 stderr 显示提示；存在 `error.hint` 时优先显示错误提示。
+
 终止命令的错误另有 `error` 对象；检查失败、批量部分失败等已由领域报告解释的结果，
 通过 `diagnostics` 与 `data` 表达，不再附加一个重复的通用 error。
 

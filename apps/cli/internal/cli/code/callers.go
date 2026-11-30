@@ -15,6 +15,7 @@ const callHelp = "Use the results as a guide. Static analysis may miss callers o
 func newCallersCommand(opts *cmdutil.Options) *cobra.Command {
 	return symbolCommand(opts, "callers", "List incoming static call sites for a declaration", callHelp, "callable", func(ctx context.Context, w io.Writer, req repokit.SymbolPosition) error {
 		report, err := repokit.FindCallers(ctx, req)
+		err = annotateCallLookup(w, req.Path, report.Diagnostics, err)
 		return deliverLookup(w, opts.JSON, report, report.Snapshot.Snapshot, err, writeCallers)
 	})
 }
