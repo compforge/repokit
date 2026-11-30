@@ -33,7 +33,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 	command := &cobra.Command{
 		Use:   name,
 		Short: "Run Makefile-defined Component " + name + " checks",
-		Long:  "Run explicit Makefile checks. Validate automatically selects checks from the branch diff and reports unmatched sources when no direct test is known. Use validate --full for unconditional scope.\nStandalone lint, test and format use full scope unless a selection is supplied. File and worker parameters follow the documented\nMakefile contract. Each Component selects its first supported local target; missing targets are skipped without root fallback.\nUse validate --check format,lint,test to format first and validate the resulting contents. Add build to execute each selected Component's literal build target alongside lint and test within the concurrency limit. Target output is kept in the report.\nRead the text summary by default; use --json to parse fields.\nTo retain full evidence with a text summary: repocli validate --output result.json.\nDo not also redirect stdout to save the same JSON result again.",
+		Long:  "Run explicit Makefile checks. Validate automatically selects checks from the branch diff and reports unmatched sources when no direct test is known. Use validate --full for unconditional scope.\nStandalone lint, test and format use full scope unless a selection is supplied. File and worker parameters follow the documented\nMakefile contract. Each Component selects its first supported local target; missing targets are skipped without root fallback.\nUse validate --check format,lint,test to format first and validate the resulting contents. An explicit build runs the selected Component's Makefile build target. Target output is kept in the report.\nRead the text summary by default; use --json to parse fields.\nTo retain full evidence with a text summary: repocli validate --output result.json.\nDo not also redirect stdout to save the same JSON result again.",
 		Args:  cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			for _, worker := range workers {
@@ -171,7 +171,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 	if name == "validate" {
 		command.AddCommand(newValidationHistoryCommand(opts))
 		command.Flags().BoolVar(&full, "full", false, "check the selected Components in full without impact analysis")
-		command.Flags().StringSliceVar(&checks, "check", nil, "steps to run (format,lint,test,build); format first, then lint/test/build share the concurrency limit; default lint,test")
+		command.Flags().StringSliceVar(&checks, "check", nil, "checks to run (format,lint,test,build); default lint,test. For routine validation, add build only for CLI Components: --component <cli-root> --check lint,test,build")
 	}
 	return command
 }
