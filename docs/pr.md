@@ -376,7 +376,7 @@ part of the PR client. The CLI exposes these operations through `repocli pr`:
 ```sh
 repocli pr create --repo . --base main --title 'Describe the change' --body-file /tmp/pr-body
 repocli pr show 123 --json
-repocli pr show 123 --commits --checks --json
+repocli pr show 123 --commits --ci --json
 repocli pr list --state open --json
 repocli pr update 123 --body-file /tmp/pr-body
 repocli pr close 123
@@ -397,7 +397,7 @@ Listing alone does not enroll a PR in background refresh.
 
 `--commits` includes commit SHAs and titles. Commit lists with a known base SHA are reusable
 across metadata refreshes for the same source, head, target branch and base SHA.
-`--checks` reads GitHub check runs and commit status contexts, or GitLab statuses on the source
+`--ci` reads GitHub check runs and commit status contexts, or GitLab statuses on the source
 commit. Check observations have their own freshness limit, including when the head is unchanged.
 Requested sections with no items are empty arrays. Omitted flags incur no detail requests.
 `--max-age 0` refreshes metadata and each requested section.
