@@ -34,7 +34,7 @@ func NewCommand(opts *cmdutil.Options) *cobra.Command {
 		}
 		if operation == "show" {
 			command.Flags().BoolVar(&details.Commits, "commits", false, "include commits belonging to this PR")
-			command.Flags().BoolVar(&details.Checks, "checks", false, "include CI checks for the PR head")
+			command.Flags().BoolVar(&details.Checks, "ci", false, "include CI checks for the PR head")
 			command.Flags().DurationVar(&maxAge, "max-age", time.Minute, "maximum age of cached PR metadata; 0 forces refresh")
 		}
 		command.RunE = func(cmd *cobra.Command, args []string) error {
