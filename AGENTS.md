@@ -137,8 +137,8 @@ HTTP 展示、CLI 日志或调用方门禁；viewer 只展示分析结果与捕�
 
 ## 开发验证
 
-在实际改动的 leaf Component 执行 `make format`、`make lint`、`make test`、`make build`，通过
-`repocli validate` 统一规划与执行检查。验证目录为 `toolkit/go`、`toolkit/typescript`、`toolkit/python`、
+通过 `repocli validate` 统一规划与执行实际改动的 leaf Component 的 format、lint、test 检查。
+日常开发验证中，只有 CLI 组件 `apps/cli` 需要额外执行 `make build` 验证可执行文件。验证目录为 `toolkit/go`、`toolkit/typescript`、`toolkit/python`、
 `apps/cli`；根 `make format/lint/test` 仅提示、不递归，显式全仓检查使用 `make check`。
 根 `make build` 汇总构建，`make install` 只安装 CLI。TS 先安装包依赖，Python 使用 `uv sync --locked`。
 关键行为用隔离临时仓库和多语言语料验证，不能运行被分析项目的测试来替代分析器自身的回归。
