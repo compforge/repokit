@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -686,4 +688,71 @@ func TestTaggedOutputProtectsBareRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixtureGit(t, db, "rev-parse", "--is-bare-repository")
+}
+
+// +case=Physical Bins in an embedded checkout are reclaimable even when its index exceeds the analysis budget.
+func TestBinDiscoveryInLargeEmbeddedCheckout(t *testing.T) {
+	root, _ := worktreeFixture(t)
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	source, _ := retentionFixture(t)
+	child := filepath.Join(root, "embedded")
+	fixtureGit(t, root, "clone", "-q", source, child)
+	blob := strings.TrimSpace(fixtureGit(t, child, "rev-parse", ":package.json"))
+	var entries strings.Builder
+	for i := 0; i < 10001; i++ {
+		fmt.Fprintf(&entries, "100644 %s\tsrc/file%d\n", blob, i)
+	}
+	cmd := exec.Command("git", "-C", child, "update-index", "--index-info")
+	cmd.Stdin = strings.NewReader(entries.String())
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("update-index: %s: %v", out, err)
+	}
+	if err := os.WriteFile(filepath.Join(child, ".gitignore"), []byte("node_modules/\n.next/\nprivate/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"node_modules", ".next", "private"} {
+		if err := os.Mkdir(filepath.Join(child, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dry := range []bool{true, false} {
+		report, err := CleanBins(context.Background(), root, BinCleanOptions{DryRun: dry})
+		if err != nil || len(report.Errors) > 0 || len(report.Actions) != 2 {
+			t.Fatal(report, err)
+		}
+		for _, name := range []string{".next", "node_modules"} {
+			_, err := os.Stat(filepath.Join(child, name))
+			if (dry && err != nil) || (!dry && !errors.Is(err, os.ErrNotExist)) {
+				t.Fatalf("dry=%v: %s: %v", dry, name, err)
+			}
+		}
+	}
+	if _, err := os.Stat(filepath.Join(child, "private")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// +case=An embedded checkout cannot release a Bin containing content tracked only by its enclosing checkout.
+func TestBinDiscoveryProtectsEnclosingIndex(t *testing.T) {
+	root, git := worktreeFixture(t)
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	child := filepath.Join(root, "embedded")
+	file := filepath.Join(child, "target", "source")
+	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("retained"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "embedded/target/source")
+	fixtureGit(t, child, "init", "-q")
+	if err := os.WriteFile(filepath.Join(child, ".gitignore"), []byte("target/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CleanBins(context.Background(), root, BinCleanOptions{}); err == nil || !strings.Contains(err.Error(), "environment contains tracked files") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal(err)
+	}
 }

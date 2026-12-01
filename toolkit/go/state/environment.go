@@ -14,17 +14,20 @@ import (
 
 	depotdata "github.com/compforge/repokit/toolkit/go/internal/depot"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
+	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 )
 
 // releaseJournal lives outside disposable contents and is shared with Python.
 type releaseJournal map[string][2]uint64
+
+const releaseJournalName = "repokit-releases.json"
 
 func pendingReleases(ctx context.Context, root string, recover bool) (releaseJournal, string, error) {
 	info, err := Checkout(ctx, root)
 	if err != nil {
 		return nil, "", err
 	}
-	path := filepath.Join(info.GitDir, "repokit-releases.json")
+	path := filepath.Join(info.GitDir, releaseJournalName)
 	journal := releaseJournal{}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -144,11 +147,13 @@ func removeEnvironmentContents(ctx context.Context, path string) error {
 
 // lockDepotCheckouts holds child preparation leases through inventory and deletion.
 // The caller already holds the enclosing clone's lease.
-func lockDepotCheckouts(ctx context.Context, root string) ([]string, func(), error) {
-	roots, err := depotdata.CheckoutRoots(ctx, root)
+func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutBins, func(), error) {
+	roots, err := depotdata.Discover(ctx, root)
 	if err != nil {
 		return nil, nil, err
 	}
+	// Empty nested checkouts only need a lease when they have a release to recover.
+	selected := roots[:1]
 	unlocks := []func(){}
 	release := func() {
 		for i := len(unlocks) - 1; i >= 0; i-- {
@@ -156,17 +161,30 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]string, func(), err
 		}
 	}
 	if len(roots) > 1 {
-		parent, err := Checkout(ctx, root)
+		parent, err := worktree.Local(ctx, root)
 		if err != nil {
 			return nil, nil, err
 		}
 		seen := map[string]bool{parent.CommonDir: true}
 		for _, child := range roots[1:] {
-			info, err := Checkout(ctx, child)
+			if !child.HasCandidates() {
+				if _, err := os.Lstat(filepath.Join(child.GitDir, releaseJournalName)); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					release()
+					return nil, nil, err
+				}
+			}
+			info, err := worktree.Local(ctx, child.Root)
 			if err != nil {
 				release()
 				return nil, nil, err
 			}
+			if info.Root != child.Root || info.GitDir != child.GitDir || info.Linked {
+				release()
+				return nil, nil, fmt.Errorf("nested checkout identity changed: %s", child.Root)
+			}
+			selected = append(selected, child)
 			if seen[info.CommonDir] {
 				continue
 			}
@@ -179,33 +197,40 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]string, func(), err
 			unlocks = append(unlocks, unlock)
 		}
 	}
-	return roots, release, nil
+	return selected, release, nil
 }
 
 type environmentDirectory struct{ owner, path string }
 
-func checkoutEnvironments(ctx context.Context, roots []string, policy *WorktreePolicy, recover bool) ([]environmentDirectory, bool, error) {
+func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, policy *WorktreePolicy, recover bool) ([]environmentDirectory, bool, error) {
 	var result []environmentDirectory
 	hasUnmanaged := false
-	for i, root := range roots {
+	for i, bins := range roots {
 		var local *WorktreePolicy
 		if i == 0 {
 			local = policy
 		}
-		paths, unmanaged, err := worktreeEnvironments(ctx, root, local, recover)
+		paths, unmanaged, err := worktreeEnvironments(ctx, bins, local, recover)
 		if err != nil {
 			return nil, false, err
 		}
 		hasUnmanaged = hasUnmanaged || unmanaged
 		for _, path := range paths {
-			result = append(result, environmentDirectory{root, path})
+			// An embedded repository can overlap files already tracked by an enclosing index.
+			for _, ancestor := range bins.Enclosing {
+				if err := checkUntrackedBin(ctx, ancestor, path); err != nil {
+					return nil, false, err
+				}
+			}
+			result = append(result, environmentDirectory{bins.Root, path})
 		}
 	}
 	return result, hasUnmanaged, nil
 }
 
-func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *WorktreePolicy, recover bool) ([]string, bool, error) {
-	resources, err := depotdata.Resources(ctx, root)
+func worktreeEnvironments(ctx context.Context, bins depotdata.CheckoutBins, explicitPolicy *WorktreePolicy, recover bool) ([]string, bool, error) {
+	root := bins.Root
+	resources, err := depotdata.Resources(ctx, bins)
 	if err != nil {
 		return nil, false, err
 	}
@@ -269,13 +294,8 @@ func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *Work
 		if strings.TrimSuffix(owner, "\n") != root {
 			return nil, false, fmt.Errorf("Bin crosses checkout boundary: %s", directory)
 		}
-		relative, _ := filepath.Rel(root, directory)
-		tracked, err := worktreeQuery(ctx, root, "--literal-pathspecs", "ls-files", "-z", "--", relative)
-		if err != nil {
+		if err := checkUntrackedBin(ctx, root, directory); err != nil {
 			return nil, false, err
-		}
-		if tracked != "" {
-			return nil, false, fmt.Errorf("environment contains tracked files: %s", relative)
 		}
 		err = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
@@ -311,4 +331,19 @@ func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *Work
 		}
 	}
 	return roots, len(unmanaged) > 0, nil
+}
+
+func checkUntrackedBin(ctx context.Context, root, directory string) error {
+	relative, err := filepath.Rel(root, directory)
+	if err != nil {
+		return err
+	}
+	tracked, err := worktreeQuery(ctx, root, "--literal-pathspecs", "ls-files", "-z", "--", relative)
+	if err != nil {
+		return err
+	}
+	if tracked != "" {
+		return fmt.Errorf("environment contains tracked files in %s: %s", root, relative)
+	}
+	return nil
 }

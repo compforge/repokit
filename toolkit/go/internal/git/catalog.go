@@ -16,8 +16,8 @@ import (
 // Catalog returns regular-file paths with content only where requested. Nil
 // values mean presence, never a captured source blob. Gitlinks and symlinks do
 // not become project material; inspection never opens child repositories.
-func (r *Repository) Catalog(ctx context.Context, head string, staged bool, needsContent func(string) bool) (map[string][]byte, error) {
-	out, err := process.Material(r.Root).Entries(ctx, head)
+func (r *Repository) Catalog(ctx context.Context, head string, staged bool, needsContent func(string) bool, pathspecs ...string) (map[string][]byte, error) {
+	out, err := process.Material(r.Root).Entries(ctx, head, pathspecs...)
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (r *Repository) Catalog(ctx context.Context, head string, staged bool, need
 		entries[name] = process.Blob{Name: name, OID: oid}
 	}
 	if head == "" && !staged {
-		out, err := process.Material(r.Root).Untracked(ctx)
+		out, err := process.Material(r.Root).Untracked(ctx, pathspecs...)
 		if err != nil {
 			return nil, err
 		}

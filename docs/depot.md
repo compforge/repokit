@@ -92,7 +92,7 @@ JSON 使用统一 envelope，`data.bins` 保留 action、executed、exitCode、s
 回执和执行状态属于 RepoKit，common 不保存命令、回执、占用或就绪状态。state 只协调生命周期、lease
 与未完成删除，安装 recipe、指纹、执行过程及报告留在 depot。
 
-[Worktree 回收](worktrees.md) 在每个 checkout 及其已初始化的 gitlink 子仓中分别查找 Bin。
+Go CLI 从选定的 worktree 遍历实际目录，按 CodeGraph 路径标签发现 Bin 候选。嵌套 checkout 内的候选归该 checkout 所有，独立的 linked worktree 按自己的保留策略处理。只有发现依赖候选时才查询对应的 manifest、锁文件和包管理器配置。
 项目自己的 `.gitignore` 忽略整个目录时，Go CLI 支持零配置回收以下 Bin：
 
 - 安装根的 `node_modules/`，需要对应的 manifest 和匹配包管理器的锁文件。安装回执继续用于判断依赖能否复用。

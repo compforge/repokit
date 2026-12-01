@@ -21,19 +21,19 @@ func (r Material) TopLevel(ctx context.Context) (string, error) {
 	return strings.TrimSuffix(string(out), "\n"), err
 }
 
-func (r Material) Entries(ctx context.Context, head string) ([]byte, error) {
+func (r Material) Entries(ctx context.Context, head string, pathspecs ...string) ([]byte, error) {
 	if head != "" {
-		return r.Tree(ctx, head)
+		return r.Tree(ctx, head, pathspecs...)
 	}
-	return r.run(ctx, "ls-files", "--stage", "-z")
+	return r.run(ctx, append([]string{"ls-files", "--stage", "-z", "--"}, pathspecs...)...)
 }
 
-func (r Material) Tree(ctx context.Context, ref string) ([]byte, error) {
-	return r.run(ctx, "ls-tree", "-r", "-z", "--full-tree", ref)
+func (r Material) Tree(ctx context.Context, ref string, pathspecs ...string) ([]byte, error) {
+	return r.run(ctx, append([]string{"ls-tree", "-r", "-z", "--full-tree", ref, "--"}, pathspecs...)...)
 }
 
-func (r Material) Untracked(ctx context.Context) ([]byte, error) {
-	return r.run(ctx, "ls-files", "-z", "--others", "--exclude-standard")
+func (r Material) Untracked(ctx context.Context, pathspecs ...string) ([]byte, error) {
+	return r.run(ctx, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, pathspecs...)...)
 }
 
 func (r Material) Origin(ctx context.Context) (string, error) {

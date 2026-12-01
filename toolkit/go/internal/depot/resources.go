@@ -20,6 +20,7 @@ import (
 	"github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
+	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -140,88 +141,134 @@ var cleanupTags = sync.OnceValues(func() (*codegraph.TagMatcher, error) {
 	return codegraph.NewTagMatcher(nil)
 })
 
-// +spec=The first build-output directory on a path is a Bin candidate in its owning checkout.
-func buildOutputPaths(ctx context.Context, repo *git.Repository, matcher *codegraph.TagMatcher) ([]string, error) {
-	entries, err := repo.Entries(ctx, "", true)
-	if err != nil {
-		return nil, err
-	}
-	gitlinks := map[string]bool{}
-	for _, entry := range entries {
-		if entry.Kind == "gitlink" {
-			gitlinks[entry.Path] = true
-		}
-	}
-	var outputs []string
-	err = fs.WalkDir(os.DirFS(repo.Root), ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if name == "." || !entry.IsDir() {
-			return nil
-		}
-		tags := matcher.Match(name)
-		if gitlinks[name] || slices.Contains(tags, codegraph.DependencyTag) || slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
-			return fs.SkipDir
-		}
-		// Unregistered nested checkouts also own their contents.
-		if _, err := os.Lstat(filepath.Join(repo.Root, name, ".git")); err == nil {
-			return fs.SkipDir
-		} else if !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		if database, err := git.HasObjectDatabase(filepath.Join(repo.Root, name)); err != nil {
-			return err
-		} else if database {
-			return fs.SkipDir
-		}
-		if slices.Contains(tags, codegraph.BuildOutputTag) {
-			outputs = append(outputs, name)
-			return fs.SkipDir
-		}
-		return nil
-	})
-	return outputs, err
+// CheckoutBins contains physical candidates, relative to the checkout that owns them.
+type CheckoutBins struct {
+	Root         string
+	GitDir       string
+	Enclosing    []string
+	outputs      []string
+	dependencies map[string]bool
 }
 
-// Resources uses the same declared Depot Bins as preparation. Ownership is independent
-// of freshness. Node installations and build outputs may also qualify by convention.
-func Resources(ctx context.Context, root string) ([]Resource, error) {
-	repo, err := git.Open(ctx, root)
-	if err != nil {
-		return nil, err
-	}
-	files, err := repo.Catalog(ctx, "", false, project.NeedsContent)
-	if err != nil {
-		return nil, err
-	}
-	layout, err := project.Load(files, "")
-	if err != nil {
-		return nil, err
-	}
+func (bins CheckoutBins) HasCandidates() bool {
+	return len(bins.outputs) > 0 || len(bins.dependencies) > 0
+}
+
+// Discover walks directories once, pruning Bin contents. A nested checkout resets
+// path tags at its root. Linked worktrees have their own retention policy.
+// +spec=Bin discovery is independent of gitlink registration and source-file count.
+func Discover(ctx context.Context, root string) ([]CheckoutBins, error) {
 	matcher, err := cleanupTags()
 	if err != nil {
 		return nil, err
 	}
+	result := []CheckoutBins{{Root: root}}
+	for i := 0; i < len(result); i++ {
+		bins := result[i]
+		owner := bins.Root
+		bins.dependencies = map[string]bool{}
+		err := fs.WalkDir(os.DirFS(owner), ".", func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if name == "." || (!entry.IsDir() && entry.Name() != "node_modules" && entry.Name() != ".venv") {
+				return nil
+			}
+			tags := matcher.Match(name)
+			if slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
+				if entry.IsDir() {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if entry.IsDir() {
+				full := filepath.Join(owner, name)
+				if _, err := os.Lstat(filepath.Join(full, ".git")); err == nil {
+					info, err := worktree.Local(ctx, full)
+					if err != nil {
+						return err
+					}
+					if info.Root != full {
+						return fmt.Errorf("invalid nested checkout: %s", full)
+					}
+					if !info.Linked {
+						result = append(result, CheckoutBins{Root: full, GitDir: info.GitDir, Enclosing: append(slices.Clone(bins.Enclosing), owner)})
+					}
+					return fs.SkipDir
+				} else if !errors.Is(err, fs.ErrNotExist) {
+					return err
+				}
+				if database, err := git.HasObjectDatabase(full); err != nil {
+					return err
+				} else if database {
+					return fs.SkipDir
+				}
+			}
+			if slices.Contains(tags, codegraph.DependencyTag) {
+				bins.dependencies[name] = true
+			} else if entry.IsDir() && slices.Contains(tags, codegraph.BuildOutputTag) {
+				bins.outputs = append(bins.outputs, name)
+			} else {
+				return nil
+			}
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, fmt.Errorf("discover Bins in %s: %w", owner, err)
+		}
+		result[i] = bins
+	}
+	return result, nil
+}
+
+// Only dependency declarations require Git-visible project metadata. Reading a
+// catalog restricted to these filenames preserves workspace and lockfile rules.
+func dependencyMetadata(ctx context.Context, root string) (map[string][]byte, error) {
+	names := []string{"package.json", "pyproject.toml", "pnpm-workspace.yaml", ".yarnrc.yml", ".pnp.cjs", "uv.lock"}
+	for _, locks := range project.NodeLockfiles() {
+		names = append(names, locks...)
+	}
+	slices.Sort(names)
+	for i, name := range names {
+		names[i] = ":(glob)**/" + name
+	}
+	return (&git.Repository{Root: root}).Catalog(ctx, "", false, project.NeedsContent, names...)
+}
+
+// Resources verifies the observed candidates under the owner's preparation lease.
+func Resources(ctx context.Context, bins CheckoutBins) ([]Resource, error) {
+	root := bins.Root
 	paths := map[string]codegraph.Tag{}
 	conventional := map[string]bool{}
-	outputs, err := buildOutputPaths(ctx, repo, matcher)
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range outputs {
+	for _, name := range bins.outputs {
 		paths[name] = codegraph.BuildOutputTag
 		conventional[name] = true
+	}
+	var files map[string][]byte
+	var layout project.Layout
+	if len(bins.dependencies) != 0 {
+		var err error
+		files, err = dependencyMetadata(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+		layout, err = project.Load(files, "")
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, binding := range layout.Components {
 		if binding.Depot == nil {
 			continue
 		}
 		for _, bin := range binding.Depot.Bins {
-			if bin.Kind == "dependencies" {
+			if bin.Kind == "dependencies" && bins.dependencies[bin.Path] {
 				paths[bin.Path] = codegraph.DependencyTag
 				if path.Base(bin.Path) == "node_modules" {
 					conventional[bin.Path] = lockedNode(files, path.Dir(bin.Path))
