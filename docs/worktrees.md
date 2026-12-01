@@ -95,8 +95,8 @@ prioritizes disk reclamation; it does not save or archive uncommitted contents. 
 and their commits remain. Explicit worktree locks remain protected because removal never uses
 double force. Environment ownership and inventory errors do not block whole-checkout removal;
 these checks apply only when releasing environments from surviving checkouts.
-Release inspects each initialized gitlink against its own Git index and holds its preparation
-lease through deletion. The middle tier releases receipt-owned dependencies and conventional
+The Go CLI discovers Bin candidates by walking the selected worktree. It checks each Bin against
+its owning and enclosing Git indexes and holds the owner’s preparation lease through deletion. The middle tier releases receipt-owned dependencies and conventional
 Node Bins. The Go CLI also releases tagged build outputs under the [Depot cleanup rules](depot.md#回收). Only Bin directories are
 removed. The enclosing checkout and its gitlink revision survive. Worktree release actions
 list the selected directories in `binPaths`, including during dry-run. Explicit Bin cleanup
