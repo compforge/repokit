@@ -208,14 +208,16 @@ def test_protected_old_checkout_does_not_evict_newest_retained_set(repo):
     assert (report.remaining_count, report.remaining_prepared) == (2, None)
 
 
-def test_unmanaged_dependencies_count_toward_prepared_limit(repo):
+def test_receipt_free_locked_dependencies_released_in_middle_tier(repo):
     old = linked(repo, "unmanaged", prepared=True)
     newest = linked(repo, "managed", prepared=True)
     (old / "node_modules" / ".repokit-dependencies.json").unlink()
     report = clean_worktrees(repo, policy=WorktreePolicy(2, 1))
     assert report.remaining_prepared is None
     assert (newest / "node_modules").exists()
-    assert any(a.reason == "unmanaged_environment" for a in report.actions)
+    assert not report.errors
+    assert not (old / "node_modules").exists()
+    assert any(str(old / "node_modules") in a.bin_paths for a in report.actions)
 
 
 @pytest.mark.parametrize("change", ["branch", "head", "detached"])
@@ -406,3 +408,25 @@ def test_missing_worktrees_reconcile_directory_git_and_home(repo, tmp_path):
         json.loads(p.read_text())["path"]
         for p in records.glob("clones/*/checkouts/*/checkout.json")
     } == {str(repo), str(live)}
+
+
+def test_middle_tier_reclaims_submodule_bins_without_removing_checkout(repo, tmp_path):
+    source = tmp_path / "engine-source"
+    git(repo, "clone", "-q", str(repo), str(source))
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", str(source), "engine")
+    git(repo, "commit", "-m", "pin engine")
+    path = linked(repo, "with-engine")
+    git(path, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+    sha = git(path / "engine", "rev-parse", "HEAD")
+    bins = (path / "node_modules", path / "dist", path / "engine/node_modules")
+    for directory in bins:
+        directory.mkdir()
+    (path / ".private").mkdir()
+    for dry in (True, False):
+        report = clean_worktrees(repo, policy=WorktreePolicy(1, 0), dry_run=dry)
+        assert not report.errors
+        assert set(report.actions[0].bin_paths) == {str(directory) for directory in bins}
+        assert all(directory.exists() == dry for directory in bins)
+    assert git(path / "engine", "rev-parse", "HEAD") == sha
+    assert git(path, "rev-parse", ":engine") == sha
+    assert (path / ".private").is_dir()

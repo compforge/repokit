@@ -65,7 +65,7 @@ is excluded. The limits satisfy `0 <= max_prepared <= max_count`.
 | Rank | Action |
 |---|---|
 | 1 through `max_prepared` | Keep the entire checkout and skip Depot inspection. An unprepared checkout occupies a slot. |
-| Above `max_prepared` through `max_count` | Keep the checkout and release owned Depot dependency Bins. |
+| Above `max_prepared` through `max_count` | Keep the checkout and release eligible dependency and output Bins. |
 | Above `max_count` | Remove the entire eligible checkout, including its local contents. |
 
 Cleanup reconciles each clone to these retention windows. The limits are upper bounds.
@@ -95,11 +95,12 @@ prioritizes disk reclamation; it does not save or archive uncommitted contents. 
 and their commits remain. Explicit worktree locks remain protected because removal never uses
 double force. Environment ownership and inventory errors do not block whole-checkout removal;
 these checks apply only when releasing environments from surviving checkouts.
-Environment release uses the Component/workspace Depot dependency inventory and receipts.
-A Bin such as a uv virtual environment can carry its own ignore rules. Its receipt establishes
-ownership, and the release checks the checkout boundary, tracked files, symlinks and nested Git
-repositories. Unmanaged Bins, ordinary working files and project build outputs remain in the
-checkout. Explicit Bin cleanup can additionally release ignored directories declared in `outputs`.
+Release inspects each initialized gitlink against its own Git index and holds its preparation
+lease through deletion. The middle tier releases receipt-owned dependencies and conventional
+Node Bins recognized by the [Depot cleanup rules](depot.md#回收). Only Bin directories are
+removed. The enclosing checkout and its gitlink revision survive. Worktree release actions
+list the selected directories in `binPaths`, including during dry-run. Explicit Bin cleanup
+can also release ignored directories declared in `outputs`.
 Preparation and cleanup share a repository process lease; preparation waits within its deadline
 and Python cleanup skips a busy repository. Go explicit cleanup waits until the caller cancels; automatic ensure maintenance skips a busy lease. Explicit Git worktree locks
 are the interoperable way to pin an otherwise clean checkout during use by another process.

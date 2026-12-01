@@ -37,13 +37,18 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 	if err := policy.Validate(); err != nil {
 		return report, err
 	}
-	directories, unmanaged, err := worktreeEnvironments(ctx, info.Root, &policy, !options.DryRun)
+	roots, release, err := lockDepotCheckouts(ctx, info.Root)
+	if err != nil {
+		return report, err
+	}
+	defer release()
+	directories, unmanaged, err := checkoutEnvironments(ctx, roots, &policy, !options.DryRun)
 	if err != nil {
 		return report, err
 	}
 	for _, directory := range directories {
-		size, err := releaseBins(ctx, info.Root, []string{directory}, options.DryRun)
-		action := WorktreeAction{Action: "release_environment", Path: directory, Reason: "explicit", Status: "planned", EstimatedBytes: size}
+		size, err := releaseBins(ctx, []environmentDirectory{directory}, options.DryRun)
+		action := WorktreeAction{Action: "release_environment", Path: directory.path, Reason: "explicit", Status: "planned", EstimatedBytes: size}
 		if err != nil {
 			action.Status = "failed"
 			action.Reason = err.Error()
@@ -63,9 +68,10 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 }
 
 // releaseBins runs under the caller's clone resource lease after domain eligibility checks.
-func releaseBins(ctx context.Context, root string, paths []string, dryRun bool) (int64, error) {
+func releaseBins(ctx context.Context, paths []environmentDirectory, dryRun bool) (int64, error) {
 	var total int64
-	for _, path := range paths {
+	for _, directory := range paths {
+		root, path := directory.owner, directory.path
 		if path == root || !withinDirectory(root, path) {
 			return total, errors.New("invalid Bin deletion boundary")
 		}

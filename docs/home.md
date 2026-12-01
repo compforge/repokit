@@ -430,7 +430,7 @@ Go `CleanOptions.WorktreeTimeout` 与 `WorktreeCleanOptions.Timeout` 为 0 时�
 | `worktree clean` | 指定 clone | 同一 worktree 策略；支持本次运行的数量覆盖 |
 
 worktree 数量沿用 `~/.repokit/repositories/<repo-key>/config.json` 的 `worktree.max_count` 和 `worktree.max_prepared`，
-默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 10 个释放 Depot 依赖，
+默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 10 个释放符合 Depot 回收规则的依赖和产物，
 第 11 个起整棵删除。未准备依赖的 checkout 同样占用名额，保护项保持原排名。未知创建时间排在最旧端。
 worktree 回收使用本地状态，Forge 查询用于已登记 PR 的评论缓存回收。完整规则见 [worktree retention](worktrees.md)。
 
