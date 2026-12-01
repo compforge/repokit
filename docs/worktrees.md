@@ -97,7 +97,7 @@ double force. Environment ownership and inventory errors do not block whole-chec
 these checks apply only when releasing environments from surviving checkouts.
 Release inspects each initialized gitlink against its own Git index and holds its preparation
 lease through deletion. The middle tier releases receipt-owned dependencies and conventional
-Node Bins recognized by the [Depot cleanup rules](depot.md#回收). Only Bin directories are
+Node Bins. The Go CLI also releases tagged build outputs under the [Depot cleanup rules](depot.md#回收). Only Bin directories are
 removed. The enclosing checkout and its gitlink revision survive. Worktree release actions
 list the selected directories in `binPaths`, including during dry-run. Explicit Bin cleanup
 can also release ignored directories declared in `outputs`.

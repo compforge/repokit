@@ -5,13 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	depotdata "github.com/compforge/repokit/toolkit/go/internal/depot"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	depotdata "github.com/compforge/repokit/toolkit/go/internal/depot"
+	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
 // releaseJournal lives outside disposable contents and is shared with Python.
@@ -281,6 +283,13 @@ func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *Work
 			}
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			if entry.IsDir() && entry.Name() == "objects" {
+				if database, err := git.HasObjectDatabase(filepath.Dir(path)); err != nil {
+					return err
+				} else if database {
+					return fmt.Errorf("environment contains Git object database: %s", filepath.Dir(path))
+				}
 			}
 			if entry.Name() == ".git" {
 				return fmt.Errorf("environment contains nested repository: %s", path)

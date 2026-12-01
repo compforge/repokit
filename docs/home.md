@@ -422,7 +422,7 @@ Go `CleanOptions.WorktreeTimeout` 与 `WorktreeCleanOptions.Timeout` 为 0 时�
 两个 CLI 入口统一调用 service 层的 `state.CleanWorktrees`，由它加载仓库策略并完成
 创建时间排序、数量保留、删除保护和依赖环境回收。`clean` 额外负责遍历已登记的 repository/clone，
 并在 worktree 维护后检查已 merged PR 的评论缓存、独立判断是否回收过期 repository 状态；worktree 保留或维护失败不阻止缓存过期，
-错误仍进入清理报告。不通过子进程再次运行 CLI。
+错误仍进入清理报告。登记路径缺少 `.git` 或登记的 Git common directory 缺少 `HEAD` 时，CLI 按 checkout 路径报告 `skipped / stale_registration`，继续检查其他 clone。Git 确认为 prunable 的缺失 linked worktree 由其有效 clone 定向回收。
 
 | 入口 | 范围 | 保留规则 |
 |---|---|---|

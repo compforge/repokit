@@ -6,9 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/compforge/codegraph"
-	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,7 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -139,6 +140,53 @@ var cleanupTags = sync.OnceValues(func() (*codegraph.TagMatcher, error) {
 	return codegraph.NewTagMatcher(nil)
 })
 
+// +spec=The first build-output directory on a path is a Bin candidate in its owning checkout.
+func buildOutputPaths(ctx context.Context, repo *git.Repository, matcher *codegraph.TagMatcher) ([]string, error) {
+	entries, err := repo.Entries(ctx, "", true)
+	if err != nil {
+		return nil, err
+	}
+	gitlinks := map[string]bool{}
+	for _, entry := range entries {
+		if entry.Kind == "gitlink" {
+			gitlinks[entry.Path] = true
+		}
+	}
+	var outputs []string
+	err = fs.WalkDir(os.DirFS(repo.Root), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if name == "." || !entry.IsDir() {
+			return nil
+		}
+		tags := matcher.Match(name)
+		if gitlinks[name] || slices.Contains(tags, codegraph.DependencyTag) || slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
+			return fs.SkipDir
+		}
+		// Unregistered nested checkouts also own their contents.
+		if _, err := os.Lstat(filepath.Join(repo.Root, name, ".git")); err == nil {
+			return fs.SkipDir
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if database, err := git.HasObjectDatabase(filepath.Join(repo.Root, name)); err != nil {
+			return err
+		} else if database {
+			return fs.SkipDir
+		}
+		if slices.Contains(tags, codegraph.BuildOutputTag) {
+			outputs = append(outputs, name)
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return outputs, err
+}
+
 // Resources uses the same declared Depot Bins as preparation. Ownership is independent
 // of freshness. Node installations and build outputs may also qualify by convention.
 func Resources(ctx context.Context, root string) ([]Resource, error) {
@@ -160,34 +208,24 @@ func Resources(ctx context.Context, root string) ([]Resource, error) {
 	}
 	paths := map[string]codegraph.Tag{}
 	conventional := map[string]bool{}
+	outputs, err := buildOutputPaths(ctx, repo, matcher)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range outputs {
+		paths[name] = codegraph.BuildOutputTag
+		conventional[name] = true
+	}
 	for _, binding := range layout.Components {
-		if _, node := files[path.Join(binding.Root, "package.json")]; node {
-			entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(binding.Root)))
-			if err != nil {
-				return nil, err
-			}
-			for _, entry := range entries {
-				if !entry.IsDir() {
-					continue
-				}
-				name := path.Join(binding.Root, entry.Name())
-				tags := matcher.Match(name)
-				switch {
-				case slices.Contains(tags, codegraph.BuildOutputTag) && entry.Name() == "dist":
-					paths[name] = codegraph.BuildOutputTag
-					conventional[name] = true
-				case slices.Contains(tags, codegraph.DependencyTag) && entry.Name() == "node_modules":
-					// A dependency must also be a Bin declared at this installation root.
-					conventional[name] = lockedNode(files, binding.Root)
-				}
-			}
-		}
 		if binding.Depot == nil {
 			continue
 		}
 		for _, bin := range binding.Depot.Bins {
 			if bin.Kind == "dependencies" {
 				paths[bin.Path] = codegraph.DependencyTag
+				if path.Base(bin.Path) == "node_modules" {
+					conventional[bin.Path] = lockedNode(files, path.Dir(bin.Path))
+				}
 			}
 		}
 	}
