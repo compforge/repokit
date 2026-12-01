@@ -9,13 +9,14 @@ import os
 import shutil
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..budget import current_budget
 from ..dependencies import dependency_owned, inspect_dependencies
 from ..git import operations, state
+from ..git.index import index_view
 from .home import resolve_home
 
 logger = logging.getLogger(__name__)
@@ -76,6 +77,7 @@ class WorktreeAction:
     path: str
     branch: str = ""
     pr_number: int = 0
+    bin_paths: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -134,6 +136,48 @@ def _git(repo: str | Path, *args: str) -> str:
     return result.out
 
 
+def _project_ignored(root: Path, directory: Path) -> bool:
+    relative = directory.relative_to(root)
+    result = operations.git(root, "check-ignore", "-v", "--", relative.as_posix(), raw=True)
+    if result.rc == 1:
+        return False
+    if not result.ok:
+        raise OSError(result.detail)
+    header = result.out.partition("\t")[0]
+    for parent in relative.parents:
+        source = (parent / ".gitignore").as_posix() + ":"
+        if header.startswith(source):
+            line, _, pattern = header[len(source) :].partition(":")
+            if line.isdecimal():
+                return not pattern.startswith("!")
+    return False
+
+
+@contextmanager
+def _depot_checkouts(root: Path) -> Iterator[list[Path]]:
+    """Visit initialized index gitlinks under their own preparation leases."""
+    owners = [root]
+    seen = {state.checkout_info(root).common_dir}
+    with ExitStack() as leases:
+        for owner in owners:
+            for entry in index_view(owner).entries:
+                if entry.mode != "160000":
+                    continue
+                if entry.stage:
+                    raise ValueError(f"unmerged gitlink: {entry.path}")
+                child = owner / entry.path
+                if not (child / ".git").exists():
+                    continue
+                info = state.checkout_info(child)
+                if child.resolve() != child or Path(info.root) != child:
+                    raise ValueError(f"unsafe gitlink checkout: {child}")
+                if info.common_dir not in seen:
+                    leases.enter_context(worktree_lease(child))
+                    seen.add(info.common_dir)
+                owners.append(child)
+        yield owners
+
+
 def _environments(path: str, *, recover: bool = False) -> tuple[tuple[Path, ...], bool]:
     from .. import inspect
 
@@ -145,10 +189,25 @@ def _environments(path: str, *, recover: bool = False) -> tuple[tuple[Path, ...]
     unmanaged: set[Path] = set()
     pending = _pending_releases(root, recover=recover)
     for binding in report.components:
-        for env in inspect_dependencies(root / binding.root, inspection=report):
+        component = root / binding.root
+        dist = component / "dist"
+        if (
+            (component / "package.json").is_file()
+            and dist.is_dir()
+            and _project_ignored(root, dist)
+        ):
+            directories.add(dist)
+        for env in inspect_dependencies(component, inspection=report):
             if env.directory.is_dir():
-                if env.directory not in pending and not dependency_owned(
-                    env.directory, env.manager
+                restorable = (
+                    env.directory.name == "node_modules"
+                    and bool(env.command)
+                    and _project_ignored(root, env.directory)
+                )
+                if (
+                    not restorable
+                    and env.directory not in pending
+                    and not dependency_owned(env.directory, env.manager)
                 ):
                     unmanaged.add(env.directory)
                     continue
@@ -161,6 +220,8 @@ def _environments(path: str, *, recover: bool = False) -> tuple[tuple[Path, ...]
             or not directory.is_relative_to(root)
         ):
             raise ValueError(f"unsafe environment path: {directory}")
+        if Path(_git(directory.parent, "rev-parse", "--show-toplevel").rstrip("\n")) != root:
+            raise ValueError(f"Bin crosses checkout boundary: {directory}")
         relative = str(directory.relative_to(root))
         if _git(root, "--literal-pathspecs", "ls-files", "-z", "--", relative):
             raise ValueError(f"environment contains tracked files: {relative}")
@@ -327,8 +388,14 @@ def _clean(
     excluded: set[str] = set()
     removed: set[str] = set()
 
-    def action(entry: state.CheckoutEntry, kind: str, status: str, reason: str) -> None:
-        actions.append(WorktreeAction(kind, status, reason, entry.path or "", entry.branch or ""))
+    def action(
+        entry: state.CheckoutEntry, kind: str, status: str, reason: str, bins: tuple[str, ...] = ()
+    ) -> None:
+        actions.append(
+            WorktreeAction(
+                kind, status, reason, entry.path or "", entry.branch or "", bin_paths=bins
+            )
+        )
         logger.info(
             "worktree maintenance action=%s status=%s path=%s branch=%s reason=%s",
             kind,
@@ -423,32 +490,37 @@ def _clean(
             if protection:
                 action(entry, "release_environment", "skipped", protection)
                 continue
-            try:
-                directories, has_unmanaged = _environments(path, recover=not dry_run)
-            except (OSError, ValueError) as exc:
-                errors.append(f"{path}: {exc}")
-                action(entry, "inspect_environment", "failed", str(exc))
-                continue
-            if not directories:
+            with _depot_checkouts(Path(path)) as owners:
+                directories: list[tuple[Path, Path]] = []
+                has_unmanaged = False
+                for owner in owners:
+                    bins, unmanaged = _environments(str(owner), recover=not dry_run)
+                    directories.extend((owner, directory) for directory in bins)
+                    has_unmanaged |= unmanaged
+                if not directories:
+                    inspected.add(path)
+                    if has_unmanaged:
+                        prepared.add(path)
+                        action(entry, "release_environment", "skipped", "unmanaged_environment")
+                    continue
+                protection = _protection(repo, entry, current)
+                if protection:
+                    action(entry, "release_environment", "skipped", protection)
+                    continue
+                if not dry_run:
+                    for owner, directory in directories:
+                        if directory.exists():
+                            _release_environment(owner, directory)
                 inspected.add(path)
                 if has_unmanaged:
                     prepared.add(path)
-                    action(entry, "release_environment", "skipped", "unmanaged_environment")
-                continue
-            protection = _protection(repo, entry, current)
-            if protection:
-                action(entry, "release_environment", "skipped", protection)
-                continue
-            if not dry_run:
-                for directory in directories:
-                    if directory.exists():
-                        _release_environment(Path(path), directory)
-            inspected.add(path)
-            if has_unmanaged:
-                prepared.add(path)
-            action(
-                entry, "release_environment", "planned" if dry_run else "completed", "max_prepared"
-            )
+                action(
+                    entry,
+                    "release_environment",
+                    "planned" if dry_run else "completed",
+                    "max_prepared",
+                    tuple(str(directory) for _, directory in directories),
+                )
         except (OSError, ValueError) as exc:
             errors.append(f"{path}: {exc}")
             action(entry, "release_environment", "failed", str(exc))

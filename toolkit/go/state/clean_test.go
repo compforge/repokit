@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -595,5 +596,79 @@ func TestRetentionAcceptsConcurrentRemoval(t *testing.T) {
 		return a.Path == next && a.Status == "completed"
 	}) {
 		t.Fatal(report, err)
+	}
+}
+
+// +case=Middle-tier reclamation removes ignored Node Bins in their owning gitlink checkout
+// without removing the submodule, moving its HEAD or touching unrelated ignored files.
+func TestRetentionNodeBinsAcrossGitlink(t *testing.T) {
+	root, create := retentionFixture(t)
+	source, _ := retentionFixture(t)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("dist/\nnode_modules/\nprivate/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", source, "engine")
+	fixtureGit(t, root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", "gitlink")
+	linked := create("middle", false)
+	fixtureGit(t, linked, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+	child := filepath.Join(linked, "engine")
+	head := fixtureGit(t, child, "rev-parse", "HEAD")
+	bins := []string{filepath.Join(linked, "dist"), filepath.Join(linked, "node_modules"), filepath.Join(child, "node_modules")}
+	saved := []string{filepath.Join(linked, "private"), filepath.Join(child, "dist")}
+	for _, dir := range append(slices.Clone(bins), saved...) {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "item"), []byte("content"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := WorktreePolicy{MaxCount: 1, MaxPrepared: 0}
+	for _, dry := range []bool{true, false} {
+		report, err := CleanWorktrees(context.Background(), root, WorktreeCleanOptions{Policy: &policy, DryRun: dry})
+		if err != nil || len(report.Errors) > 0 || len(report.Actions) != 1 || !slices.Equal(report.Actions[0].BinPaths, bins) {
+			t.Fatalf("dry=%v: %+v, %v", dry, report, err)
+		}
+		for _, p := range bins {
+			_, err := os.Stat(p)
+			if dry && err != nil || !dry && !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("dry=%v: %s: %v", dry, p, err)
+			}
+		}
+	}
+	if fixtureGit(t, child, "rev-parse", "HEAD") != head || fixtureGit(t, linked, "rev-parse", ":engine") != head {
+		t.Fatal("gitlink or submodule HEAD changed")
+	}
+	for _, p := range saved {
+		if _, err := os.Stat(filepath.Join(p, "item")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// +case=An ignored Node output cannot authorize deleting tracked files in a child index.
+func TestBinRecoveryProtectsChildIndex(t *testing.T) {
+	root, _ := retentionFixture(t)
+	child, _ := retentionFixture(t)
+	dir := filepath.Join(child, "dist")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "source"), []byte("keep"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(child, ".gitignore"), []byte("dist/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, child, "add", ".gitignore")
+	fixtureGit(t, child, "add", "-f", "dist/source")
+	fixtureGit(t, child, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "keep source")
+	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", child, "engine")
+	_, err := CleanBins(context.Background(), root, BinCleanOptions{})
+	if err != nil && !strings.Contains(err.Error(), "environment contains tracked files") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "engine", "dist", "source")); err != nil {
+		t.Fatal(err)
 	}
 }

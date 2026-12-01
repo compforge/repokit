@@ -140,6 +140,68 @@ func removeEnvironmentContents(ctx context.Context, path string) error {
 	return os.Remove(path)
 }
 
+// lockDepotCheckouts holds child preparation leases through inventory and deletion.
+// The caller already holds the enclosing clone's lease.
+func lockDepotCheckouts(ctx context.Context, root string) ([]string, func(), error) {
+	roots, err := depotdata.CheckoutRoots(ctx, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	unlocks := []func(){}
+	release := func() {
+		for i := len(unlocks) - 1; i >= 0; i-- {
+			unlocks[i]()
+		}
+	}
+	if len(roots) > 1 {
+		parent, err := Checkout(ctx, root)
+		if err != nil {
+			return nil, nil, err
+		}
+		seen := map[string]bool{parent.CommonDir: true}
+		for _, child := range roots[1:] {
+			info, err := Checkout(ctx, child)
+			if err != nil {
+				release()
+				return nil, nil, err
+			}
+			if seen[info.CommonDir] {
+				continue
+			}
+			unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+			if err != nil {
+				release()
+				return nil, nil, err
+			}
+			seen[info.CommonDir] = true
+			unlocks = append(unlocks, unlock)
+		}
+	}
+	return roots, release, nil
+}
+
+type environmentDirectory struct{ owner, path string }
+
+func checkoutEnvironments(ctx context.Context, roots []string, policy *WorktreePolicy, recover bool) ([]environmentDirectory, bool, error) {
+	var result []environmentDirectory
+	hasUnmanaged := false
+	for i, root := range roots {
+		var local *WorktreePolicy
+		if i == 0 {
+			local = policy
+		}
+		paths, unmanaged, err := worktreeEnvironments(ctx, root, local, recover)
+		if err != nil {
+			return nil, false, err
+		}
+		hasUnmanaged = hasUnmanaged || unmanaged
+		for _, path := range paths {
+			result = append(result, environmentDirectory{root, path})
+		}
+	}
+	return result, hasUnmanaged, nil
+}
+
 func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *WorktreePolicy, recover bool) ([]string, bool, error) {
 	resources, err := depotdata.Resources(ctx, root)
 	if err != nil {
@@ -157,7 +219,7 @@ func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *Work
 			return nil, false, err
 		}
 		_, releasing := pending[relative]
-		if resource.Managed || releasing {
+		if resource.Reclaimable || releasing {
 			managed[resource.Path] = true
 		} else {
 			unmanaged[resource.Path] = true
@@ -197,6 +259,13 @@ func worktreeEnvironments(ctx context.Context, root string, explicitPolicy *Work
 		}
 		if physical != directory || !stat.IsDir() || !withinDirectory(root, directory) {
 			return nil, false, fmt.Errorf("unsafe environment path: %s", directory)
+		}
+		owner, err := worktreeQuery(ctx, filepath.Dir(directory), "rev-parse", "--show-toplevel")
+		if err != nil {
+			return nil, false, err
+		}
+		if strings.TrimSuffix(owner, "\n") != root {
+			return nil, false, fmt.Errorf("Bin crosses checkout boundary: %s", directory)
 		}
 		relative, _ := filepath.Rel(root, directory)
 		tracked, err := worktreeQuery(ctx, root, "--literal-pathspecs", "ls-files", "-z", "--", relative)

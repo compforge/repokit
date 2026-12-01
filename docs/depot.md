@@ -27,8 +27,7 @@ Go、Python、TypeScript 使用同一组 conformance 用例，inspect、diff、v
 - 同一目录包含 Node 和 uv manifest 时，两类 Bin 放在同一个 Depot，不受主要 language 限制。
 
 未知位置保持未声明。Go 全局 module cache、conda 全局环境、动态构建配置中的输出位置不自动发现。
-common 支持 output/cache Bin，但 RepoKit 不凭 dist、vendor 等目录名推定可删除资源；当前只自动
-发现上述 dependency Bin。显式 worktree outputs 保留原有项目授权语义。
+静态布局和安装计划使用上述 dependency Bin。回收阶段另按 Node 项目约定识别实际存在的产物目录，见下文。
 
 ## 显式观察与准备
 
@@ -93,9 +92,13 @@ JSON 使用统一 envelope，`data.bins` 保留 action、executed、exitCode、s
 回执和执行状态属于 RepoKit，common 不保存命令、回执、占用或就绪状态。state 只协调生命周期、lease
 与未完成删除，安装 recipe、指纹、执行过程及报告留在 depot。
 
-worktree retention 负责环境回收，见 [worktrees](worktrees.md)。Depot 声明本身不授权删除：
-中间档依赖回收核验 Depot 回执或未完成删除的目录身份、tracked 文件和 checkout 保护。显式 Bin 清理还可回收项目 outputs 声明的 Git ignored 目录。
-共享目录按物理位置处理；tracked 文件、符号链接、嵌套 checkout 不因为存在 Bin 声明而变得可删除。
+[Worktree 回收](worktrees.md) 在每个 checkout 及其已初始化的 gitlink 子仓中分别查找 Bin。
+项目自己的 `.gitignore` 忽略整个目录时，以下 Node Bin 支持零配置回收：
+
+- 安装根的 `node_modules/`，需要对应的 manifest 和匹配包管理器的锁文件。安装回执继续用于判断依赖能否复用。
+- 带 `package.json` 的 Component 根下的 `dist/`。CLI 使用 CodeGraph 的路径标签识别候选，结合 Component 和 Git 证据决定回收资格。
+
+删除时按目录所属仓库核验边界和 Git index，保留子仓 checkout、源码和 gitlink。其他依赖沿用回执或未完成删除记录。显式 Bin 清理还支持项目配置的 `worktree.outputs`。
 
 ## 验证输入与复用
 

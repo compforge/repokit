@@ -71,15 +71,16 @@ func LoadWorktreePolicy(ctx context.Context, repo, home string) (policy Worktree
 }
 
 type WorktreeAction struct {
-	Action          string  `json:"action"`
-	Status          string  `json:"status"`
-	Reason          string  `json:"reason"`
-	Path            string  `json:"path"`
-	Branch          string  `json:"branch"`
-	PRNumber        int     `json:"pr_number,omitempty"`
-	DurationSeconds float64 `json:"durationSeconds,omitempty"`
-	EstimatedBytes  int64   `json:"estimatedBytes,omitempty"`
-	LastAccessAt    float64 `json:"lastAccessAt,omitempty"`
+	Action          string   `json:"action"`
+	Status          string   `json:"status"`
+	Reason          string   `json:"reason"`
+	Path            string   `json:"path"`
+	Branch          string   `json:"branch"`
+	PRNumber        int      `json:"pr_number,omitempty"`
+	DurationSeconds float64  `json:"durationSeconds,omitempty"`
+	BinPaths        []string `json:"binPaths,omitempty"`
+	EstimatedBytes  int64    `json:"estimatedBytes,omitempty"`
+	LastAccessAt    float64  `json:"lastAccessAt,omitempty"`
 }
 
 func (r *WorktreeCleanReport) recordActionDuration(index int, start time.Time) {
@@ -384,7 +385,13 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				action(e, "release_environment", "skipped", reason)
 				return
 			}
-			directories, unmanaged, err := worktreeEnvironments(ctx, e.Path, nil, !options.DryRun)
+			roots, release, err := lockDepotCheckouts(ctx, e.Path)
+			if err != nil {
+				failure(e, "inspect_environment", err)
+				return
+			}
+			defer release()
+			directories, unmanaged, err := checkoutEnvironments(ctx, roots, nil, !options.DryRun)
 			if err != nil {
 				failure(e, "inspect_environment", err)
 				return
@@ -412,7 +419,7 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 					return
 				}
 			}
-			size, err := releaseBins(ctx, e.Path, directories, options.DryRun)
+			size, err := releaseBins(ctx, directories, options.DryRun)
 			if err != nil {
 				failure(e, "release_environment", err)
 				return
@@ -423,7 +430,11 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				status = "planned"
 			}
 			action(e, "release_environment", status, "max_prepared")
-			report.Actions[len(report.Actions)-1].EstimatedBytes = size
+			record := &report.Actions[len(report.Actions)-1]
+			record.EstimatedBytes = size
+			for _, directory := range directories {
+				record.BinPaths = append(record.BinPaths, directory.path)
+			}
 		})
 	}
 	if err := ctx.Err(); err != nil {
