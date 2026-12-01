@@ -363,6 +363,51 @@ func TestCreationPublicationDoesNotInvertCleanupLocks(t *testing.T) {
 	}
 }
 
+// +case=A temporary clone with missing Git metadata does not hide live clones of the same repository.
+func TestGlobalCleanSkipsStaleCheckout(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	t.Setenv("REPOKIT_HOME", home)
+	root, create := retentionFixture(t)
+	origin := "https://github.com/example/checkout-discovery.git"
+	fixtureGit(t, root, "remote", "add", "origin", origin)
+	linked := create("idle", false)
+	setCleanupPolicy(t, root, WorktreePolicy{MaxCount: 0, MaxPrepared: 0})
+	stale, _ := worktreeFixture(t)
+	fixtureGit(t, stale, "remote", "add", "origin", origin)
+	if _, err := Observe(ctx, stale, home, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(stale, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		report, err := Clean(ctx, CleanOptions{Home: home, InactiveDays: 30, DryRun: dry})
+		if err != nil || len(report.Errors) > 0 {
+			t.Fatal(report, err)
+		}
+		wantStatus := "completed"
+		if dry {
+			wantStatus = "planned"
+		}
+		skipped, cleaned := false, false
+		for _, action := range report.Actions {
+			if action.Path == stale && action.Status == "skipped" && action.Reason == "stale_registration" {
+				skipped = true
+			}
+			if action.Path == linked && action.Action == "remove_worktree" && action.Status == wantStatus {
+				cleaned = true
+			}
+		}
+		if !skipped || !cleaned {
+			t.Fatal(report.Actions)
+		}
+		if _, err := os.Stat(filepath.Join(stale, ".git", "objects")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGlobalCleanDiscoversWorktreesWithoutActivity(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("REPOKIT_HOME", home)

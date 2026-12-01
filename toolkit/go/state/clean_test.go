@@ -604,7 +604,7 @@ func TestRetentionAcceptsConcurrentRemoval(t *testing.T) {
 func TestRetentionNodeBinsAcrossGitlink(t *testing.T) {
 	root, create := retentionFixture(t)
 	source, _ := retentionFixture(t)
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("dist/\nnode_modules/\nprivate/\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("dist/\n.next/\ntarget/\ncoverage/\nnode_modules/\nprivate/\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", source, "engine")
@@ -613,7 +613,7 @@ func TestRetentionNodeBinsAcrossGitlink(t *testing.T) {
 	fixtureGit(t, linked, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
 	child := filepath.Join(linked, "engine")
 	head := fixtureGit(t, child, "rev-parse", "HEAD")
-	bins := []string{filepath.Join(linked, "dist"), filepath.Join(linked, "node_modules"), filepath.Join(child, "node_modules")}
+	bins := []string{filepath.Join(linked, ".next"), filepath.Join(linked, "coverage/lcov-report"), filepath.Join(linked, "dist"), filepath.Join(linked, "node_modules"), filepath.Join(linked, "rust/target"), filepath.Join(child, "node_modules")}
 	saved := []string{filepath.Join(linked, "private"), filepath.Join(child, "dist")}
 	for _, dir := range append(slices.Clone(bins), saved...) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -671,4 +671,19 @@ func TestBinRecoveryProtectsChildIndex(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "engine", "dist", "source")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// +case=A tagged output cannot authorize removing a bare repository inside it.
+func TestTaggedOutputProtectsBareRepository(t *testing.T) {
+	root, git := worktreeFixture(t)
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("target/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(root, "target", "backup.git")
+	git("init", "--bare", db)
+	if _, err := CleanBins(context.Background(), root, BinCleanOptions{}); err == nil || !strings.Contains(err.Error(), "Git object database") {
+		t.Fatal(err)
+	}
+	fixtureGit(t, db, "rev-parse", "--is-bare-repository")
 }

@@ -93,10 +93,10 @@ JSON 使用统一 envelope，`data.bins` 保留 action、executed、exitCode、s
 与未完成删除，安装 recipe、指纹、执行过程及报告留在 depot。
 
 [Worktree 回收](worktrees.md) 在每个 checkout 及其已初始化的 gitlink 子仓中分别查找 Bin。
-项目自己的 `.gitignore` 忽略整个目录时，以下 Node Bin 支持零配置回收：
+项目自己的 `.gitignore` 忽略整个目录时，Go CLI 支持零配置回收以下 Bin：
 
 - 安装根的 `node_modules/`，需要对应的 manifest 和匹配包管理器的锁文件。安装回执继续用于判断依赖能否复用。
-- 带 `package.json` 的 Component 根下的 `dist/`。CLI 使用 CodeGraph 的路径标签识别候选，结合 Component 和 Git 证据决定回收资格。
+- CodeGraph 标记为 `BuildOutputTag` 的目录，例如 `.next/`、`target/` 和 `coverage/lcov-report/`。CLI 在所属 checkout 内按路径识别产物，可用于各语言的项目。
 
 删除时按目录所属仓库核验边界和 Git index，保留子仓 checkout、源码和 gitlink。其他依赖沿用回执或未完成删除记录。显式 Bin 清理还支持项目配置的 `worktree.outputs`。
 

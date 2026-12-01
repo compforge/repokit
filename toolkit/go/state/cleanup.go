@@ -278,19 +278,29 @@ func (report *CleanReport) cleanRepository(ctx context.Context, directory string
 					return err
 				}
 				access := locations[checkout]
+				// A directory may outlive the temporary clone that registered it.
+				// +rule=Only missing Git metadata proves a stale registration. Keep I/O errors visible.
+				stale := false
+				for _, marker := range []string{filepath.Join(access.Path, ".git"), filepath.Join(access.CommonDir, "HEAD")} {
+					_, err := os.Stat(marker)
+					if errors.Is(err, os.ErrNotExist) {
+						stale = true
+						break
+					}
+					if err != nil {
+						return fmt.Errorf("inspect checkout %s: %w", access.Path, err)
+					}
+				}
+				if stale {
+					report.appendAction(ctx, key, WorktreeAction{Action: "discover_checkout", Status: "skipped", Reason: "stale_registration", Path: access.Path})
+					continue
+				}
 				if clones[access.CommonDir] {
 					continue
 				}
-				_, e := os.Lstat(access.Path)
-				if errors.Is(e, os.ErrNotExist) {
-					continue
-				}
-				if e != nil {
-					return e
-				}
 				live, info, _, e := stateLocation(ctx, access.Path, report.Home)
 				if e != nil {
-					return e
+					return fmt.Errorf("inspect checkout %s: %w", access.Path, e)
 				}
 				if live != directory || info.CommonDir != access.CommonDir {
 					return fmt.Errorf("checkout identity changed: %s", access.Path)

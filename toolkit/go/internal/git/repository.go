@@ -37,6 +37,23 @@ type Repository struct {
 	MaxSnapshotBytes int64 // Zero retains the default per-snapshot source byte budget.
 }
 
+// HasObjectDatabase recognizes a bare or separate Git directory even if its HEAD is missing.
+func HasObjectDatabase(dir string) (bool, error) {
+	for _, marker := range []string{"objects", "refs"} {
+		info, err := os.Stat(filepath.Join(dir, marker))
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !info.IsDir() {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // CheckFileCount rejects incomplete snapshots rather than truncating their identity.
 func (r *Repository) CheckFileCount(count int) error {
 	limit := r.MaxFiles
