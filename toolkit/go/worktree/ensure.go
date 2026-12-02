@@ -66,7 +66,7 @@ func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (repo
 	destination := filepath.Join(primary, ".worktrees", name)
 	slog.DebugContext(ctx, "Worktree destination selected", "repository", repo, "name", name, "path", destination)
 	report.EnsureWorktreeReport, err = state.EnsureWorktree(operationCtx, repo, destination, options.EnsureWorktreeOptions)
-	if report.Confirmed {
+	if report.Confirmed && (options.Writer == "" || report.WriterClaimed) {
 		// Creation and Depot release their leases before this deferred maintenance.
 		defer func() {
 			start := time.Now()

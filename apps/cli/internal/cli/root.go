@@ -201,7 +201,7 @@ func logCommandHandlers(command *cobra.Command, start func()) {
 func trackRepositoryCommands(root *cobra.Command, opts *cmdutil.Options) {
 	var visit func(*cobra.Command)
 	visit = func(cmd *cobra.Command) {
-		if cmd.Name() == "clean" || cmd.Annotations["history-query"] == "true" {
+		if cmd.Name() == "clean" || cmd.CommandPath() == "repocli worktree writer" || cmd.Annotations["history-query"] == "true" {
 			return
 		}
 		if run := cmd.RunE; run != nil {

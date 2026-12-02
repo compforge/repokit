@@ -118,6 +118,13 @@ func removeWorktree(ctx context.Context, repo, path string, force bool) GitResul
 			return GitResult{ExitCode: -1, Err: &errs.Error{Code: "state." + checkoutInUse, Message: "checkout is in use: " + path, Subject: path}}
 		default:
 			defer release()
+			busy, err := writerInUse(ctx, path)
+			if err != nil {
+				return GitResult{ExitCode: -1, Err: err}
+			}
+			if busy {
+				return GitResult{ExitCode: -1, Err: &errs.Error{Code: "state." + checkoutInUse, Message: "checkout has an active writer: " + path, Subject: path}}
+			}
 		}
 	}
 	args := []string{"worktree", "remove"}

@@ -56,6 +56,17 @@ func TestEnsurePreparationAndRecovery(t *testing.T) {
 	if e != nil || !r.Ready || r.Preparation.Bins[0].Action != "reused" {
 		t.Fatal(r, e)
 	}
+	opts.Writer = "first"
+	r, e = Ensure(context.Background(), root, "topic", opts)
+	if e != nil || !r.WriterClaimed || !r.Ready {
+		t.Fatal(r, e)
+	}
+	opts.Writer = "guest"
+	r, e = Ensure(context.Background(), root, "topic", opts)
+	if e == nil || !r.Confirmed || r.WriterClaimed || r.Preparation != nil || r.Maintenance != nil {
+		t.Fatal(r, e)
+	}
+
 }
 
 func capacityFixture(t *testing.T) (string, string) {

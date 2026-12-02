@@ -232,3 +232,76 @@ func TestDepotPreparationAllowsSiblingMaintenance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// +case=Concurrent writers get one durable claim. A foreign release cannot authorize cleanup.
+func TestCheckoutWriterClaimAndReclamation(t *testing.T) {
+	ctx := context.Background()
+	root, create := retentionFixture(t)
+	linked := create("claimed", false)
+	out := make(chan WriterResult, 2)
+	for _, id := range []string{"first", "second"} {
+		go func() {
+			result, err := CheckoutWriterState(ctx, linked, "claim", id, os.Getpid(), time.Minute)
+			if err != nil {
+				t.Error(err)
+			}
+			out <- result
+		}()
+	}
+	a, b := <-out, <-out
+	if a.Action == "busy" {
+		a, b = b, a
+	}
+	if a.Action != "claimed" || b.Action != "busy" || b.Writer.Owner != a.Writer.Owner {
+		t.Fatal(a, b)
+	}
+	for _, op := range []string{"claim", "release"} {
+		result, err := CheckoutWriterState(ctx, linked, op, "guest", 0, time.Minute)
+		if err != nil || result.Action != "busy" {
+			t.Fatal(result, err)
+		}
+	}
+	if _, err := CheckoutWriterState(ctx, root, "claim", "primary", 0, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		clean, err := CleanWorktrees(ctx, root, WorktreeCleanOptions{Policy: &WorktreePolicy{}, DryRun: dry})
+		if err != nil || len(clean.Actions) != 1 || clean.Actions[0].Reason != checkoutInUse {
+			t.Fatal(clean, err)
+		}
+		bins, err := CleanBins(ctx, linked, BinCleanOptions{DryRun: dry})
+		if err != nil || len(bins.Actions) != 1 || bins.Actions[0].Reason != checkoutInUse {
+			t.Fatal(bins, err)
+		}
+	}
+	if r := RemoveWorktree(ctx, root, linked, RemoveWorktreeOptions{Force: true}); r.Err == nil {
+		t.Fatal("removed active checkout")
+	}
+	if r, err := CheckoutWriterState(ctx, linked, "release", a.Writer.Owner, 0, 0); err != nil || r.Action != "released" {
+		t.Fatal(r, err)
+	}
+	if r := RemoveWorktree(ctx, root, linked, RemoveWorktreeOptions{}); r.Err != nil {
+		t.Fatal(r.Err)
+	}
+}
+
+func TestExpiredCheckoutWriterCanBeReplaced(t *testing.T) {
+	ctx := context.Background()
+	root, _ := retentionFixture(t)
+	for _, test := range []struct {
+		pid    int
+		action string
+	}{{os.Getpid(), "held"}, {0, "free"}} {
+		if _, err := CheckoutWriterState(ctx, root, "claim", "previous", test.pid, time.Nanosecond); err != nil {
+			t.Fatal(err)
+		}
+		state, err := CheckoutWriterState(ctx, root, "status", "", 0, 0)
+		if err != nil || state.Action != test.action {
+			t.Fatal(state, err)
+		}
+	}
+	state, err := CheckoutWriterState(ctx, root, "claim", "new", 0, time.Minute)
+	if err != nil || state.Action != "claimed" || state.Writer.Owner != "new" {
+		t.Fatal(state, err)
+	}
+}

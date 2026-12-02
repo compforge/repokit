@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from ..budget import current_budget
@@ -287,6 +288,34 @@ def _release_environment(root: Path, directory: Path) -> None:
     _save_releases(root, journal, pending)
 
 
+def _writer_in_use(git_dir: str) -> bool:
+    try:
+        record = json.loads((Path(git_dir) / "repokit-writer.json").read_text())
+    except FileNotFoundError:
+        return False
+    if (
+        not isinstance(record, dict)
+        or not isinstance(record.get("owner"), str)
+        or not record["owner"]
+    ):
+        raise ValueError("invalid checkout writer record")
+    pid = record.get("pid")
+    expires = record.get("expiresAt")
+    if type(pid) is not int or pid < 0 or not isinstance(expires, str):
+        raise ValueError("invalid checkout writer lifetime")
+    if datetime.fromisoformat(expires.replace("Z", "+00:00")).timestamp() > time.time():
+        return True
+    if pid:
+        try:
+            os.kill(pid, 0)
+            return True
+        except PermissionError:
+            return True
+        except ProcessLookupError:
+            pass
+    return False
+
+
 def _protection(
     repo: str,
     entry: state.CheckoutEntry,
@@ -302,6 +331,8 @@ def _protection(
     if not entry.branch:
         return "detached_checkout"
     info = state._checkout_info(path, entries[0].path if entries else None)
+    if _writer_in_use(info.git_dir):
+        return "checkout_in_use"
     if (Path(info.git_dir) / "locked").exists():
         return "locked"
     if any(
