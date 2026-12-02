@@ -622,8 +622,8 @@ func TestRetentionNodeBinsAcrossGitlink(t *testing.T) {
 	fixtureGit(t, linked, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
 	child := filepath.Join(linked, "engine")
 	head := fixtureGit(t, child, "rev-parse", "HEAD")
-	bins := []string{filepath.Join(linked, ".next"), filepath.Join(linked, "coverage/lcov-report"), filepath.Join(linked, "dist"), filepath.Join(linked, "node_modules"), filepath.Join(linked, "rust/target"), filepath.Join(child, "node_modules")}
-	saved := []string{filepath.Join(linked, "private"), filepath.Join(child, "dist")}
+	bins := []string{filepath.Join(linked, ".next"), filepath.Join(linked, "coverage/lcov-report"), filepath.Join(linked, "dist"), filepath.Join(linked, "node_modules"), filepath.Join(linked, "rust/target"), filepath.Join(child, "dist"), filepath.Join(child, "node_modules")}
+	saved := []string{filepath.Join(linked, "private")}
 	for _, dir := range append(slices.Clone(bins), saved...) {
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)
@@ -761,5 +761,103 @@ func TestBinDiscoveryProtectsEnclosingIndex(t *testing.T) {
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// +case=Both cleanup entrypoints release independently tagged Bins with missing or corrupt receipts and preserve tracked content in a sibling Bin.
+func TestTaggedBinsReclaimIndependently(t *testing.T) {
+	for _, mode := range []string{"retention", "explicit"} {
+		t.Run(mode, func(t *testing.T) {
+			root, create := retentionFixture(t)
+			checkout := create("middle", false)
+			component := filepath.Join(checkout, "without-manifest")
+			for _, bin := range []string{"node_modules", "dist", "target"} {
+				if err := os.MkdirAll(filepath.Join(component, bin), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tracked := filepath.Join(component, "target", "source")
+			if err := os.WriteFile(tracked, []byte("keep"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			fixtureGit(t, checkout, "add", "-f", "without-manifest/target/source")
+			modules := filepath.Join(component, "node_modules")
+			if err := os.WriteFile(filepath.Join(modules, ".repokit-dependencies.json"), []byte("{broken"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, dry := range []bool{true, false} {
+				var r WorktreeCleanReport
+				var err error
+				switch mode {
+				case "explicit":
+					r, err = CleanBins(context.Background(), checkout, BinCleanOptions{DryRun: dry})
+					if err == nil || !strings.Contains(err.Error(), "tracked files") {
+						t.Fatalf("expected tracked Bin error: %v", err)
+					}
+				case "retention":
+					r, err = CleanWorktrees(context.Background(), root, WorktreeCleanOptions{Policy: &WorktreePolicy{MaxCount: 1}, DryRun: dry})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				if len(r.Errors) != 1 || !strings.Contains(r.Errors[0], filepath.Dir(tracked)) {
+					t.Fatal(r)
+				}
+				decisions := map[string]string{}
+				for _, action := range r.Actions {
+					paths := action.BinPaths
+					if len(paths) == 0 {
+						paths = []string{action.Path}
+					}
+					for _, path := range paths {
+						decisions[path] = action.Status
+					}
+				}
+				want := "completed"
+				if dry {
+					want = "planned"
+				}
+				for _, dir := range []string{modules, filepath.Join(component, "dist")} {
+					if _, err := os.Stat(dir); decisions[dir] != want || (dry && err != nil) || (!dry && !os.IsNotExist(err)) {
+						t.Fatal(dir, err, decisions)
+					}
+				}
+				if _, err := os.Stat(tracked); err != nil || decisions[filepath.Dir(tracked)] != "failed" {
+					t.Fatal(err, decisions)
+				}
+			}
+		})
+	}
+}
+
+// +case=A replaced Bin named in the release journal survives, while an independent tagged Bin can finish both preview and release.
+func TestReplacedBinDoesNotBlockSibling(t *testing.T) {
+	root, _ := worktreeFixture(t)
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	keep := filepath.Join(root, "target", "vendor")
+	drop := filepath.Join(root, "dist")
+	for _, dir := range []string{keep, drop} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := Checkout(context.Background(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeReleaseJournal(filepath.Join(info.GitDir, releaseJournalName), releaseJournal{"target/vendor": {0, 0}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		r, err := CleanBins(context.Background(), root, BinCleanOptions{DryRun: dry})
+		if err == nil || !strings.Contains(err.Error(), "identity changed") || len(r.Errors) != 2 {
+			t.Fatal(r, err)
+		}
+		if _, err := os.Stat(keep); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(drop); dry && err != nil || !dry && !os.IsNotExist(err) {
+			t.Fatal(dry, err)
+		}
 	}
 }

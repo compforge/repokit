@@ -3,6 +3,7 @@ package state
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 
 	"github.com/compforge/repokit/toolkit/go/internal/git"
@@ -53,49 +54,41 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 		return report, err
 	}
 	defer release()
-	directories, unmanaged, err := checkoutEnvironments(ctx, roots, &policy, !options.DryRun)
+	directories, err := checkoutEnvironments(ctx, roots, &policy, !options.DryRun)
 	if err != nil {
 		return report, err
 	}
+	var inspectionErr error
 	for _, directory := range directories {
-		size, err := releaseBins(ctx, []environmentDirectory{directory}, options.DryRun)
+		if err := ctx.Err(); err != nil {
+			return report, err
+		}
+		size, err := releaseBin(ctx, directory, options.DryRun)
 		action := WorktreeAction{Action: "release_environment", Path: directory.path, Reason: "explicit", Status: "planned", EstimatedBytes: size}
 		if err != nil {
 			action.Status = "failed"
 			action.Reason = err.Error()
-			report.Errors = append(report.Errors, err.Error())
+			report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", directory.path, err))
+			inspectionErr = errors.Join(inspectionErr, directory.err)
 		} else if !options.DryRun {
 			action.Status = "completed"
 		}
 		report.Actions = append(report.Actions, action)
-		if ctx.Err() != nil {
-			return report, ctx.Err()
-		}
 	}
-	if unmanaged {
-		report.Actions = append(report.Actions, WorktreeAction{Action: "retain_environment", Status: "skipped", Reason: "unmanaged_environment", Path: info.Root})
-	}
-	return report, nil
+	return report, errors.Join(inspectionErr, ctx.Err())
 }
 
-// releaseBins runs under the caller's clone resource lease after domain eligibility checks.
-func releaseBins(ctx context.Context, paths []environmentDirectory, dryRun bool) (int64, error) {
-	var total int64
-	for _, directory := range paths {
-		root, path := directory.owner, directory.path
-		if path == root || !withinDirectory(root, path) {
-			return total, errors.New("invalid Bin deletion boundary")
-		}
-		size, err := directoryBytes(ctx, path)
-		if err != nil {
-			return total, err
-		}
-		total += size
-		if !dryRun {
-			if err := releaseEnvironment(ctx, root, path); err != nil {
-				return total, err
-			}
-		}
+// releaseBin runs under the caller's checkout lease after inspection.
+func releaseBin(ctx context.Context, bin environmentDirectory, dryRun bool) (int64, error) {
+	if bin.err != nil {
+		return 0, bin.err
 	}
-	return total, nil
+	if bin.path == bin.owner || !withinDirectory(bin.owner, bin.path) {
+		return 0, errors.New("invalid Bin deletion boundary")
+	}
+	size, err := directoryBytes(ctx, bin.path)
+	if err == nil && !dryRun {
+		err = releaseEnvironment(ctx, bin.owner, bin.path)
+	}
+	return size, err
 }

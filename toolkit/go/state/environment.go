@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,20 +41,17 @@ func pendingReleases(ctx context.Context, root string, recover bool) (releaseJou
 		return nil, path, err
 	}
 	originalCount := len(journal)
-	for relative, identity := range journal {
-		if !safeRelative(relative) {
+	for relative := range journal {
+		if !safeRelative(relative) || filepath.Clean(relative) != relative {
 			return nil, path, fmt.Errorf("unsafe release journal path: %q", relative)
 		}
-		stat, err := os.Lstat(filepath.Join(root, relative))
+		_, err := os.Lstat(filepath.Join(root, relative))
 		if errors.Is(err, os.ErrNotExist) {
 			delete(journal, relative)
 			continue
 		}
 		if err != nil {
 			return nil, path, err
-		}
-		if !stat.IsDir() || directoryIdentity(stat) != identity {
-			return nil, path, fmt.Errorf("environment identity changed during release: %s", relative)
 		}
 	}
 	// +spec=`A completed deletion must be retired before the environment can be prepared again.`
@@ -108,7 +106,11 @@ func releaseEnvironment(ctx context.Context, root, directory string) error {
 	if err != nil {
 		return err
 	}
-	journal[relative] = directoryIdentity(stat)
+	identity := directoryIdentity(stat)
+	if previous, ok := journal[relative]; ok && identity != previous {
+		return fmt.Errorf("environment identity changed during release: %s", relative)
+	}
+	journal[relative] = identity
 	if err = writeReleaseJournal(path, journal); err != nil {
 		return err
 	}
@@ -167,7 +169,7 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutB
 		}
 		seen := map[string]bool{parent.CommonDir: true}
 		for _, child := range roots[1:] {
-			if !child.HasCandidates() {
+			if len(child.Paths) == 0 {
 				if _, err := os.Lstat(filepath.Join(child.GitDir, releaseJournalName)); errors.Is(err, os.ErrNotExist) {
 					continue
 				} else if err != nil {
@@ -200,137 +202,139 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutB
 	return selected, release, nil
 }
 
-type environmentDirectory struct{ owner, path string }
-
-func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, policy *WorktreePolicy, recover bool) ([]environmentDirectory, bool, error) {
-	var result []environmentDirectory
-	hasUnmanaged := false
-	for i, bins := range roots {
-		var local *WorktreePolicy
-		if i == 0 {
-			local = policy
-		}
-		paths, unmanaged, err := worktreeEnvironments(ctx, bins, local, recover)
-		if err != nil {
-			return nil, false, err
-		}
-		hasUnmanaged = hasUnmanaged || unmanaged
-		for _, path := range paths {
-			// An embedded repository can overlap files already tracked by an enclosing index.
-			for _, ancestor := range bins.Enclosing {
-				if err := checkUntrackedBin(ctx, ancestor, path); err != nil {
-					return nil, false, err
-				}
-			}
-			result = append(result, environmentDirectory{bins.Root, path})
-		}
-	}
-	return result, hasUnmanaged, nil
+type environmentDirectory struct {
+	owner, path string
+	err         error
 }
 
-func worktreeEnvironments(ctx context.Context, bins depotdata.CheckoutBins, explicitPolicy *WorktreePolicy, recover bool) ([]string, bool, error) {
-	root := bins.Root
-	resources, err := depotdata.Resources(ctx, bins)
-	if err != nil {
-		return nil, false, err
-	}
-	pending, _, err := pendingReleases(ctx, root, recover)
-	if err != nil {
-		return nil, false, err
-	}
-	managed := map[string]bool{}
-	unmanaged := map[string]bool{}
-	for _, resource := range resources {
-		relative, err := filepath.Rel(root, resource.Path)
+// checkoutEnvironments inspects all candidates before coalescing overlapping paths.
+// +spec=A rejected Bin protects overlapping candidates while independent Bins can be released.
+func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, policy *WorktreePolicy, recover bool) ([]environmentDirectory, error) {
+	var result []environmentDirectory
+	for i, bins := range roots {
+		pending, _, err := pendingReleases(ctx, bins.Root, recover)
 		if err != nil {
-			return nil, false, err
+			return nil, err
 		}
-		_, releasing := pending[relative]
-		if resource.Reclaimable || releasing {
-			managed[resource.Path] = true
-		} else {
-			unmanaged[resource.Path] = true
+		paths := make(map[string]error)
+		for _, name := range bins.Paths {
+			paths[name] = nil
 		}
-	}
-	var outputs []string
-	if explicitPolicy != nil {
-		outputs = explicitPolicy.Outputs
-		// Explicit Bin cleanup also finishes previously authorized releases after a policy change.
-		for relative := range pending {
-			managed[filepath.Join(root, relative)] = true
+		for name := range pending {
+			paths[filepath.Clean(name)] = nil
 		}
-	}
-	for _, relative := range outputs {
-		directory := filepath.Join(root, relative)
-		if _, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			return nil, false, err
-		}
-		if !managed[directory] {
-			if _, err := worktreeQuery(ctx, root, "check-ignore", "--quiet", "--", relative); err != nil {
-				return nil, false, fmt.Errorf("environment is not ignored: %s: %w", relative, err)
+		if i == 0 && policy != nil {
+			for _, output := range policy.Outputs {
+				name := filepath.Clean(output)
+				if _, known := paths[name]; known {
+					continue
+				}
+				if _, err := os.Lstat(filepath.Join(bins.Root, name)); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					paths[name] = err
+					continue
+				}
+				_, err := worktreeQuery(ctx, bins.Root, "check-ignore", "--quiet", "--", name)
+				if err != nil {
+					err = fmt.Errorf("environment is not ignored: %s: %w", name, err)
+				}
+				paths[name] = err
 			}
 		}
-		managed[directory] = true
-	}
-	directories := make([]string, 0, len(managed))
-	for directory := range managed {
-		physical, err := filepath.EvalSymlinks(directory)
-		if err != nil {
-			return nil, false, err
-		}
-		stat, err := os.Lstat(directory)
-		if err != nil {
-			return nil, false, err
-		}
-		if physical != directory || !stat.IsDir() || !withinDirectory(root, directory) {
-			return nil, false, fmt.Errorf("unsafe environment path: %s", directory)
-		}
-		owner, err := worktreeQuery(ctx, filepath.Dir(directory), "rev-parse", "--show-toplevel")
-		if err != nil {
-			return nil, false, err
-		}
-		if strings.TrimSuffix(owner, "\n") != root {
-			return nil, false, fmt.Errorf("Bin crosses checkout boundary: %s", directory)
-		}
-		if err := checkUntrackedBin(ctx, root, directory); err != nil {
-			return nil, false, err
-		}
-		err = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
+		names := slices.Sorted(maps.Keys(paths))
+		blocked := map[string]bool{}
+		for _, name := range names {
 			if err := ctx.Err(); err != nil {
-				return err
+				return nil, err
 			}
-			if entry.IsDir() && entry.Name() == "objects" {
-				if database, err := git.HasObjectDatabase(filepath.Dir(path)); err != nil {
-					return err
-				} else if database {
-					return fmt.Errorf("environment contains Git object database: %s", filepath.Dir(path))
+			if paths[name] == nil {
+				paths[name] = verifyBin(ctx, bins, name, pending)
+			}
+			if paths[name] != nil {
+				for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+					blocked[parent] = true
 				}
 			}
-			if entry.Name() == ".git" {
-				return fmt.Errorf("environment contains nested repository: %s", path)
+		}
+		// Report the outermost release once. A failed child vetoes its enclosing
+		// release, but separately verified siblings can still proceed.
+		selected := map[string]bool{}
+		for _, name := range names {
+			dir := filepath.Join(bins.Root, name)
+			err := paths[name]
+			if err == nil && blocked[name] {
+				err = fmt.Errorf("Bin contains a protected candidate: %s", dir)
+			} else if err == nil {
+				covered := false
+				for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+					if selected[parent] || paths[parent] != nil {
+						covered = true
+						break
+					}
+				}
+				if covered {
+					continue
+				}
+				selected[name] = true
 			}
-			return nil
-		})
-		if err != nil {
-			return nil, false, err
-		}
-		directories = append(directories, directory)
-		delete(unmanaged, directory)
-	}
-	slices.Sort(directories)
-	// Coalesce declared parent outputs so a nested receipt is not deleted twice.
-	roots := directories[:0]
-	for _, path := range directories {
-		if len(roots) == 0 || !strings.HasPrefix(path, roots[len(roots)-1]+string(filepath.Separator)) {
-			roots = append(roots, path)
+			result = append(result, environmentDirectory{bins.Root, dir, err})
 		}
 	}
-	return roots, len(unmanaged) > 0, nil
+	return result, nil
+}
+
+func verifyBin(ctx context.Context, bins depotdata.CheckoutBins, name string, pending releaseJournal) error {
+	root := bins.Root
+	directory := filepath.Join(root, name)
+	for _, ancestor := range bins.Enclosing {
+		if err := checkUntrackedBin(ctx, ancestor, directory); err != nil {
+			return err
+		}
+	}
+	physical, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return err
+	}
+	stat, err := os.Lstat(directory)
+	if err != nil {
+		return err
+	}
+	if previous, ok := pending[name]; ok && previous != directoryIdentity(stat) {
+		return fmt.Errorf("environment identity changed during release: %s", name)
+	}
+	if physical != directory || !stat.IsDir() || !withinDirectory(root, directory) {
+		return fmt.Errorf("unsafe environment path: %s", directory)
+	}
+	owner, err := worktreeQuery(ctx, filepath.Dir(directory), "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSuffix(owner, "\n") != root {
+		return fmt.Errorf("Bin crosses checkout boundary: %s", directory)
+	}
+	if err := checkUntrackedBin(ctx, root, directory); err != nil {
+		return err
+	}
+	return filepath.WalkDir(directory, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if entry.IsDir() && entry.Name() == "objects" {
+			if database, err := git.HasObjectDatabase(filepath.Dir(path)); err != nil {
+				return err
+			} else if database {
+				return fmt.Errorf("environment contains Git object database: %s", filepath.Dir(path))
+			}
+		}
+		if entry.Name() == ".git" {
+			return fmt.Errorf("environment contains nested repository: %s", path)
+		}
+		return nil
+	})
 }
 
 func checkUntrackedBin(ctx context.Context, root, directory string) error {
