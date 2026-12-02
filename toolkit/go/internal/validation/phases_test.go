@@ -42,7 +42,7 @@ func TestValidationPhasesAndReuse(t *testing.T) {
 		if err != nil || !report.Passed || !report.InputsConsistent {
 			t.Fatal(report, err)
 		}
-		if got := phaseNames(t, report.Phases, wall); got != format+","+planning+","+execution {
+		if got := phaseNames(t, report.Phases, wall); got != "checkout.wait,"+format+","+planning+","+execution {
 			t.Fatal(got)
 		}
 		if report.Components[0].Checks[0].Reused != (i == 1) {
@@ -64,7 +64,7 @@ func TestValidationPhasesAndReuse(t *testing.T) {
 	if err != nil || !report.Passed {
 		t.Fatal(report, err)
 	}
-	if got := phaseNames(t, report.Phases, time.Since(started)); got != execution {
+	if got := phaseNames(t, report.Phases, time.Since(started)); got != "checkout.wait,"+execution {
 		t.Fatal(got)
 	}
 	// A stale plan stops before checks but still retains measured input verification.
@@ -72,7 +72,7 @@ func TestValidationPhasesAndReuse(t *testing.T) {
 		t.Fatal(err)
 	}
 	report, err = repokit.ExecuteValidation(context.Background(), plan)
-	if err != nil || report.Passed || len(report.Phases) != 1 || report.Phases[0].Name != "inputs.before" {
+	if err != nil || report.Passed || len(report.Phases) != 2 || report.Phases[1].Name != "inputs.before" {
 		t.Fatal(report, err)
 	}
 }

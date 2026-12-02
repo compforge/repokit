@@ -214,21 +214,24 @@ func TestCompletedReleaseJournalRecoveryPreservesDryRun(t *testing.T) {
 
 // +case=An eligible worktree is removed whole with initialized submodules; both original repositories and parent branch refs survive. Dirty and untracked submodule contents do not block reclamation.
 func TestCleanupRemovesWholeWorktree(t *testing.T) {
+	source, sourceGit := worktreeFixture(t)
+	if err := os.WriteFile(filepath.Join(source, "tracked.txt"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sourceGit("add", ".")
+	sourceGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "source")
+	template, _ := worktreeFixture(t)
+	fixtureGit(t, template, "-c", "protocol.file.allow=always", "submodule", "add", source, "deps/sub")
+	fixtureGit(t, template, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", "module")
 	for _, mode := range []string{"clean", "dirty", "untracked", "locked"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			home := t.TempDir()
 			t.Setenv("REPOKIT_HOME", home)
-			source, sourceGit := worktreeFixture(t)
-			if err := os.WriteFile(filepath.Join(source, "tracked.txt"), []byte("original"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			sourceGit("add", ".")
-			sourceGit("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "source")
-			root, create := retentionFixture(t)
-			fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", source, "deps/sub")
-			fixtureGit(t, root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qam", "module")
-			linked := create("whole", false)
+			root := t.TempDir()
+			fixtureGit(t, root, "-c", "protocol.file.allow=always", "clone", "-q", "--recurse-submodules", template, ".")
+			linked := filepath.Join(t.TempDir(), "whole")
+			fixtureGit(t, root, "worktree", "add", "-qb", "whole", linked)
 			fixtureGit(t, linked, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
 			info, err := Checkout(ctx, linked)
 			if err != nil {
@@ -303,10 +306,14 @@ func TestCleanupRemovesWholeWorktree(t *testing.T) {
 
 // +case=Whole-checkout deletion does not depend on dependency receipts, ignored status, or environment validity; symlink targets remain untouched.
 func TestCleanupDiscardsContentsWithoutEnvironmentInventory(t *testing.T) {
+	template, _ := retentionFixture(t)
 	for _, mode := range []string{"ignored", "staged", "unmanaged", "invalid_environment", "symlink"} {
 		t.Run(mode, func(t *testing.T) {
-			root, create := retentionFixture(t)
-			linked := create("discard", false)
+			t.Setenv("REPOKIT_HOME", t.TempDir())
+			root := t.TempDir()
+			fixtureGit(t, root, "clone", "-q", template, ".")
+			linked := filepath.Join(t.TempDir(), "discard")
+			fixtureGit(t, root, "worktree", "add", "-qb", "discard", linked)
 			outside := t.TempDir()
 			sentinel := filepath.Join(outside, "keep")
 			if err := os.WriteFile(sentinel, []byte("keep"), 0600); err != nil {

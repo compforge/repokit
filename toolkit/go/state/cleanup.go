@@ -36,14 +36,24 @@ type CleanAction struct {
 	Repository string `json:"repository"`
 	WorktreeAction
 }
+
+// RepositoryCleanTiming measures the repository sweep, including discovery and skipped actions.
+type RepositoryCleanTiming struct {
+	Repository      string  `json:"repository"`
+	DurationSeconds float64 `json:"durationSeconds"`
+	ActionCount     int     `json:"actionCount"`
+	ErrorCount      int     `json:"errorCount"`
+}
+
 type CleanReport struct {
-	Counts         []ResourceCount `json:"counts"`
-	Home           string          `json:"home"`
-	InactiveBefore time.Time       `json:"inactiveBefore"`
-	DryRun         bool            `json:"dryRun"`
-	Actions        []CleanAction   `json:"actions"`
-	Errors         []string        `json:"errors"`
-	EstimatedBytes int64           `json:"estimatedBytes"`
+	RepositoryTimings []RepositoryCleanTiming `json:"repositoryTimings"`
+	Counts            []ResourceCount         `json:"counts"`
+	Home              string                  `json:"home"`
+	InactiveBefore    time.Time               `json:"inactiveBefore"`
+	DryRun            bool                    `json:"dryRun"`
+	Actions           []CleanAction           `json:"actions"`
+	Errors            []string                `json:"errors"`
+	EstimatedBytes    int64                   `json:"estimatedBytes"`
 }
 
 // Clean applies repository worktree retention and reclaims expired repository state. Source repositories and branch refs are never deleted.
@@ -52,7 +62,7 @@ type CleanReport struct {
 // +link=component://docs/home.md#清理与回收
 func Clean(ctx context.Context, options CleanOptions) (report CleanReport, err error) {
 	defer func() { err = errs.Wrap(err, "state.cleanup_failed", "state.clean", options.Home) }()
-	report = CleanReport{DryRun: options.DryRun, Actions: []CleanAction{}, Errors: []string{}}
+	report = CleanReport{DryRun: options.DryRun, RepositoryTimings: []RepositoryCleanTiming{}, Actions: []CleanAction{}, Errors: []string{}}
 	if options.InactiveDays < 1 || options.InactiveDays > 36500 {
 		return report, errors.New("inactive days must be between 1 and 36500")
 	}
@@ -162,14 +172,17 @@ func Clean(ctx context.Context, options CleanOptions) (report CleanReport, err e
 			continue
 		}
 		started := time.Now()
-		previousErrors := len(report.Errors)
+		previousErrors, previousActions := len(report.Errors), len(report.Actions)
 		slog.InfoContext(ctx, "repository cleanup started", "repository", key, "worktree_timeout", options.WorktreeTimeout)
 		e := report.cleanRepository(ctx, directory, options, protected)
 		if e != nil {
 			report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", key, e))
 			report.appendAction(ctx, key, WorktreeAction{Action: "retain_repository", Status: "failed", Reason: e.Error(), Path: directory})
 		}
-		slog.InfoContext(ctx, "repository cleanup finished", "repository", key, "elapsed", time.Since(started), "errors", len(report.Errors)-previousErrors, "error", e)
+		elapsed := time.Since(started)
+		timing := RepositoryCleanTiming{Repository: key, DurationSeconds: elapsed.Seconds(), ActionCount: len(report.Actions) - previousActions, ErrorCount: len(report.Errors) - previousErrors}
+		report.RepositoryTimings = append(report.RepositoryTimings, timing)
+		slog.InfoContext(ctx, "repository cleanup finished", "repository", key, "elapsed", elapsed, "actions", timing.ActionCount, "errors", timing.ErrorCount, "error", e)
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}

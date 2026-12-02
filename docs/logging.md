@@ -18,6 +18,11 @@ Readable `slog` records are prefixed with `[repocli]` and appended to
   `hint`. The error hint takes precedence over the command result hint. Commands choose short
   hints that identify an observed limitation and a next step.
 
+A global or repository-scoped `clean` also logs up to three `clean.repository`
+records for the slowest repository sweeps, in descending duration order. Each
+includes the command's `run_id`, rank, repository, duration in seconds, action
+count and error count. A partial or dry run uses the same fields.
+
 Command reports and errors go to their original output streams. Their contents,
 including diagnostics and selected tests, are not copied into execution logs.
 Analysis-stage errors are retained in the diff timeline described below. An interrupted

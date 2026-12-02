@@ -20,7 +20,9 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
+	"github.com/compforge/repokit/toolkit/go/internal/git"
 	gitenv "github.com/compforge/repokit/toolkit/go/internal/git/env"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -523,6 +525,45 @@ func planSeal(plan ValidationPlan) string {
 // +spec=The executor never recalculates the scope of a frozen command
 // +link=component://docs/validation.md
 func ExecuteValidation(ctx context.Context, plan ValidationPlan) (report ValidationReport, err error) {
+	if plan.seal == "" || plan.seal != planSeal(plan) {
+		return ValidationReport{}, errors.New("validation plan was modified or deserialized; plan again")
+	}
+	return withValidationLease(ctx, plan.Checkout, plan.historyDir, func() (ValidationReport, error) {
+		return executeValidation(ctx, plan)
+	})
+}
+
+// +spec=Concurrent history-backed validations of one checkout publish their round before the next caller reads history. Each worktree has its own lease.
+func withValidationLease(ctx context.Context, repository, historyDir string, run func() (ValidationReport, error)) (ValidationReport, error) {
+	if historyDir == "" {
+		return run()
+	}
+	started := time.Now()
+	dir, err := process.CheckoutPath(ctx, repository, "--git-dir")
+	if err == nil {
+		var unlock func()
+		unlock, err = git.AcquireLease(ctx, filepath.Join(dir, "repokit-validation.lock"))
+		if err == nil {
+			defer unlock()
+		}
+	}
+	phase := Phase{Name: "checkout.wait", DurationSeconds: time.Since(started).Seconds()}
+	if ctx.Err() != nil {
+		return ValidationReport{Phases: []Phase{phase}}, ctx.Err()
+	}
+	// A read-only checkout can still execute checks and use completed history.
+	if err != nil {
+		slog.WarnContext(ctx, "validation checkout lease unavailable", "checkout", repository, "error", err)
+	}
+	report, runErr := run()
+	report.Phases = append([]Phase{phase}, report.Phases...)
+	if err != nil {
+		report.Diagnostics = append(report.Diagnostics, "validation checkout lease unavailable: "+err.Error())
+	}
+	return report, runErr
+}
+
+func executeValidation(ctx context.Context, plan ValidationPlan) (report ValidationReport, err error) {
 	phases := phaseRecorder{ctx: ctx}
 	phases.start("inputs.before")
 	defer func() {
@@ -530,9 +571,6 @@ func ExecuteValidation(ctx context.Context, plan ValidationPlan) (report Validat
 		report.Phases = phases.phases
 	}()
 	report = ValidationReport{Impact: plan.Impact, SchemaVersion: 2, InputID: plan.InputID, Checkout: plan.Checkout, Snapshot: plan.Snapshot, Components: []ComponentValidationResult{}, Diagnostics: []string{}}
-	if plan.seal == "" || plan.seal != planSeal(plan) {
-		return report, errors.New("validation plan was modified or deserialized; plan again")
-	}
 	for _, group := range plan.Components {
 		for _, spec := range group.Checks {
 			if spec.Check == "format" {
@@ -625,6 +663,12 @@ func runValidationCheck(ctx context.Context, plan ValidationPlan, history *histo
 
 // Validate plans and executes the requested Component checks. Lint and Test use the same planner and executor.
 func Validate(ctx context.Context, req ValidationRequest) (ValidationReport, error) {
+	return withValidationLease(ctx, req.Repository, req.HistoryDir, func() (ValidationReport, error) {
+		return validate(ctx, req)
+	})
+}
+
+func validate(ctx context.Context, req ValidationRequest) (ValidationReport, error) {
 	for _, check := range req.Checks {
 		if !slices.Contains(checkOrder, check) {
 			return ValidationReport{}, fmt.Errorf("unsupported check %q", check)
@@ -658,7 +702,7 @@ func Validate(ctx context.Context, req ValidationRequest) (ValidationReport, err
 	if err != nil {
 		return ValidationReport{Preparation: preparation, Phases: phases}, err
 	}
-	report, err := ExecuteValidation(ctx, plan)
+	report, err := executeValidation(ctx, plan)
 	report.Phases = append(phases, report.Phases...)
 	report.Preparation = preparation
 	return report, err
