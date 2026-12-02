@@ -434,6 +434,11 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 					e.prepared = true
 					break
 				}
+				if bin.skipReason != "" {
+					action(e, "release_environment", "skipped", bin.skipReason)
+					report.Actions[len(report.Actions)-1].BinPaths = []string{bin.path}
+					continue
+				}
 				bytes, err := releaseBin(ctx, bin, options.DryRun)
 				if err != nil {
 					report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", bin.path, err))

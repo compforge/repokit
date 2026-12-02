@@ -97,6 +97,26 @@ func Discover(ctx context.Context, root string) ([]CheckoutBins, error) {
 	for i := 0; i < len(result); i++ {
 		bins := result[i]
 		owner := bins.Root
+		var lookupErr error
+		directoryMatcher := matcher.WithLookup(func(name string) codegraph.NodeKind {
+			info, err := os.Lstat(filepath.Join(owner, filepath.FromSlash(name)))
+			if errors.Is(err, fs.ErrNotExist) {
+				return ""
+			}
+			if err != nil {
+				if lookupErr == nil {
+					lookupErr = err
+				}
+				return ""
+			}
+			if info.IsDir() {
+				return codegraph.DirectoryNodeKind
+			}
+			if info.Mode().IsRegular() {
+				return codegraph.DocumentNodeKind
+			}
+			return ""
+		})
 		err := fs.WalkDir(os.DirFS(owner), ".", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -107,7 +127,10 @@ func Discover(ctx context.Context, root string) ([]CheckoutBins, error) {
 			if name == "." || !entry.IsDir() {
 				return nil
 			}
-			tags := matcher.Match(name)
+			tags := directoryMatcher.DirectoryTags(name)
+			if lookupErr != nil {
+				return lookupErr
+			}
 			if slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
 				return fs.SkipDir
 			}

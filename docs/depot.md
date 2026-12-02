@@ -95,6 +95,8 @@ JSON 使用统一 envelope，`data.bins` 保留 action、executed、exitCode、s
 
 Go 清理器遍历实际目录。CodeGraph 的 `DependencyTag` 和 `BuildOutputTag` 分别识别依赖和构建产物，例如 `node_modules/` 和 `dist/`。命中标签的目录可进入回收，项目无需为此配置 `.gitignore`、manifest、锁文件或安装回执。安装与验证复用仍各自核验回执。
 
+仅有目录名 `target` 时继续遍历；存在 CodeGraph 确认的构建产物布局时，整棵目录可成为 Bin 候选。自动发现的候选包含已跟踪内容时，报告 `skipped: tracked_content`。索引读取失败或待恢复目录身份改变仍报告错误。
+
 每个 Bin 按所在 checkout 及外层 checkout 的 Git index 核验。已跟踪内容、嵌套 Git 仓库和指向外部的链接受到保护。清理分别报告可释放和核验失败的路径，继续处理独立 Bin。dry-run 使用相同规则。显式 Bin 清理也接受项目通过 `worktree.outputs` 声明并忽略的其他目录。
 
 ## 验证输入与复用

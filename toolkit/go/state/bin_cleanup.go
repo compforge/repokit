@@ -62,6 +62,10 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
+		if directory.skipReason != "" {
+			report.Actions = append(report.Actions, WorktreeAction{Action: "release_environment", Path: directory.path, Status: "skipped", Reason: directory.skipReason})
+			continue
+		}
 		size, err := releaseBin(ctx, directory, options.DryRun)
 		action := WorktreeAction{Action: "release_environment", Path: directory.path, Reason: "explicit", Status: "planned", EstimatedBytes: size}
 		if err != nil {
