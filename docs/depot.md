@@ -73,8 +73,9 @@ uv workspace 一次同步全部成员；不生成或更新锁文件。输入指�
 manifest 与本地安装配置。验证复用共享相同的安装输入路径规则；共享 Bin 不扩大为安装根下全部源码。uv 清除继承的环境路径覆盖。symlink、嵌套 checkout 与含 tracked 文件的 Bin
 不会作为安装目标。已有无回执目录不会被接管，`present` 不表示经过验证，也可能是先前失败留下的目录。
 
-准备与 worktree cleanup、Python 准备共用 repository 级跨进程 lease；锁等待受调用方 context 约束，
-没有额外 30 秒安装预算。锁内重新观察，计划变动即停止。安装串行，每个进程最多 10 分钟且受整轮更短预算
+Go 准备在当前 checkout 的 GitDir 中持有独占的 `repokit-depot.lock`，覆盖重新观察、安装与回执发布。同一 checkout 的多个准备请求依序执行，等待者会重新核验计划和已完成的安装。准备期间的 checkout 使用保护覆盖物理外层 checkout，同一 clone 的其他 worktree 可以创建、准备和回收。Python 或旧版工具持有的 clone 独占锁仍会阻止准备进入。
+
+锁等待受调用方 context 约束，安装阶段沿用该预算。每个进程最多 10 分钟且受整轮更短预算
 约束；stdout 上限 4 MiB、stderr 上限 64 KiB，取消或超限终止进程组。真正安装失败后剩余 Bin 标为 `not_run`。
 
 项目 target 启动前先检查其全部 Bin，再移除旧回执。移除中途失败或进程未能启动时，恢复本轮已移除的原始回执。

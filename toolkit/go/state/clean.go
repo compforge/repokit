@@ -153,11 +153,7 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	if err != nil {
 		return report, err
 	}
-	acquire := repositoryLease
-	if options.SkipBusy {
-		acquire = repogit.TryAcquireLease
-	}
-	unlock, err := acquire(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+	unlock, err := topologyLease(ctx, info.CommonDir, !options.SkipBusy)
 	if err != nil {
 		return report, err
 	}

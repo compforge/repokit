@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
 // +case=A live user in a nested checkout protects its enclosing worktree and Bins. A sibling is reclaimed in the same sweep. Process exit releases protection.
@@ -159,5 +160,75 @@ func TestRemoveWorktreeSelectsRegisteredTarget(t *testing.T) {
 	entries, err := ListWorktrees(ctx, root)
 	if err != nil || len(entries) != 2 || entries[1].Path != second {
 		t.Fatal(entries, err)
+	}
+}
+
+// +case=A Depot callback protects its checkout and excludes legacy writers while a sibling can prepare, be created and be reclaimed.
+func TestDepotPreparationAllowsSiblingMaintenance(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	root, create := retentionFixture(t)
+	active := create("active", true)
+	sibling := filepath.Join(t.TempDir(), "sibling")
+	info, err := Checkout(ctx, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compat := filepath.Join(info.CommonDir, worktreeLock)
+	err = WithCheckoutResources(ctx, active, nil, func(ctx context.Context) error {
+		if unlock, err := git.TryAcquireLease(ctx, compat); err == nil {
+			unlock()
+			t.Fatal("legacy writer entered during preparation")
+		}
+		ensure, err := EnsureWorktree(ctx, root, sibling, EnsureWorktreeOptions{Branch: "sibling", Base: "HEAD"})
+		if err != nil || !ensure.Confirmed {
+			t.Fatal(ensure, err)
+		}
+		sibling = ensure.Checkout
+		if err := WithCheckoutResources(ctx, sibling, nil, func(context.Context) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+		for _, dry := range []bool{true, false} {
+			clean, err := CleanWorktrees(ctx, root, WorktreeCleanOptions{Policy: &WorktreePolicy{}, SkipBusy: true, DryRun: dry})
+			if err != nil || len(clean.Errors) != 0 {
+				t.Fatal(clean, err)
+			}
+			got := map[string]string{}
+			for _, a := range clean.Actions {
+				got[a.Path] = a.Status + "/" + a.Reason
+			}
+			want := "completed/max_count"
+			if dry {
+				want = "planned/max_count"
+			}
+			if got[active] != "skipped/checkout_in_use" || got[sibling] != want {
+				t.Fatal(got)
+			}
+		}
+		if _, err := os.Stat(sibling); !os.IsNotExist(err) {
+			t.Fatal("sibling was not reclaimed", err)
+		}
+		if _, err := os.Stat(filepath.Join(active, "node_modules")); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A legacy writer gets its exclusive lease back after callback exit.
+	unlock, err := git.TryAcquireLease(ctx, compat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	wait, stop := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer stop()
+	err = WithCheckoutResources(wait, active, nil, func(context.Context) error {
+		t.Fatal("preparation entered during legacy write")
+		return nil
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
 	}
 }
