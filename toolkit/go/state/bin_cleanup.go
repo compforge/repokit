@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+
+	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
 type BinCleanOptions struct {
@@ -37,6 +39,15 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 	if err := policy.Validate(); err != nil {
 		return report, err
 	}
+	unpin, err := git.LockDirectory(ctx, info.Root, true)
+	if err != nil {
+		return report, err
+	}
+	if unpin == nil {
+		report.Actions = append(report.Actions, WorktreeAction{Action: "release_environment", Path: info.Root, Status: "skipped", Reason: "checkout_in_use"})
+		return report, nil
+	}
+	defer unpin()
 	roots, release, err := lockDepotCheckouts(ctx, info.Root)
 	if err != nil {
 		return report, err

@@ -14,3 +14,11 @@ func AcquireLease(context.Context, string) (func(), error) {
 func TryAcquireLease(ctx context.Context, path string) (func(), error) {
 	return AcquireLease(ctx, path)
 }
+
+func LockDirectory(_ context.Context, _ string, exclusive bool) (func(), error) {
+	if !exclusive {
+		// RepoKit reclamation cannot run on this platform.
+		return func() {}, nil
+	}
+	return nil, errors.ErrUnsupported
+}

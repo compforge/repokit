@@ -83,14 +83,17 @@ func TestValidationPhaseFailures(t *testing.T) {
 	if err != nil || report.Passed || len(report.Phases) == 0 {
 		t.Fatal(report, err)
 	}
-	for _, phase := range report.Phases {
+	if report.Phases[0].Name != "checkout.wait" {
+		t.Fatal(report.Phases)
+	}
+	for _, phase := range report.Phases[1:] {
 		if !strings.HasPrefix(phase.Name, "format.") {
 			t.Fatal(phase)
 		}
 	}
-	// Planning failure still reports the attempted phase to API and CLI callers.
+	// A missing checkout reports the attempted protection phase to API and CLI callers.
 	report, err = repokit.Validate(context.Background(), repokit.ValidationRequest{Repository: filepath.Join(root, "missing")})
-	if err == nil || len(report.Phases) != 1 || report.Phases[0].Name != "planning.snapshot" {
+	if err == nil || len(report.Phases) != 1 || report.Phases[0].Name != "checkout.wait" {
 		t.Fatal(report, err)
 	}
 }

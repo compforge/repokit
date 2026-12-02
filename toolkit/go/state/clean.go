@@ -292,11 +292,29 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 			report.BeforeCount++
 		}
 	}
-	remove := func(ctx context.Context, e *retentionEntry) {
+	// Hold the target directory through the last identity check and the complete mutation.
+	reclaim := func(e *retentionEntry, kind string, fn func(context.Context)) {
 		if e.excluded || e.Path == "" {
 			return
 		}
-		defer report.recordActionDuration(len(report.Actions), time.Now())
+		run(e, func(ctx context.Context) {
+			defer report.recordActionDuration(len(report.Actions), time.Now())
+			release, err := repogit.LockDirectory(ctx, e.Path, true)
+			if err != nil {
+				if !retireAbsent(ctx, e) {
+					failure(e, kind, err)
+				}
+				return
+			}
+			if release == nil {
+				action(e, kind, "skipped", "checkout_in_use")
+				return
+			}
+			defer release()
+			fn(ctx)
+		})
+	}
+	remove := func(ctx context.Context, e *retentionEntry) {
 		eligible := func() bool {
 			reason, err := worktreeProtection(ctx, repo, info.Root, e.CheckoutEntry)
 			if err == nil && reason == "" {
@@ -365,17 +383,13 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-		run(e, func(ctx context.Context) { remove(ctx, e) })
+		reclaim(e, "remove_worktree", func(ctx context.Context) { remove(ctx, e) })
 	}
 	for _, e := range candidates[removeEnd:releaseEnd] {
 		if err := ctx.Err(); err != nil {
 			return report, err
 		}
-		if e.excluded {
-			continue
-		}
-		run(e, func(ctx context.Context) {
-			defer report.recordActionDuration(len(report.Actions), time.Now())
+		reclaim(e, "release_environment", func(ctx context.Context) {
 			reason, err := worktreeProtection(ctx, repo, info.Root, e.CheckoutEntry)
 			if err != nil {
 				failure(e, "release_environment", err)

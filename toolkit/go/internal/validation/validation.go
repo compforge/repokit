@@ -24,6 +24,7 @@ import (
 	gitenv "github.com/compforge/repokit/toolkit/go/internal/git/env"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
+	"github.com/compforge/repokit/toolkit/go/state"
 )
 
 // ValidationRequest selects Makefile-defined checks. Repository-relative Files select
@@ -535,16 +536,21 @@ func ExecuteValidation(ctx context.Context, plan ValidationPlan) (report Validat
 
 // +spec=Concurrent history-backed validations of one checkout publish their round before the next caller reads history. Each worktree has its own lease.
 func withValidationLease(ctx context.Context, repository, historyDir string, run func() (ValidationReport, error)) (ValidationReport, error) {
-	if historyDir == "" {
-		return run()
-	}
 	started := time.Now()
-	dir, err := process.CheckoutPath(ctx, repository, "--git-dir")
-	if err == nil {
-		var unlock func()
-		unlock, err = git.AcquireLease(ctx, filepath.Join(dir, "repokit-validation.lock"))
+	release, err := state.AcquireCheckoutUse(ctx, repository)
+	if err != nil {
+		return ValidationReport{Phases: []Phase{{Name: "checkout.wait", DurationSeconds: time.Since(started).Seconds()}}}, err
+	}
+	defer release()
+	if historyDir != "" {
+		var dir string
+		dir, err = process.CheckoutPath(ctx, repository, "--git-dir")
 		if err == nil {
-			defer unlock()
+			var unlock func()
+			unlock, err = git.AcquireLease(ctx, filepath.Join(dir, "repokit-validation.lock"))
+			if err == nil {
+				defer unlock()
+			}
 		}
 	}
 	phase := Phase{Name: "checkout.wait", DurationSeconds: time.Since(started).Seconds()}
