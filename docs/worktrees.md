@@ -104,7 +104,13 @@ can also release ignored directories declared in `outputs`.
 Preparation and cleanup share a repository process lease; preparation waits within its deadline
 and Python cleanup skips a busy repository. Go explicit cleanup waits until the caller cancels; automatic ensure maintenance skips a busy lease. Explicit Git worktree locks
 are the interoperable way to pin an otherwise clean checkout during use by another process.
-Arbitrary external editors/installers do not participate in RepoKit's lease.
+During Go validation and formatting, a shared OS lock on the checkout directory protects
+it and shared locks on enclosing checkout directories protect physically nested users.
+Worktree retention and explicit Bin cleanup try an exclusive lock on the directory being
+reclaimed. They report `skipped / checkout_in_use` on contention and retention continues
+with the next eligible checkout. Dry-run checks the same locks. Process exit releases the locks.
+This protocol applies to Go cleanup on macOS and Linux. External Git commands and
+editors do not acquire these locks.
 
 Skipped/failed actions are reported individually. Protected resources can leave counts above
 the limits; limits do not bypass protection checks. Git operations and identity are checked again

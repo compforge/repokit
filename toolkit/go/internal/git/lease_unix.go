@@ -25,12 +25,49 @@ func acquireLease(ctx context.Context, path string, wait bool) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
+	return lockFile(ctx, file, syscall.LOCK_EX, wait)
+}
+
+// LockDirectory locks the opened directory inode and verifies the path still names it after a wait.
+// A nonblocking exclusive request returns a nil release on contention.
+func LockDirectory(ctx context.Context, path string, exclusive bool) (func(), error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	mode := syscall.LOCK_SH
+	if exclusive {
+		mode = syscall.LOCK_EX
+	}
+	release, err := lockFile(ctx, file, mode, !exclusive)
+	if exclusive && (errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN)) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	held, err := file.Stat()
+	if err == nil {
+		var live os.FileInfo
+		live, err = os.Stat(path)
+		if err == nil && (!held.IsDir() || !os.SameFile(held, live)) {
+			err = errors.New("checkout directory changed while acquiring lease: " + path)
+		}
+	}
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return release, nil
+}
+
+func lockFile(ctx context.Context, file *os.File, mode int, wait bool) (func(), error) {
 	for {
-		if err = ctx.Err(); err != nil {
+		if err := ctx.Err(); err != nil {
 			_ = file.Close()
 			return nil, err
 		}
-		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		err := syscall.Flock(int(file.Fd()), mode|syscall.LOCK_NB)
 		if err == nil {
 			return func() { _ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN); _ = file.Close() }, nil
 		}

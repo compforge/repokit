@@ -17,8 +17,10 @@ import (
 // +spec=Format runs before lint/test and never grants reusable validation evidence
 // +spec=Format targets normalize source formatting; lint auto-fixes are outside this contract
 func Format(ctx context.Context, req ValidationRequest) (ValidationReport, error) {
-	report, _, err := formatValidation(ctx, req)
-	return report, err
+	return withValidationLease(ctx, req.Repository, "", func() (ValidationReport, error) {
+		report, _, err := formatValidation(ctx, req)
+		return report, err
+	})
 }
 
 func formatValidation(ctx context.Context, req ValidationRequest) (report ValidationReport, changed []string, err error) {

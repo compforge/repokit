@@ -118,7 +118,7 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 
 | 阶段 | 边界 |
 |---|---|
-| `checkout.wait` | 启用历史时，定位 checkout 并取得该 worktree 的验证锁所花的时间 |
+| `checkout.wait` | 获取 checkout 使用保护的时间，启用历史时还包含等待同一 worktree 验证轮次的时间 |
 | `planning.impact` | 显式 Base 的影响分析；不用 Base 时省略 |
 | `planning.snapshot` / `planning.layout` | 规划快照捕获 / Component 布局识别 |
 | `planning.checks` / `planning.inputs` | 检查与文件选择 / 输入与依赖凭据、计划封存 |
@@ -288,7 +288,8 @@ CheckSpec 的 inputVersion 标识输入契约，当前为 3；不同契约的历
 未完成的 Run 不提供复用证据；没有相同记录或证据不可用时重新执行。
 同一 checkout 启用历史的并发调用按轮执行。后到的 `validate` 等待前一轮发布历史，再按当前源码规划；
 每项 lint/test 独立匹配。显式提交的冻结计划仍核对其原始输入。等待计入调用方 deadline，取消等待只结束本次调用。
-验证锁位于各自的 Git worktree 元数据目录；不同 worktree 可并行。checkout 元数据只读或平台不支持文件锁时，报告诊断并继续常规验证。
+执行期间的 checkout 使用保护独立于历史开关，覆盖单独 format 和冻结计划执行。等待清理结束后重新核对 checkout 身份，目录被删除或替换时返回错误。
+用于复用的验证锁位于各自的 Git worktree 元数据目录；不同 worktree 可并行。checkout 元数据只读或平台不支持文件锁时，报告诊断并继续常规验证。
 初期不推断 full 对 focused 的覆盖关系。`--force` 明确要求真实执行。
 
 复用结果保留原 `runID`、`checkedAt`、输出和 `durationSeconds`；`requestedAt` 与 `lookupSeconds` 描述本次请求。
