@@ -12,7 +12,7 @@ require (
 
 require (
 	github.com/alitto/pond/v2 v2.7.1
-	github.com/compforge/codegraph v0.17.12-0.20261202025044-7af5cac3cf1d
+	github.com/compforge/codegraph v0.17.12-0.20261202035846-525a86ddad88
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
 	github.com/pelletier/go-toml/v2 v2.4.3

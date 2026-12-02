@@ -202,7 +202,12 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutB
 	return selected, release, nil
 }
 
+const trackedContent = "tracked_content"
+
+var errTrackedContent = errors.New("environment contains tracked files")
+
 type environmentDirectory struct {
+	skipReason  string
 	owner, path string
 	err         error
 }
@@ -278,7 +283,12 @@ func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, p
 				}
 				selected[name] = true
 			}
-			result = append(result, environmentDirectory{bins.Root, dir, err})
+			candidate := environmentDirectory{owner: bins.Root, path: dir, err: err}
+			if _, recovering := pending[name]; !recovering && errors.Is(err, errTrackedContent) && slices.Contains(bins.Paths, name) {
+				candidate.skipReason = trackedContent
+				candidate.err = nil
+			}
+			result = append(result, candidate)
 		}
 	}
 	return result, nil
@@ -347,7 +357,7 @@ func checkUntrackedBin(ctx context.Context, root, directory string) error {
 		return err
 	}
 	if tracked != "" {
-		return fmt.Errorf("environment contains tracked files in %s: %s", root, relative)
+		return fmt.Errorf("%w in %s: %s", errTrackedContent, root, relative)
 	}
 	return nil
 }

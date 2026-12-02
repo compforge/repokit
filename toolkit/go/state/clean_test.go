@@ -632,6 +632,11 @@ func TestRetentionNodeBinsAcrossGitlink(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, path := range []string{"rust/Cargo.toml", "rust/target/.rustc_info.json"} {
+		if err := os.WriteFile(filepath.Join(linked, path), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	policy := WorktreePolicy{MaxCount: 1, MaxPrepared: 0}
 	for _, dry := range []bool{true, false} {
 		report, err := CleanWorktrees(context.Background(), root, WorktreeCleanOptions{Policy: &policy, DryRun: dry})
@@ -674,7 +679,7 @@ func TestBinRecoveryProtectsChildIndex(t *testing.T) {
 	fixtureGit(t, child, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "keep source")
 	fixtureGit(t, root, "-c", "protocol.file.allow=always", "submodule", "add", child, "engine")
 	_, err := CleanBins(context.Background(), root, BinCleanOptions{})
-	if err != nil && !strings.Contains(err.Error(), "environment contains tracked files") {
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "engine", "dist", "source")); err != nil {
@@ -686,10 +691,10 @@ func TestBinRecoveryProtectsChildIndex(t *testing.T) {
 func TestTaggedOutputProtectsBareRepository(t *testing.T) {
 	root, git := worktreeFixture(t)
 	t.Setenv("REPOKIT_HOME", t.TempDir())
-	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("target/\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("vendor/\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	db := filepath.Join(root, "target", "backup.git")
+	db := filepath.Join(root, "vendor", "backup.git")
 	git("init", "--bare", db)
 	if _, err := CleanBins(context.Background(), root, BinCleanOptions{}); err == nil || !strings.Contains(err.Error(), "Git object database") {
 		t.Fatal(err)
@@ -744,20 +749,20 @@ func TestBinDiscoveryProtectsEnclosingIndex(t *testing.T) {
 	root, git := worktreeFixture(t)
 	t.Setenv("REPOKIT_HOME", t.TempDir())
 	child := filepath.Join(root, "embedded")
-	file := filepath.Join(child, "target", "source")
+	file := filepath.Join(child, "vendor", "source")
 	if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(file, []byte("retained"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	git("add", "embedded/target/source")
+	git("add", "embedded/vendor/source")
 	fixtureGit(t, child, "init", "-q")
-	if err := os.WriteFile(filepath.Join(child, ".gitignore"), []byte("target/\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(child, ".gitignore"), []byte("vendor/\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CleanBins(context.Background(), root, BinCleanOptions{}); err == nil || !strings.Contains(err.Error(), "environment contains tracked files") {
-		t.Fatal(err)
+	if r, err := CleanBins(context.Background(), root, BinCleanOptions{}); err != nil || len(r.Actions) != 1 || r.Actions[0].Reason != trackedContent {
+		t.Fatal(r, err)
 	}
 	if _, err := os.Stat(file); err != nil {
 		t.Fatal(err)
@@ -771,16 +776,16 @@ func TestTaggedBinsReclaimIndependently(t *testing.T) {
 			root, create := retentionFixture(t)
 			checkout := create("middle", false)
 			component := filepath.Join(checkout, "without-manifest")
-			for _, bin := range []string{"node_modules", "dist", "target"} {
+			for _, bin := range []string{"node_modules", "dist", "vendor"} {
 				if err := os.MkdirAll(filepath.Join(component, bin), 0700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			tracked := filepath.Join(component, "target", "source")
+			tracked := filepath.Join(component, "vendor", "source")
 			if err := os.WriteFile(tracked, []byte("keep"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			fixtureGit(t, checkout, "add", "-f", "without-manifest/target/source")
+			fixtureGit(t, checkout, "add", "-f", "without-manifest/vendor/source")
 			modules := filepath.Join(component, "node_modules")
 			if err := os.WriteFile(filepath.Join(modules, ".repokit-dependencies.json"), []byte("{broken"), 0600); err != nil {
 				t.Fatal(err)
@@ -791,8 +796,8 @@ func TestTaggedBinsReclaimIndependently(t *testing.T) {
 				switch mode {
 				case "explicit":
 					r, err = CleanBins(context.Background(), checkout, BinCleanOptions{DryRun: dry})
-					if err == nil || !strings.Contains(err.Error(), "tracked files") {
-						t.Fatalf("expected tracked Bin error: %v", err)
+					if err != nil {
+						t.Fatal(err)
 					}
 				case "retention":
 					r, err = CleanWorktrees(context.Background(), root, WorktreeCleanOptions{Policy: &WorktreePolicy{MaxCount: 1}, DryRun: dry})
@@ -800,7 +805,7 @@ func TestTaggedBinsReclaimIndependently(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if len(r.Errors) != 1 || !strings.Contains(r.Errors[0], filepath.Dir(tracked)) {
+				if len(r.Errors) != 0 || !slices.ContainsFunc(r.Actions, func(a WorktreeAction) bool { return a.Status == "skipped" && a.Reason == trackedContent }) {
 					t.Fatal(r)
 				}
 				decisions := map[string]string{}
@@ -822,7 +827,7 @@ func TestTaggedBinsReclaimIndependently(t *testing.T) {
 						t.Fatal(dir, err, decisions)
 					}
 				}
-				if _, err := os.Stat(tracked); err != nil || decisions[filepath.Dir(tracked)] != "failed" {
+				if _, err := os.Stat(tracked); err != nil || decisions[filepath.Dir(tracked)] != "skipped" {
 					t.Fatal(err, decisions)
 				}
 			}
@@ -834,7 +839,7 @@ func TestTaggedBinsReclaimIndependently(t *testing.T) {
 func TestReplacedBinDoesNotBlockSibling(t *testing.T) {
 	root, _ := worktreeFixture(t)
 	t.Setenv("REPOKIT_HOME", t.TempDir())
-	keep := filepath.Join(root, "target", "vendor")
+	keep := filepath.Join(root, "node_modules", "vendor")
 	drop := filepath.Join(root, "dist")
 	for _, dir := range []string{keep, drop} {
 		if err := os.MkdirAll(dir, 0700); err != nil {
@@ -845,7 +850,7 @@ func TestReplacedBinDoesNotBlockSibling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := writeReleaseJournal(filepath.Join(info.GitDir, releaseJournalName), releaseJournal{"target/vendor": {0, 0}}); err != nil {
+	if err := writeReleaseJournal(filepath.Join(info.GitDir, releaseJournalName), releaseJournal{"node_modules/vendor": {0, 0}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, dry := range []bool{true, false} {
