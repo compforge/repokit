@@ -63,59 +63,66 @@ func checkCorpusCalls(t *testing.T, root, home string, pair corpusCall, knownExt
 	for _, command := range []string{"callers", "callees"} {
 		t.Run(command, func(t *testing.T) {
 			at, endpoint := pair.callee, pair.caller
-			var got []string
-			var weakMatches []string
-			record := func(node cg.Node, call cg.Relation) {
-				if len(call.Evidence) == 0 || !call.Confidence.Valid() {
-					t.Fatalf("call lacks binding evidence: %+v", call)
-				}
-				match := corpusPosition(t, node.NameLocation) + " at " + corpusPosition(t, &call.Location)
-				got = append(got, match)
-				if call.Confidence == "name_only" {
-					weakMatches = append(weakMatches, match)
-				}
-			}
-			var target cg.Node
-			if command == "callers" {
-				var report repokit.CallersReport
-				codeQuery(t, root, home, &report, command, "--at", at)
-				target = report.Target
-				for _, site := range report.Callers {
-					record(site.Caller, site.Call)
-				}
-			} else {
+			if command == "callees" {
 				at, endpoint = pair.caller, pair.callee
-				var report repokit.CalleesReport
-				codeQuery(t, root, home, &report, command, "--at", at)
-				target = report.Target
-				for _, site := range report.Callees {
-					record(site.Callee, site.Call)
-				}
-			}
-			if pos := corpusPosition(t, target.NameLocation); pos != at {
-				t.Fatalf("resolved %s, want %s", pos, at)
 			}
 			var want []string
 			for _, site := range pair.sites {
 				want = append(want, endpoint+" at "+site)
 			}
-			slices.Sort(want)
-			slices.Sort(got)
-			if slices.Equal(got, want) {
-				return
-			}
-			// Report only the documented extra weak edge as a coverage gap. A missing
-			// expected edge, a different extra edge or a stronger false match fails.
-			if extra, ok := knownExtra[command]; ok && slices.Contains(weakMatches, extra) {
-				withExtra := append(slices.Clone(want), extra)
-				slices.Sort(withExtra)
-				if slices.Equal(got, withExtra) {
-					t.Skipf("known Python receiver binding gap: extra name_only edge %s; expected %v", extra, want)
-				}
-			}
-			t.Errorf("got %v, want %v", got, want)
+			checkCorpusCallSites(t, root, home, command, at, knownExtra[command], want...)
 		})
 	}
+}
+
+func checkCorpusCallSites(t *testing.T, root, home, command, at, extra string, want ...string) {
+	t.Helper()
+	var got []string
+	var weakMatches []string
+	record := func(node cg.Node, call cg.Relation) {
+		if len(call.Evidence) == 0 || !call.Confidence.Valid() {
+			t.Fatalf("call lacks binding evidence: %+v", call)
+		}
+		match := corpusPosition(t, node.NameLocation) + " at " + corpusPosition(t, &call.Location)
+		got = append(got, match)
+		if call.Confidence == "name_only" {
+			weakMatches = append(weakMatches, match)
+		}
+	}
+	var target cg.Node
+	if command == "callers" {
+		var report repokit.CallersReport
+		codeQuery(t, root, home, &report, command, "--at", at)
+		target = report.Target
+		for _, site := range report.Callers {
+			record(site.Caller, site.Call)
+		}
+	} else {
+		var report repokit.CalleesReport
+		codeQuery(t, root, home, &report, command, "--at", at)
+		target = report.Target
+		for _, site := range report.Callees {
+			record(site.Callee, site.Call)
+		}
+	}
+	if pos := corpusPosition(t, target.NameLocation); pos != at {
+		t.Fatalf("resolved %s, want %s", pos, at)
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if slices.Equal(got, want) {
+		return
+	}
+	// Report only the documented extra weak edge as a coverage gap. A missing
+	// expected edge, a different extra edge or a stronger false match fails.
+	if extra != "" && slices.Contains(weakMatches, extra) {
+		withExtra := append(slices.Clone(want), extra)
+		slices.Sort(withExtra)
+		if slices.Equal(got, withExtra) {
+			t.Skipf("known Python receiver binding gap: extra name_only edge %s; expected %v", extra, want)
+		}
+	}
+	t.Errorf("got %v, want %v", got, want)
 }
 
 // +case=File and type outlines preserve declaration order and distinguish same-named methods by position. A Go receiver in a different file appears only in its type outline.
@@ -231,6 +238,21 @@ func TestCodeCorpus(t *testing.T) {
 			t.Run("outline", func(t *testing.T) { checkCorpusOutline(t, root, home, tc.outline) })
 			t.Run("import_alias", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.imports, nil) })
 			t.Run("typed_receiver", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.receiver, tc.knownReceiverExtra) })
+			if tc.language == "go" {
+				// +case=Direct and callback-body calls share the callee and retain distinct callable owners.
+				t.Run("closure", func(t *testing.T) {
+					const inspect = "callback.go:3:6"
+					const callback = "callback.go:4:6"
+					const run = "callback.go:6:6"
+					const literal = "callback.go:8:15"
+					checkCorpusCallSites(t, root, home, "callers", inspect, "",
+						run+" at callback.go:7:2", literal+" at callback.go:8:24")
+					checkCorpusCallSites(t, root, home, "callees", run, "",
+						inspect+" at callback.go:7:2", callback+" at callback.go:8:2")
+					checkCorpusCallSites(t, root, home, "callees", literal, "", inspect+" at callback.go:8:24")
+					checkCorpusCallSites(t, root, home, "callees", callback, "")
+				})
+			}
 			t.Run("unused_callers", func(t *testing.T) {
 				var report repokit.CallersReport
 				codeQuery(t, root, home, &report, "callers", "--at", tc.idleAt)
