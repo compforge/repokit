@@ -110,6 +110,8 @@ it and shared locks on enclosing checkout directories protect physically nested 
 Worktree retention and explicit Bin cleanup try an exclusive lock on the directory being
 reclaimed. They report `skipped / checkout_in_use` on contention and retention continues
 with the next eligible checkout. Dry-run checks the same locks. Process exit releases the locks.
+Explicit Go SDK removal (`state.RemoveWorktree`) takes the same exclusive checkout lock.
+A busy target returns `state.checkout_in_use` before invoking Git removal, including with `Force` set.
 This protocol applies to Go cleanup on macOS and Linux. External Git commands and
 editors do not acquire these locks.
 

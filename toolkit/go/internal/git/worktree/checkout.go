@@ -4,10 +4,13 @@ package worktree
 import (
 	"context"
 	"fmt"
-	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/compforge/repokit/toolkit/go/internal/git/process"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 )
 
 // WorktreeEntry is a registered Git worktree. The first entry can be a bare or
@@ -58,6 +61,99 @@ func ListWorktrees(ctx context.Context, repo string) ([]WorktreeEntry, error) {
 		}
 	}
 	return entries, nil
+}
+
+// RemovalPath pins Git's worktree selector to one absolute argument for locking and removal.
+// Git tries a unique directory suffix before treating the argument as a path relative to repo.
+func RemovalPath(ctx context.Context, repo, selector string) (string, error) {
+	if selector == "" {
+		return "", fmt.Errorf("empty worktree selector")
+	}
+	entries, err := ListWorktrees(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if selector == entry.Path {
+			return entry.Path, nil
+		}
+	}
+	config := command.Run(ctx, repo, 5*time.Second, "config", "--type=bool", "--default=false", "--get", "core.ignoreCase")
+	if config.Err != nil {
+		return "", config.Err
+	}
+	var match string
+	for _, entry := range entries {
+		offset := len(entry.Path) - len(selector)
+		if offset < 0 || (offset > 0 && entry.Path[offset-1] != filepath.Separator) {
+			continue
+		}
+		suffix := entry.Path[offset:]
+		if suffix == selector || (config.Stdout == "true\n" && equalFoldGitPath(suffix, selector)) {
+			if match != "" {
+				match = ""
+				break
+			}
+			match = entry.Path
+		}
+	}
+	if match != "" {
+		return match, nil
+	}
+	// Resolve a relative path against Git's working directory, before cleaning any symlink/.. components.
+	path := selector
+	if !filepath.IsAbs(path) && repo != "" {
+		path = repo + string(filepath.Separator) + path
+	}
+	physical, err := filepath.EvalSymlinks(path)
+	if os.IsNotExist(err) {
+		// A registered worktree may be missing. Resolve its parent before
+		// normalizing the final component so symlink/../name keeps its meaning.
+		parent, name := filepath.Split(path)
+		if parent == "" {
+			parent = "."
+		}
+		physical, err = filepath.EvalSymlinks(parent)
+		if err == nil {
+			physical = filepath.Join(physical, name)
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	physical, err = filepath.Abs(physical)
+	if err != nil {
+		return "", err
+	}
+	for _, entry := range entries {
+		if physical == entry.Path || (config.Stdout == "true\n" && equalFoldGitPath(physical, entry.Path)) {
+			return entry.Path, nil
+		}
+	}
+	return "", fmt.Errorf("%q is not a registered worktree", selector)
+}
+
+// Git folds ASCII case byte-wise; distinct Unicode paths must retain their identity.
+func equalFoldGitPath(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if x == y {
+			continue
+		}
+		if x >= 'A' && x <= 'Z' {
+			x += 'a' - 'A'
+		}
+		if y >= 'A' && y <= 'Z' {
+			y += 'a' - 'A'
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
 }
 
 // Local resolves checkout paths without enumerating registered worktrees.

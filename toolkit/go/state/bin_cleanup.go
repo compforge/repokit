@@ -45,7 +45,7 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 		return report, err
 	}
 	if unpin == nil {
-		report.Actions = append(report.Actions, WorktreeAction{Action: "release_environment", Path: info.Root, Status: "skipped", Reason: "checkout_in_use"})
+		report.Actions = append(report.Actions, WorktreeAction{Action: "release_environment", Path: info.Root, Status: "skipped", Reason: checkoutInUse})
 		return report, nil
 	}
 	defer unpin()

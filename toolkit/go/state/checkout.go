@@ -5,14 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/compforge/repokit/toolkit/go/internal/git/process"
-	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
-	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/internal/git"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
+	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 )
 
 // GitResult retains the adapter's actual outcome, including uncertain writes.
@@ -76,19 +78,53 @@ type RemoveWorktreeOptions struct {
 
 // RemoveWorktree defaults to Git's protection of dirty and locked checkouts.
 // It retains branch refs and does not choose which worktrees are eligible for removal.
+// +spec=On macOS and Linux an in-use checkout rejects explicit removal before Git removes the directory, including forced removal.
 func RemoveWorktree(ctx context.Context, repo, path string, options RemoveWorktreeOptions) (operation GitResult) {
 	defer func() { operation = checkoutError(operation, "state.remove_worktree", path) }()
-	args := []string{"worktree", "remove"}
-	if options.Force {
-		args = append(args, "--force")
-	}
-	result := command.Run(ctx, repo, 30*time.Second, append(args, "--", path)...)
+	result := removeWorktree(ctx, repo, path, options.Force)
 	if result.Err == nil {
 		if _, err := Observe(ctx, repo, options.Home, true); err != nil {
 			result.Stderr += fmt.Sprintf("\ncheckout removed; metadata unavailable: %v", err)
 		}
 	}
 	return result
+}
+
+// The clone lease serializes registration changes, including removal of a missing worktree.
+func removeWorktree(ctx context.Context, repo, path string, force bool) GitResult {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		common, err := process.CheckoutPath(ctx, repo, "--git-common-dir")
+		if err != nil {
+			return GitResult{ExitCode: -1, Err: err}
+		}
+		unlock, err := repositoryLease(ctx, filepath.Join(common, "repokit-worktrees.lock"))
+		if err != nil {
+			return GitResult{ExitCode: -1, Err: err}
+		}
+		defer unlock()
+		path, err = worktree.RemovalPath(ctx, repo, path)
+		if err != nil {
+			return GitResult{ExitCode: -1, Err: err}
+		}
+		release, err := git.LockDirectory(ctx, path, true)
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			// With the registration locked, Git can retire an already missing directory.
+		case err != nil:
+			return GitResult{ExitCode: -1, Err: err}
+		case release == nil:
+			return GitResult{ExitCode: -1, Err: &errs.Error{Code: "state." + checkoutInUse, Message: "checkout is in use: " + path, Subject: path}}
+		default:
+			defer release()
+		}
+	}
+	args := []string{"worktree", "remove"}
+	if force {
+		args = append(args, "--force")
+	}
+	return command.Run(ctx, repo, 30*time.Second, append(args, "--", path)...)
 }
 
 func checkoutError(result GitResult, op, path string) GitResult {
