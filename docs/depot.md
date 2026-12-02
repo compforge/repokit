@@ -92,13 +92,9 @@ JSON 使用统一 envelope，`data.bins` 保留 action、executed、exitCode、s
 回执和执行状态属于 RepoKit，common 不保存命令、回执、占用或就绪状态。state 只协调生命周期、lease
 与未完成删除，安装 recipe、指纹、执行过程及报告留在 depot。
 
-Go CLI 从选定的 worktree 遍历实际目录，按 CodeGraph 路径标签发现 Bin 候选。嵌套 checkout 内的候选归该 checkout 所有，独立的 linked worktree 按自己的保留策略处理。只有发现依赖候选时才查询对应的 manifest、锁文件和包管理器配置。
-项目自己的 `.gitignore` 忽略整个目录时，Go CLI 支持零配置回收以下 Bin：
+Go 清理器遍历实际目录。CodeGraph 的 `DependencyTag` 和 `BuildOutputTag` 分别识别依赖和构建产物，例如 `node_modules/` 和 `dist/`。命中标签的目录可进入回收，项目无需为此配置 `.gitignore`、manifest、锁文件或安装回执。安装与验证复用仍各自核验回执。
 
-- 安装根的 `node_modules/`，需要对应的 manifest 和匹配包管理器的锁文件。安装回执继续用于判断依赖能否复用。
-- CodeGraph 标记为 `BuildOutputTag` 的目录，例如 `.next/`、`target/` 和 `coverage/lcov-report/`。CLI 在所属 checkout 内按路径识别产物，可用于各语言的项目。
-
-删除时按目录所属仓库核验边界和 Git index，保留子仓 checkout、源码和 gitlink。其他依赖沿用回执或未完成删除记录。显式 Bin 清理还支持项目配置的 `worktree.outputs`。
+每个 Bin 按所在 checkout 及外层 checkout 的 Git index 核验。已跟踪内容、嵌套 Git 仓库和指向外部的链接受到保护。清理分别报告可释放和核验失败的路径，继续处理独立 Bin。dry-run 使用相同规则。显式 Bin 清理也接受项目通过 `worktree.outputs` 声明并忽略的其他目录。
 
 ## 验证输入与复用
 

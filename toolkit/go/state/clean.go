@@ -405,17 +405,14 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				return
 			}
 			defer release()
-			directories, unmanaged, err := checkoutEnvironments(ctx, roots, nil, !options.DryRun)
+			directories, err := checkoutEnvironments(ctx, roots, nil, !options.DryRun)
 			if err != nil {
 				failure(e, "inspect_environment", err)
 				return
 			}
 			e.inspected = true
-			e.prepared = unmanaged || len(directories) > 0
-			if len(directories) == 0 {
-				if unmanaged {
-					action(e, "release_environment", "skipped", "unmanaged_environment")
-				}
+			e.prepared = len(directories) > 0
+			if !e.prepared {
 				return
 			}
 			reason, err = worktreeProtection(ctx, repo, info.Root, e.CheckoutEntry)
@@ -433,21 +430,34 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 					return
 				}
 			}
-			size, err := releaseBins(ctx, directories, options.DryRun)
-			if err != nil {
-				failure(e, "release_environment", err)
-				return
+			var size int64
+			var paths []string
+			e.prepared = false
+			for _, bin := range directories {
+				if ctx.Err() != nil {
+					e.prepared = true
+					break
+				}
+				bytes, err := releaseBin(ctx, bin, options.DryRun)
+				if err != nil {
+					report.Errors = append(report.Errors, fmt.Sprintf("%s: %v", bin.path, err))
+					action(e, "release_environment", "failed", err.Error())
+					report.Actions[len(report.Actions)-1].BinPaths = []string{bin.path}
+					e.prepared = true
+					continue
+				}
+				size += bytes
+				paths = append(paths, bin.path)
 			}
-			e.prepared = unmanaged
-			status := "completed"
-			if options.DryRun {
-				status = "planned"
-			}
-			action(e, "release_environment", status, "max_prepared")
-			record := &report.Actions[len(report.Actions)-1]
-			record.EstimatedBytes = size
-			for _, directory := range directories {
-				record.BinPaths = append(record.BinPaths, directory.path)
+			if len(paths) > 0 {
+				status := "completed"
+				if options.DryRun {
+					status = "planned"
+				}
+				action(e, "release_environment", status, "max_prepared")
+				record := &report.Actions[len(report.Actions)-1]
+				record.EstimatedBytes = size
+				record.BinPaths = paths
 			}
 		})
 	}
