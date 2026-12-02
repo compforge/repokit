@@ -147,8 +147,8 @@ func removeEnvironmentContents(ctx context.Context, path string) error {
 	return os.Remove(path)
 }
 
-// lockDepotCheckouts holds child preparation leases through inventory and deletion.
-// The caller already holds the enclosing clone's lease.
+// lockDepotCheckouts holds nested clone topology stable through inspection and release.
+// The caller already owns the enclosing topology and exclusive checkout leases.
 func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutBins, func(), error) {
 	roots, err := depotdata.Discover(ctx, root)
 	if err != nil {
@@ -190,7 +190,7 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutB
 			if seen[info.CommonDir] {
 				continue
 			}
-			unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+			unlock, err := topologyLease(ctx, info.CommonDir, true)
 			if err != nil {
 				release()
 				return nil, nil, err

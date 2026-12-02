@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
@@ -17,7 +16,7 @@ type BinCleanOptions struct {
 
 // CleanBins independently releases the selected checkout's owned dependency/ output
 // directories. Shared physical paths are coalesced and paths outside the checkout are retained.
-// +spec=Preparation, use and release share the clone's resource lease. Cleanup never follows a shared external directory or removes tracked files; interrupted release remains recoverable.
+// +spec=Preparation and validation pin the checkout; release requires its exclusive use. Cleanup never follows a shared external directory or removes tracked files; interrupted release remains recoverable.
 // +link=component://docs/depot.md
 func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (WorktreeCleanReport, error) {
 	report := WorktreeCleanReport{Actions: []WorktreeAction{}, Errors: []string{}, DryRun: options.DryRun}
@@ -25,7 +24,7 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 	if err != nil {
 		return report, err
 	}
-	unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+	unlock, err := topologyLease(ctx, info.CommonDir, true)
 	if err != nil {
 		return report, err
 	}

@@ -12,20 +12,25 @@ import (
 
 // AcquireLease serializes cooperating Git lifecycle operations for the caller budget.
 func AcquireLease(ctx context.Context, path string) (func(), error) {
-	return acquireLease(ctx, path, true)
+	return acquireLease(ctx, path, syscall.LOCK_EX, true)
 }
 
 // TryAcquireLease returns immediately if another lifecycle operation holds the lease.
 func TryAcquireLease(ctx context.Context, path string) (func(), error) {
-	return acquireLease(ctx, path, false)
+	return acquireLease(ctx, path, syscall.LOCK_EX, false)
 }
 
-func acquireLease(ctx context.Context, path string, wait bool) (func(), error) {
+// AcquireSharedLease participates in a file lease alongside other shared holders.
+func AcquireSharedLease(ctx context.Context, path string, wait bool) (func(), error) {
+	return acquireLease(ctx, path, syscall.LOCK_SH, wait)
+}
+
+func acquireLease(ctx context.Context, path string, mode int, wait bool) (func(), error) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, err
 	}
-	return lockFile(ctx, file, syscall.LOCK_EX, wait)
+	return lockFile(ctx, file, mode, wait)
 }
 
 // LockDirectory locks the opened directory inode and verifies the path still names it after a wait.

@@ -42,7 +42,7 @@ func AddWorktree(ctx context.Context, repo, path, ref string, options AddWorktre
 	if err != nil {
 		return GitResult{ExitCode: -1, Err: err}
 	}
-	unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+	unlock, err := topologyLease(ctx, info.CommonDir, true)
 	if err != nil {
 		return GitResult{ExitCode: -1, Err: err}
 	}
@@ -99,7 +99,7 @@ func removeWorktree(ctx context.Context, repo, path string, force bool) GitResul
 		if err != nil {
 			return GitResult{ExitCode: -1, Err: err}
 		}
-		unlock, err := repositoryLease(ctx, filepath.Join(common, "repokit-worktrees.lock"))
+		unlock, err := topologyLease(ctx, common, true)
 		if err != nil {
 			return GitResult{ExitCode: -1, Err: err}
 		}

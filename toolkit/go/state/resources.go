@@ -12,21 +12,54 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 )
 
-// WithCheckoutResources excludes concurrent checkout mutation and cleanup while a consumer uses resources.
-// +spec=Use the same cross-process lease as Python preparation and Go cleanup, without a hidden 30-second operation budget.
+const worktreeLock = "repokit-worktrees.lock"
+
+// topologyLease serializes Go worktree changes and excludes existing exclusive clone-lock users.
+// Both steps use the caller's wait policy, including opportunistic ensure maintenance.
+func topologyLease(ctx context.Context, common string, wait bool) (func(), error) {
+	compat, err := git.AcquireSharedLease(ctx, filepath.Join(common, worktreeLock), wait)
+	if err != nil {
+		return nil, err
+	}
+	lock := repositoryLease
+	if !wait {
+		lock = git.TryAcquireLease
+	}
+	unlock, err := lock(ctx, filepath.Join(common, "repokit-topology.lock"))
+	if err != nil {
+		compat()
+		return nil, err
+	}
+	return func() {
+		unlock()
+		compat()
+	}, nil
+}
+
+// WithCheckoutResources serializes preparation of this checkout and pins it through the callback.
+// +spec=Preparation in one checkout allows sibling worktree maintenance. Exclusive clone-lock clients remain mutually excluded.
 // +link=component://docs/depot.md
 func WithCheckoutResources(ctx context.Context, repo string, paths []string, fn func(context.Context) error) (err error) {
 	defer func() { err = errs.Wrap(err, "state.resource_lease_failed", "state.use_resources", repo) }()
-	info, err := Checkout(ctx, repo)
+	root, err := process.CheckoutPath(ctx, repo, "--show-toplevel")
 	if err != nil {
 		return err
 	}
-	unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+	unpin, err := lockCheckoutUse(ctx, root, true)
+	if err != nil {
+		return err
+	}
+	defer unpin()
+	admin, err := process.CheckoutPath(ctx, root, "--git-dir")
+	if err != nil {
+		return err
+	}
+	unlock, err := git.AcquireLease(ctx, filepath.Join(admin, "repokit-depot.lock"))
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	pending, _, err := pendingReleases(ctx, info.Root, true)
+	pending, _, err := pendingReleases(ctx, root, true)
 	if err != nil {
 		return err
 	}
@@ -35,7 +68,7 @@ func WithCheckoutResources(ctx context.Context, repo string, paths []string, fn 
 			return fmt.Errorf("invalid checkout resource path %q", name)
 		}
 		for releasing := range pending {
-			a, b := filepath.Join(info.Root, name), filepath.Join(info.Root, releasing)
+			a, b := filepath.Join(root, name), filepath.Join(root, releasing)
 			if withinDirectory(a, b) || withinDirectory(b, a) {
 				return fmt.Errorf("resource release pending for %s; run worktree clean", releasing)
 			}
@@ -55,8 +88,28 @@ func AcquireCheckoutUse(ctx context.Context, repo string) (release func(), err e
 	if err != nil {
 		return nil, err
 	}
-	marker := filepath.Join(root, ".git")
-	var original os.FileInfo
+	return lockCheckoutUse(ctx, root, false)
+}
+
+// Acquire from the physical outermost checkout inward, matching nested cleanup.
+// Preparation also pins the clone protocol used by Python and earlier Go versions.
+func lockCheckoutUse(ctx context.Context, root string, preparing bool) (release func(), err error) {
+	type checkout struct {
+		path   string
+		marker os.FileInfo
+	}
+	var ancestors []checkout
+	for dir := root; ; dir = filepath.Dir(dir) {
+		info, err := os.Lstat(filepath.Join(dir, ".git"))
+		if err == nil {
+			ancestors = append(ancestors, checkout{dir, info})
+		} else if dir == root || !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
 	var held []func()
 	unlock := func() {
 		for i := len(held) - 1; i >= 0; i-- {
@@ -68,31 +121,35 @@ func AcquireCheckoutUse(ctx context.Context, repo string) (release func(), err e
 			unlock()
 		}
 	}()
-	for dir := root; ; dir = filepath.Dir(dir) {
-		info, statErr := os.Lstat(filepath.Join(dir, ".git"))
-		switch {
-		case statErr == nil:
-			if dir == root {
-				original = info
+	seen := map[string]bool{}
+	for i := len(ancestors) - 1; i >= 0; i-- {
+		entry := ancestors[i]
+		if preparing {
+			common, err := process.CheckoutPath(ctx, entry.path, "--git-common-dir")
+			if err != nil {
+				return nil, err
 			}
-			done, lockErr := git.LockDirectory(ctx, dir, false)
-			if lockErr != nil {
-				return nil, lockErr
+			if !seen[common] {
+				done, err := git.AcquireSharedLease(ctx, filepath.Join(common, worktreeLock), true)
+				if err != nil {
+					return nil, err
+				}
+				held = append(held, done)
+				seen[common] = true
 			}
-			held = append(held, done)
-		case dir == root || !errors.Is(statErr, os.ErrNotExist):
-			return nil, statErr
 		}
-		if dir == filepath.Dir(dir) {
-			break
+		done, err := git.LockDirectory(ctx, entry.path, false)
+		if err != nil {
+			return nil, err
 		}
-	}
-	current, err := os.Lstat(marker)
-	if err != nil {
-		return nil, err
-	}
-	if !os.SameFile(original, current) {
-		return nil, fmt.Errorf("checkout changed while acquiring use: %s", root)
+		held = append(held, done)
+		current, err := os.Lstat(filepath.Join(entry.path, ".git"))
+		if err != nil {
+			return nil, err
+		}
+		if !os.SameFile(entry.marker, current) {
+			return nil, fmt.Errorf("checkout changed while acquiring use: %s", entry.path)
+		}
 	}
 	return unlock, nil
 }

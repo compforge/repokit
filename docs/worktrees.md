@@ -96,14 +96,17 @@ and their commits remain. Explicit worktree locks remain protected because remov
 double force. Environment ownership and inventory errors do not block whole-checkout removal;
 these checks apply only when releasing environments from surviving checkouts.
 The Go CLI discovers Bin candidates by walking the selected worktree. It checks each Bin against
-its owning and enclosing Git indexes and holds the owner’s preparation lease through deletion. The middle tier releases directories tagged as dependencies or build outputs by CodeGraph.
+its owning and enclosing Git indexes and holds exclusive checkout use through deletion. The middle tier releases directories tagged as dependencies or build outputs by CodeGraph.
 Preparation receipts and ignore rules are optional for tagged Bins. A failed Bin is reported
 with its path while independent Bins remain eligible. See the [Depot cleanup rules](depot.md#回收).
 The enclosing checkout and its gitlink revision survive. Worktree release actions
 list the selected directories in `binPaths`, including during dry-run. Explicit Bin cleanup
 can also release ignored directories declared in `outputs`.
-Preparation and cleanup share a repository process lease; preparation waits within its deadline
-and Python cleanup skips a busy repository. Go explicit cleanup waits until the caller cancels; automatic ensure maintenance skips a busy lease. Explicit Git worktree locks
+Go worktree operations serialize topology changes using `CommonDir/repokit-topology.lock`.
+Depot preparation serializes installers in one checkout using `GitDir/repokit-depot.lock`
+and holds checkout use protection through receipt publication. Both operations take a shared
+lease on `CommonDir/repokit-worktrees.lock` so clients using that file exclusively still
+exclude them. Automatic ensure maintenance tries both topology leases without waiting. Explicit Git worktree locks
 are the interoperable way to pin an otherwise clean checkout during use by another process.
 During Go validation and formatting, a shared OS lock on the checkout directory protects
 it and shared locks on enclosing checkout directories protect physically nested users.
@@ -181,7 +184,7 @@ synchronously applies the same clone-local retention tiers as explicit cleanup. 
 checkout, ensured checkout and invoking directory are protected, including their environments.
 Maintenance only affects the selected clone and reconciles removed checkout registrations.
 
-Creation and preparation release their leases before maintenance acquires the same lifecycle lock.
+Creation and preparation release their leases before maintenance acquires the topology lease.
 A busy lifecycle lock skips maintenance immediately. The command's `--timeout` bounds creation and
 preparation together, then applies independently to each worktree during maintenance. Caller
 cancellation still stops the operation. No background task or scheduling state is created.

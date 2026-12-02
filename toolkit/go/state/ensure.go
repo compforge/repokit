@@ -81,7 +81,7 @@ func EnsureWorktree(ctx context.Context, repo, path string, options EnsureWorktr
 		return report, err
 	}
 	start = time.Now()
-	unlock, err := repositoryLease(ctx, filepath.Join(info.CommonDir, "repokit-worktrees.lock"))
+	unlock, err := topologyLease(ctx, info.CommonDir, true)
 	report.measure("lock_wait", start)
 	if err != nil {
 		return report, err
