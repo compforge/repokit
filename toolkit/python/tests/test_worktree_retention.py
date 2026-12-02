@@ -430,3 +430,20 @@ def test_middle_tier_reclaims_submodule_bins_without_removing_checkout(repo, tmp
     assert git(path / "engine", "rev-parse", "HEAD") == sha
     assert git(path, "rev-parse", ":engine") == sha
     assert (path / ".private").is_dir()
+
+
+def test_writer_claim_protects_native_cleanup_and_explicit_removal(repo):
+    active = linked(repo, "writer", prepared=True)
+    record = Path(state.checkout_info(active).git_dir) / "repokit-writer.json"
+    record.write_text(json.dumps({"owner": "a", "pid": 0, "expiresAt": "2099-01-01T00:00:00Z"}))
+    for dry in (True, False):
+        report = clean_worktrees(repo, policy=WorktreePolicy(0, 0), dry_run=dry)
+        assert any(a.reason == "checkout_in_use" for a in report.actions)
+    git(repo, "config", "core.ignoreCase", "true")
+    assert (
+        "checkout_in_use"
+        in checkout_state.remove_worktree(repo, active.name.upper(), force=True).err
+    )
+    assert not checkout_state.remove_worktree(repo, active, force=True).ok
+    record.write_text(json.dumps({"owner": "a", "pid": 0, "expiresAt": "2000-01-01T00:00:00Z"}))
+    assert checkout_state.remove_worktree(repo, active, force=True).ok

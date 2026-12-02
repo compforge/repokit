@@ -307,6 +307,15 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				return
 			}
 			defer release()
+			busy, err := writerInUse(ctx, e.Path)
+			if err != nil {
+				failure(e, kind, err)
+				return
+			}
+			if busy {
+				action(e, kind, "skipped", checkoutInUse)
+				return
+			}
 			fn(ctx)
 		})
 	}

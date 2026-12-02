@@ -18,7 +18,11 @@ import (
 // EnsureWorktreeOptions identifies a branch and its explicit creation baseline.
 // Remote selects a freshly fetched remote branch; empty Remote resolves Base locally.
 // Naming, session ownership and dependency preparation remain caller policy.
-type EnsureWorktreeOptions struct{ Branch, Base, Remote, Home string }
+type EnsureWorktreeOptions struct {
+	Branch, Base, Remote, Home string
+	Writer                     string
+	WriterPID                  int
+}
 type WorktreePhase struct {
 	Name            string  `json:"name"`
 	DurationSeconds float64 `json:"durationSeconds"`
@@ -28,6 +32,7 @@ type WorktreeDiagnostic struct {
 	Message string `json:"message"`
 }
 type EnsureWorktreeReport struct {
+	WriterClaimed  bool                 `json:"writerClaimed,omitempty"`
 	Checkout       string               `json:"checkout"`
 	Branch         string               `json:"branch"`
 	HeadSHA        string               `json:"headSha,omitempty"`
@@ -62,6 +67,9 @@ func EnsureWorktree(ctx context.Context, repo, path string, options EnsureWorktr
 			slog.WarnContext(ctx, "Worktree ensure incomplete", "checkout", report.Checkout, "branch", report.Branch, "write_attempted", report.WriteAttempted, "error", err)
 		}
 	}()
+	if options.WriterPID < 0 || (options.WriterPID != 0 && options.Writer == "") {
+		return report, errors.New("invalid checkout writer PID or identity")
+	}
 	if path == "" || options.Branch == "" || options.Base == "" {
 		return report, &errs.Error{Code: "state.invalid_worktree", Message: "path, branch and base are required"}
 	}
@@ -87,7 +95,25 @@ func EnsureWorktree(ctx context.Context, repo, path string, options EnsureWorktr
 		return report, err
 	}
 	// Cleanup acquires activity before Git. Publish state only after releasing the Git lease.
-	err = func() error { defer unlock(); return ensureWorktreeLocked(ctx, info, options, &report) }()
+	err = func() error {
+		defer unlock()
+		if err := ensureWorktreeLocked(ctx, info, options, &report); err != nil || options.Writer == "" {
+			return err
+		}
+		target, err := worktree.Local(ctx, report.Checkout)
+		if err != nil {
+			return err
+		}
+		result, err := writerOperation(ctx, target, "claim", options.Writer, options.WriterPID, 30*time.Minute)
+		if err != nil {
+			return err
+		}
+		if result.Action != "claimed" {
+			return &errs.Error{Code: "state.checkout_owned", Message: "checkout already has a writer", Subject: report.Checkout}
+		}
+		report.WriterClaimed = true
+		return nil
+	}()
 	if err != nil {
 		return report, err
 	}

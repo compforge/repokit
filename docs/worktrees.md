@@ -51,6 +51,17 @@ Bin 记录 manager、action、错误码、安装器退出码及可识别的原�
 中实际发生的阶段。`ensure` 不隐式安装依赖；调用方决定是否继续运行 `depot prepare` 和验证。
 通用生命周期判断归 state，checkout 拓扑与 worktree 操作归 internal/git/worktree，原生 Git 查询和创建归 internal/git/process，限时命令执行归 internal/git/process/command，refs、push、互斥与恢复记录机制归 internal/git；任务与 session 归属留在调用方。
 
+## Checkout writer
+
+主 checkout 和 linked checkout 均可登记一个写入者。调用方提供稳定的 owner 字符串；
+`repocli worktree writer claim --repo <checkout> --owner <id> [--pid <pid>] [--ttl 30m]`
+原子返回 `claimed` 或 `busy`，相同 owner 再认领会续期。
+`writer status` 返回当前持有者，`writer release --owner <id>` 只释放匹配的认领。
+写入者 PID 存活或 TTL 仍有效时保留记录。纯查询无需认领。
+`worktree ensure --owner <id> [--pid <pid>]` 在同一次拓扑加锁期间认领目标，然后准备依赖。
+CLI 清理、显式删除和 Bin 回收遇到活跃写入者会保留该 checkout。
+操作期间使用的共享目录锁仍保护验证和准备过程。
+
 ## Policy and ordering
 
 Configuration lives in `~/.repokit/repositories/<repo-key>/config.json`, shared by every checkout of one repository:

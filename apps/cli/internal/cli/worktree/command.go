@@ -8,6 +8,6 @@ import (
 
 func NewCommand(opts *command.Options) *cobra.Command {
 	root := &cobra.Command{Use: "worktree", Short: "Maintain linked worktrees"}
-	root.AddCommand(newEnsureCommand(opts), newObserveCommand(opts), newCleanCommand(opts))
+	root.AddCommand(newEnsureCommand(opts), newObserveCommand(opts), newCleanCommand(opts), newWriterCommand(opts))
 	return root
 }

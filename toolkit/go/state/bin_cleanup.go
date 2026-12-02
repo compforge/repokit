@@ -48,6 +48,14 @@ func CleanBins(ctx context.Context, repo string, options BinCleanOptions) (Workt
 		return report, nil
 	}
 	defer unpin()
+	busy, err := writerInUse(ctx, info.Root)
+	if err != nil {
+		return report, err
+	}
+	if busy {
+		report.Actions = append(report.Actions, WorktreeAction{Action: "release_environment", Path: info.Root, Status: "skipped", Reason: checkoutInUse})
+		return report, nil
+	}
 	roots, release, err := lockDepotCheckouts(ctx, info.Root)
 	if err != nil {
 		return report, err
