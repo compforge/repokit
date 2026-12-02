@@ -135,6 +135,13 @@ func TestGlobalCleanupReusesWorktreePolicyAndProtection(t *testing.T) {
 		if err != nil || len(report.Errors) > 0 {
 			t.Fatal(report, err)
 		}
+		if len(report.RepositoryTimings) != 1 {
+			t.Fatal(report.RepositoryTimings)
+		}
+		timing := report.RepositoryTimings[0]
+		if timing.Repository != filepath.Base(directory) || timing.ActionCount != len(report.Actions) || timing.ErrorCount != 0 || timing.DurationSeconds <= 0 {
+			t.Fatal(timing, report.Actions)
+		}
 		found := false
 		for _, a := range report.Actions {
 			if a.Path == old && a.Action == "remove_worktree" {

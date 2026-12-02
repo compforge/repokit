@@ -399,6 +399,9 @@ Git 操作组件，存放在 common Git directory。完整布局见上文[目录
 
 ## 清理与回收
 
+Go / CLI 的 clean 报告通过 `repositoryTimings` 列出每个已进入清理循环的仓库，记录耗时（秒）、
+action 数（含 skipped）与错误数。dry-run 和实际清理采用同一计时范围；全局锁清理与缓存总量统计另行执行。
+
 `repocli clean` 的主要目标是 Home 及其登记指向的 worktree 目录，按各领域生命周期回收资源。repository 状态默认闲置阈值为 **30 天**；
 worktree 沿用现有保留策略。命令扫描 RepoKit home 中已登记的仓库；不扫描磁盘寻找源码仓库，也不删除 primary checkout 或 branch refs。
 

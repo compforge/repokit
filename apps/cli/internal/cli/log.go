@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -120,6 +122,15 @@ func pruneLogs(dir string, now time.Time) error {
 
 func (run *commandLog) finish(result commandResult, code int, err error) {
 	fields := []any{"command", result.Command, "elapsed_ms", time.Since(run.started).Milliseconds(), "exit_code", code, "outcome", result.Outcome}
+	if report, ok := result.Data.(state.CleanReport); ok {
+		timings := slices.Clone(report.RepositoryTimings)
+		slices.SortStableFunc(timings, func(a, b state.RepositoryCleanTiming) int {
+			return cmp.Compare(b.DurationSeconds, a.DurationSeconds)
+		})
+		for i, row := range timings[:min(3, len(timings))] {
+			run.logger.Info("clean.repository", "rank", i+1, "repository", row.Repository, "duration_seconds", row.DurationSeconds, "actions", row.ActionCount, "errors", row.ErrorCount)
+		}
+	}
 	hint := result.Hint
 	problem := result.Error
 	// A delivery error can follow a completed operation and leave its outcome intact.

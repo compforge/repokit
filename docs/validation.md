@@ -118,6 +118,7 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 
 | 阶段 | 边界 |
 |---|---|
+| `checkout.wait` | 启用历史时，定位 checkout 并取得该 worktree 的验证锁所花的时间 |
 | `planning.impact` | 显式 Base 的影响分析；不用 Base 时省略 |
 | `planning.snapshot` / `planning.layout` | 规划快照捕获 / Component 布局识别 |
 | `planning.checks` / `planning.inputs` | 检查与文件选择 / 输入与依赖凭据、计划封存 |
@@ -127,7 +128,7 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 | `format.*` | 显式 format 的规划、前后捕获及执行，沿用对应阶段名 |
 
 提前失败也保留已进入阶段的耗时，未进入的阶段省略。CLI 的外层 `planning` / `validation` 包含这些
-子阶段，不能把父子阶段相加；各检查的累计 execution/lookup 与阶段墙钟也不能混加。锁等待目前
+子阶段，不能把父子阶段相加；各检查的累计 execution/lookup 与阶段墙钟也不能混加。历史存储的 WAL 锁等待
 包含在对应历史操作中，没有独立测量就不推算锁等待或扫描成本。详细 CLI 成本契约见
 [CLI 输出](cli-output.md#耗时与-validation-成本)。
 
@@ -285,6 +286,9 @@ CheckSpec 的 inputVersion 标识输入契约，当前为 3；不同契约的历
 该 Run 成功且输入一致才可复用，否则重新执行，不跳过同一输入下的新失败去找旧成功。
 不相同的 Run 不影响彼此的复用资格，例如 A 成功、B 失败之后，检查 A 仍可复用，检查 B 必须执行。
 未完成的 Run 不提供复用证据；没有相同记录或证据不可用时重新执行。
+同一 checkout 启用历史的并发调用按轮执行。后到的 `validate` 等待前一轮发布历史，再按当前源码规划；
+每项 lint/test 独立匹配。显式提交的冻结计划仍核对其原始输入。等待计入调用方 deadline，取消等待只结束本次调用。
+验证锁位于各自的 Git worktree 元数据目录；不同 worktree 可并行。checkout 元数据只读或平台不支持文件锁时，报告诊断并继续常规验证。
 初期不推断 full 对 focused 的覆盖关系。`--force` 明确要求真实执行。
 
 复用结果保留原 `runID`、`checkedAt`、输出和 `durationSeconds`；`requestedAt` 与 `lookupSeconds` 描述本次请求。

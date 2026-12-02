@@ -3,11 +3,13 @@ package validation_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	repokit "github.com/compforge/repokit/toolkit/go"
 )
@@ -387,6 +389,71 @@ func TestValidationUsesLatestMatchingRun(t *testing.T) {
 			}
 			if failed := run(true, false, false); failed.ReuseReason != "latest matching check did not pass" {
 				t.Fatalf("B ignored its latest failure: %+v", failed)
+			}
+		})
+	}
+}
+
+// +case=Overlapping requests on one checkout reuse a completed check. An edit during the first run invalidates it and the waiting caller plans the new contents.
+func TestOverlappingValidation(t *testing.T) {
+	for _, mode := range []string{"same_inputs", "edited_inputs"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			root := validationRepo(t, "lint:\n\t@echo started >> runs.out\n\t@while [ ! -e release.out ]; do sleep 0.02; done\n")
+			req := repokit.ValidationRequest{Repository: root, HistoryDir: t.TempDir(), Checks: []string{"lint"}}
+			type outcome struct {
+				report repokit.ValidationReport
+				err    error
+			}
+			call := func() <-chan outcome {
+				done := make(chan outcome, 1)
+				go func() {
+					report, err := repokit.Validate(ctx, req)
+					done <- outcome{report, err}
+				}()
+				return done
+			}
+			first := call()
+			for {
+				if _, err := os.Stat(filepath.Join(root, "runs.out")); err == nil {
+					break
+				}
+				select {
+				case early := <-first:
+					t.Fatalf("leader stopped before checks: %+v", early)
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			second := call()
+			wait, stop := context.WithTimeout(ctx, 200*time.Millisecond)
+			report, err := repokit.Validate(wait, req)
+			stop()
+			if !errors.Is(err, context.DeadlineExceeded) || len(report.Phases) != 1 || report.Phases[0].Name != "checkout.wait" {
+				t.Fatalf("canceled waiter: %+v %v", report, err)
+			}
+			edited := mode == "edited_inputs"
+			if edited {
+				writeValidationFile(t, root, "app.py", "x = 2\n")
+			}
+			writeValidationFile(t, root, "release.out", "done")
+			a, b := <-first, <-second
+			if a.err != nil || b.err != nil || a.report.InputsConsistent == edited || !b.report.Passed || !b.report.InputsConsistent {
+				t.Fatalf("leader=%+v waiter=%+v", a, b)
+			}
+			leader, waiter := a.report.Components[0].Checks[0], b.report.Components[0].Checks[0]
+			if leader.Reused || waiter.Reused == edited || (leader.RunID == waiter.RunID) == edited {
+				t.Fatalf("leader=%+v waiter=%+v", leader, waiter)
+			}
+			runs, err := os.ReadFile(filepath.Join(root, "runs.out"))
+			expected := "started\n"
+			if edited {
+				expected += "started\n"
+			}
+			if err != nil || string(runs) != expected {
+				t.Fatalf("actual executions: %q %v", runs, err)
 			}
 		})
 	}

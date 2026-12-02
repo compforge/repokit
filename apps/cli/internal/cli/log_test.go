@@ -19,6 +19,7 @@ import (
 
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/state"
 	"github.com/spf13/cobra"
 )
 
@@ -488,5 +489,30 @@ func TestInformationCommandsDoNotInitializeLogs(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestCleanLogsSlowestRepositoriesOnPartialFailure(t *testing.T) {
+	var out bytes.Buffer
+	run := commandLog{logger: slog.New(slog.NewTextHandler(&out, nil)).With("run_id", "clean-run"), started: time.Now()}
+	report := state.CleanReport{RepositoryTimings: []state.RepositoryCleanTiming{
+		{Repository: "quick", DurationSeconds: 1},
+		{Repository: "idle", DurationSeconds: 3},
+		{Repository: "partial", DurationSeconds: 4, ActionCount: 2, ErrorCount: 1},
+		{Repository: "last", DurationSeconds: 2},
+	}}
+	run.finish(commandResult{Data: report}, 1, fmt.Errorf("partial cleanup"))
+	log := out.String()
+	for _, line := range []string{
+		"msg=clean.repository run_id=clean-run rank=1 repository=partial duration_seconds=4 actions=2 errors=1",
+		"rank=2 repository=idle duration_seconds=3 actions=0 errors=0",
+		"rank=3 repository=last", "msg=command.failed",
+	} {
+		if !strings.Contains(log, line) {
+			t.Fatalf("missing %q in %s", line, log)
+		}
+	}
+	if strings.Contains(log, "repository=quick") || report.RepositoryTimings[0].Repository != "quick" {
+		t.Fatal(log, report.RepositoryTimings)
 	}
 }
