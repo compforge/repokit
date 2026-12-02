@@ -44,6 +44,8 @@ func WithCheckoutResources(ctx context.Context, repo string, paths []string, fn 
 	return fn(ctx)
 }
 
+const checkoutInUse = "checkout_in_use"
+
 // AcquireCheckoutUse protects execution from RepoKit reclamation until release.
 // +spec=Using a nested checkout pins its physical enclosing checkouts. Siblings can still be reclaimed.
 // +link=component://docs/worktrees.md

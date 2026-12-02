@@ -5,6 +5,7 @@ package state
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/compforge/repokit/toolkit/go/errs"
 )
 
 // +case=A live user in a nested checkout protects its enclosing worktree and Bins. A sibling is reclaimed in the same sweep. Process exit releases protection.
@@ -59,6 +62,24 @@ func TestReclaimWhileCheckoutInUse(t *testing.T) {
 		t.Fatalf("checkout user startup: %q %v", line, err)
 	}
 
+	alias := filepath.Join(root, "alias")
+	if err := os.Symlink(active, alias); err != nil {
+		t.Fatal(err)
+	}
+	relative, err := filepath.Rel(root, active)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selector := range []string{active, relative, filepath.Base(active), alias} {
+		for _, force := range []bool{false, true} {
+			result := RemoveWorktree(ctx, root, selector, RemoveWorktreeOptions{Force: force})
+			var busy *errs.Error
+			if !errors.As(result.Err, &busy) || busy.Code != "state.checkout_in_use" || busy.Subject != active || result.Uncertain || result.ExitCode == 0 {
+				t.Fatalf("remove %q force=%v: %+v", selector, force, result)
+			}
+		}
+	}
+
 	clean := func(count int, dry bool) WorktreeCleanReport {
 		t.Helper()
 		r, err := CleanWorktrees(ctx, root, WorktreeCleanOptions{DryRun: dry, Policy: &WorktreePolicy{MaxCount: count}})
@@ -101,8 +122,42 @@ func TestReclaimWhileCheckoutInUse(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(active, "node_modules")); !os.IsNotExist(err) {
 		t.Fatalf("Bin remains: %v", err)
 	}
-	clean(0, false)
+	if plan := clean(0, true); len(plan.Actions) != 1 || plan.Actions[0].Status != "planned" || plan.Actions[0].Path != active {
+		t.Fatal(plan)
+	}
+	// Git still protects the dirty checkout after the use lease is released.
+	if result := RemoveWorktree(ctx, root, active, RemoveWorktreeOptions{}); result.Err == nil {
+		t.Fatal("removed dirty checkout without force")
+	}
+	if result := RemoveWorktree(ctx, root, filepath.Base(active), RemoveWorktreeOptions{Force: true}); result.Err != nil {
+		t.Fatal(result.Err)
+	}
 	if _, err := os.Stat(active); !os.IsNotExist(err) {
 		t.Fatalf("checkout remains: %v", err)
+	}
+}
+
+// +case=An ambiguous Git suffix cannot remove a sibling; a missing worktree can retire just its registration.
+func TestRemoveWorktreeSelectsRegisteredTarget(t *testing.T) {
+	root, git := worktreeFixture(t)
+	ctx := context.Background()
+	for _, parent := range []string{"a", "b"} {
+		target := filepath.Join(root, parent, "same")
+		git("worktree", "add", "-q", "--detach", target)
+	}
+	if result := RemoveWorktree(ctx, root, "same", RemoveWorktreeOptions{Force: true}); result.Err == nil {
+		t.Fatal("ambiguous worktree removed")
+	}
+	first := filepath.Join(root, "a", "same")
+	second := filepath.Join(root, "b", "same")
+	if err := os.Rename(first, filepath.Join(root, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if result := RemoveWorktree(ctx, root, "./a/same", RemoveWorktreeOptions{}); result.Err != nil {
+		t.Fatal(result.Err)
+	}
+	entries, err := ListWorktrees(ctx, root)
+	if err != nil || len(entries) != 2 || entries[1].Path != second {
+		t.Fatal(entries, err)
 	}
 }

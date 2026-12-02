@@ -307,7 +307,7 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				return
 			}
 			if release == nil {
-				action(e, kind, "skipped", "checkout_in_use")
+				action(e, kind, "skipped", checkoutInUse)
 				return
 			}
 			defer release()
