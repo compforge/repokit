@@ -25,10 +25,38 @@ type WorktreePolicy struct {
 	Outputs     []string `json:"outputs,omitempty"`
 }
 
+// WorktreeLimits overrides individual repository settings for a single cleanup.
+type WorktreeLimits struct {
+	MaxCount    *int
+	MaxPrepared *int
+}
+
+const invalidWorktreeLimits = "worktree limits require 0 <= max_prepared <= max_count"
+
+// Validate rejects invalid explicit limits before a global cleanup starts.
+func (l WorktreeLimits) Validate() error {
+	if (l.MaxCount != nil && *l.MaxCount < 0) || (l.MaxPrepared != nil && *l.MaxPrepared < 0) ||
+		(l.MaxCount != nil && l.MaxPrepared != nil && *l.MaxPrepared > *l.MaxCount) {
+		return errors.New(invalidWorktreeLimits)
+	}
+	return nil
+}
+
+// Apply overlays the specified limits and validates the resulting policy.
+func (l WorktreeLimits) Apply(policy *WorktreePolicy) error {
+	if l.MaxCount != nil {
+		policy.MaxCount = *l.MaxCount
+	}
+	if l.MaxPrepared != nil {
+		policy.MaxPrepared = *l.MaxPrepared
+	}
+	return policy.Validate()
+}
+
 func (p WorktreePolicy) Validate() (err error) {
 	defer func() { err = errs.Wrap(err, "state.invalid_policy", "state.policy", "") }()
 	if p.MaxPrepared < 0 || p.MaxCount < p.MaxPrepared {
-		return errors.New("worktree limits require 0 <= max_prepared <= max_count")
+		return errors.New(invalidWorktreeLimits)
 	}
 	for _, path := range p.Outputs {
 		if !safeRelative(path) {

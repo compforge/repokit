@@ -19,9 +19,10 @@ import (
 const DefaultInactiveDays = 30
 
 type CleanOptions struct {
-	Validation    func(context.Context, string, string, int, bool) (ResourceCount, error)
-	cacheBefore   float64
-	cacheOverflow bool
+	WorktreeLimits WorktreeLimits
+	Validation     func(context.Context, string, string, int, bool) (ResourceCount, error)
+	cacheBefore    float64
+	cacheOverflow  bool
 	// MergedPR verifies a recorded PR against Forge, independent of local checkout availability.
 	MergedPR         func(context.Context, common.Repository, int) (bool, error)
 	Home             string
@@ -57,7 +58,7 @@ type CleanReport struct {
 }
 
 // Clean applies repository worktree retention and reclaims expired repository state. Source repositories and branch refs are never deleted.
-// +spec=Dry-run shares eligibility and deletion protections with execution. Worktree cleanup uses CleanWorktrees and its repository policy. Cleanup never renews activity; missing repository activity sorts oldest. Worktree retention and errors do not prevent expired cache removal; checkout registration survives expiry, and access and writer protections still apply.
+// +spec=Dry-run shares eligibility and deletion protections with execution. Worktree cleanup uses CleanWorktrees with per-run limits overlaid on each repository policy. Cleanup never renews activity; missing repository activity sorts oldest. Worktree retention and errors do not prevent expired cache removal; checkout registration survives expiry, and access and writer protections still apply.
 // +spec=Worktree timeouts retain partial results and continue to the next worktree. Repository cache reclamation has no local timeout; caller cancellation stops the sweep.
 // +link=component://docs/home.md#清理与回收
 func Clean(ctx context.Context, options CleanOptions) (report CleanReport, err error) {
@@ -65,6 +66,9 @@ func Clean(ctx context.Context, options CleanOptions) (report CleanReport, err e
 	report = CleanReport{DryRun: options.DryRun, RepositoryTimings: []RepositoryCleanTiming{}, Actions: []CleanAction{}, Errors: []string{}}
 	if options.InactiveDays < 1 || options.InactiveDays > 36500 {
 		return report, errors.New("inactive days must be between 1 and 36500")
+	}
+	if err := options.WorktreeLimits.Validate(); err != nil {
+		return report, err
 	}
 	if options.WorktreeTimeout < 0 {
 		return report, errors.New("worktree timeout must not be negative")
@@ -327,7 +331,14 @@ func (report *CleanReport) cleanRepository(ctx context.Context, directory string
 					control = topology.MainRoot
 				}
 				clones[access.CommonDir] = true
-				request := WorktreeCleanOptions{Timeout: options.WorktreeTimeout, Home: report.Home, DryRun: options.DryRun, ProtectedPaths: protected}
+				policy, err := LoadWorktreePolicy(ctx, control, report.Home)
+				if err != nil {
+					return err
+				}
+				if err := options.WorktreeLimits.Apply(&policy); err != nil {
+					return err
+				}
+				request := WorktreeCleanOptions{Policy: &policy, Timeout: options.WorktreeTimeout, Home: report.Home, DryRun: options.DryRun, ProtectedPaths: protected}
 				result, e := CleanWorktrees(ctx, control, request)
 				report.Counts = append(report.Counts, ResourceCount{Resource: "checkout", Repository: key, Clone: Digest(info.CommonDir), Before: result.BeforeCount, After: result.RemainingCount, MaxCount: result.MaxCount, OverBudget: result.OverCount})
 				for _, a := range result.Actions {

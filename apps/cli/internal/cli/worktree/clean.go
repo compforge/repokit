@@ -13,7 +13,7 @@ import (
 
 func newCleanCommand(opts *cmdutil.Options) *cobra.Command {
 	var dryRun bool
-	var count, prepared int
+	var limits LimitFlags
 	cmd := &cobra.Command{Use: "clean", Short: "Remove old worktrees and release old dependency environments", Long: "Rank linked worktrees by creation time. Keep the newest max_prepared intact, release owned Depot dependencies through max_count, and remove older worktrees with all local contents. Branch refs remain. Current checkouts and Git locks are protected.", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if opts.Timeout <= 0 {
 			return errors.New("--timeout must be positive")
@@ -23,13 +23,7 @@ func newCleanCommand(opts *cmdutil.Options) *cobra.Command {
 		if err != nil {
 			return cmdutil.ExecutionFailure(err)
 		}
-		if cmd.Flags().Changed("max-count") {
-			policy.MaxCount = count
-		}
-		if cmd.Flags().Changed("max-prepared") {
-			policy.MaxPrepared = prepared
-		}
-		if err = policy.Validate(); err != nil {
+		if err = limits.Overrides(cmd).Apply(&policy); err != nil {
 			return err
 		}
 		home, err := state.ResolveHome(opts.Home)
@@ -71,7 +65,27 @@ func newCleanCommand(opts *cmdutil.Options) *cobra.Command {
 	}}
 	cmd.Flags().DurationVar(&opts.Timeout, "timeout", opts.Timeout, "cumulative cleanup time budget per worktree")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show decisions without deleting resources")
-	cmd.Flags().IntVar(&count, "max-count", 10, "maximum linked worktrees (repository config by default)")
-	cmd.Flags().IntVar(&prepared, "max-prepared", 3, "number of newest linked worktrees to retain intact (repository config by default)")
+	limits.Bind(cmd)
 	return cmd
+}
+
+// LimitFlags provides the worktree retention flags shared by the cleanup commands.
+type LimitFlags struct {
+	count, prepared int
+}
+
+func (f *LimitFlags) Bind(cmd *cobra.Command) {
+	cmd.Flags().IntVar(&f.count, "max-count", 10, "maximum linked worktrees per clone (repository config by default)")
+	cmd.Flags().IntVar(&f.prepared, "max-prepared", 3, "number of newest linked worktrees per clone to retain intact (repository config by default)")
+}
+
+func (f *LimitFlags) Overrides(cmd *cobra.Command) state.WorktreeLimits {
+	var limits state.WorktreeLimits
+	if cmd.Flags().Changed("max-count") {
+		limits.MaxCount = &f.count
+	}
+	if cmd.Flags().Changed("max-prepared") {
+		limits.MaxPrepared = &f.prepared
+	}
+	return limits
 }
