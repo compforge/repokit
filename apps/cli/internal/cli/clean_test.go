@@ -53,9 +53,13 @@ func TestCleanEnvelopeDryRunAndPartialFailure(t *testing.T) {
 }
 func TestCleanArgumentErrorsAndEmptyHome(t *testing.T) {
 	home := t.TempDir()
-	for _, days := range []string{"0", "-1", "36501"} {
+	for _, flags := range [][]string{
+		{"--inactive-days", "0"}, {"--inactive-days", "-1"}, {"--inactive-days", "36501"},
+		{"--max-count", "-1"}, {"--max-prepared", "-1"}, {"--max-count", "1", "--max-prepared", "2"},
+	} {
 		var out, stderr bytes.Buffer
-		code := Execute(context.Background(), []string{"clean", "--home", home, "--inactive-days", days, "--json"}, nil, &out, &stderr)
+		args := append([]string{"clean", "--home", home, "--json"}, flags...)
+		code := Execute(context.Background(), args, nil, &out, &stderr)
 		var result commandResult
 		json.Unmarshal(out.Bytes(), &result)
 		if code != 2 || result.Error == nil || result.Error.Code != "usage.invalid_argument" {
@@ -70,6 +74,65 @@ func TestCleanArgumentErrorsAndEmptyHome(t *testing.T) {
 		t.Fatal("clean created repository records")
 	}
 }
+
+// +case=One-shot cleanup limits apply per clone and omitted limits still come from each repository.
+func TestCleanWorktreeLimitOverrides(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	repo := fixture(t)
+	gitCommand(t, repo, "remote", "add", "origin", "https://github.com/example/cleanup-limits.git")
+	linked := filepath.Join(t.TempDir(), "linked")
+	gitCommand(t, repo, "worktree", "add", "-b", "linked", linked)
+	put(t, linked, "node_modules/pkg/index.js", "")
+	if err := state.SaveWorktreePolicy(ctx, repo, home, state.WorktreePolicy{MaxCount: 2, MaxPrepared: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.Observe(ctx, repo, home, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		flags    []string
+		maxCount int
+		action   string
+	}{
+		{"global overrides prepared", []string{"--max-prepared", "0"}, 2, "release_environment"},
+		{"scoped overrides count", []string{"--repo", repo, "--max-count", "1"}, 1, ""},
+		{"global overrides both", []string{"--max-count", "0", "--max-prepared", "0"}, 0, "remove_worktree"},
+		{"repository defaults survive overrides", nil, 2, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out, stderr bytes.Buffer
+			args := append([]string{"clean", "--home", home, "--dry-run", "--json"}, tc.flags...)
+			if code := Execute(ctx, args, nil, &out, &stderr); code != 0 {
+				t.Fatalf("exit %d: %s %s", code, &out, &stderr)
+			}
+			var report state.CleanReport
+			if err := json.Unmarshal(resultData(t, out.Bytes()), &report); err != nil {
+				t.Fatal(err)
+			}
+			var counts []int
+			for _, c := range report.Counts {
+				if c.Resource == "checkout" {
+					counts = append(counts, c.MaxCount)
+				}
+			}
+			if len(counts) != 1 || counts[0] != tc.maxCount {
+				t.Fatalf("checkout limits: %v", counts)
+			}
+			action := ""
+			for _, a := range report.Actions {
+				if a.Branch == "linked" && a.Status == "planned" {
+					action = a.Action
+				}
+			}
+			if action != tc.action {
+				t.Fatalf("want %q for linked worktree, got %+v", tc.action, report.Actions)
+			}
+		})
+	}
+}
+
 func TestRepositoryCommandRecordsSelectedCheckoutAccess(t *testing.T) {
 	repo := fixture(t)
 	home := t.TempDir()

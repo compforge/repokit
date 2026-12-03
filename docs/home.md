@@ -409,6 +409,7 @@ worktree 沿用现有保留策略。命令扫描 RepoKit home 中已登记的仓
 repocli clean --dry-run --json
 repocli clean --inactive-days 30 --json
 repocli clean --repo /path/to/repository --dry-run --json
+repocli clean --max-count 5 --max-prepared 1 --dry-run
 repocli clean --home /path/to/repokit-home --inactive-days 90 --json
 ```
 
@@ -429,10 +430,11 @@ Go `CleanOptions.WorktreeTimeout` 与 `WorktreeCleanOptions.Timeout` 为 0 时�
 
 | 入口 | 范围 | 保留规则 |
 |---|---|---|
-| `clean` | 所选 home 已登记的仓库；可用 `--repo` 限定 | 各 clone 的既有 worktree 策略；repository 状态另按访问时间过期 |
-| `worktree clean` | 指定 clone | 同一 worktree 策略；支持本次运行的数量覆盖 |
+| `clean` | 所选 home 已登记的仓库；可用 `--repo` 限定 | 按 clone 应用 worktree 策略；repository 状态另按访问时间过期 |
+| `worktree clean` | 指定 clone | 同一 worktree 策略 |
 
 worktree 数量沿用 `~/.repokit/repositories/<repo-key>/config.json` 的 `worktree.max_count` 和 `worktree.max_prepared`，
+两个命令均可用 `--max-count`、`--max-prepared` 单独或同时覆盖本次运行的对应值。未指定的值沿用各仓库配置，合并后须满足 `0 <= max-prepared <= max-count`。
 默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 10 个释放符合 Depot 回收规则的依赖和产物，
 第 11 个起整棵删除。未准备依赖的 checkout 同样占用名额，保护项保持原排名。未知创建时间排在最旧端。
 worktree 回收使用本地状态，Forge 查询用于已登记 PR 的评论缓存回收。完整规则见 [worktree retention](worktrees.md)。
