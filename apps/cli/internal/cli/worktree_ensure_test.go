@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/compforge/repokit/toolkit/go/depot"
+	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/compforge/repokit/toolkit/go/state"
 	"github.com/compforge/repokit/toolkit/go/worktree"
 	"os"
@@ -90,7 +92,7 @@ func TestWorktreeEnsurePreparationPartial(t *testing.T) {
 		if code != 1 || envelope.Outcome != "partial" || !report.Confirmed || report.Ready || report.Preparation == nil {
 			t.Fatal(code, out.String(), stderr.String())
 		}
-		if !present && (envelope.Error == nil || report.Preparation.Bins[0].Stderr != "error: Workspace not found \"fixture-package\"\n") {
+		if !present && (envelope.Error == nil || !strings.Contains(envelope.Error.Hint, "node_modules: failed (workspace_not_found)") || !strings.Contains(envelope.Error.Hint, "--component") || report.Preparation.Bins[0].Stderr != "error: Workspace not found \"fixture-package\"\n") {
 			t.Fatal(out.String())
 		}
 		logs := readLogs(t, home)
@@ -174,5 +176,22 @@ func TestWorktreeEnsureProtectsInvokingCheckout(t *testing.T) {
 	}
 	if _, err := os.Stat(old.Checkout); err != nil {
 		t.Fatal("invoking checkout removed", err)
+	}
+}
+
+// +case=The failed installer and its unattempted siblings remain distinguishable without copying installer output to logs.
+func TestDepotRecoveryHint(t *testing.T) {
+	failed := depot.Bin{Manager: "pnpm", Executed: true, Action: "failed", Error: &errs.Error{Code: "depot.install_failed"}, Stdout: " ERR_PNPM_FETCH_404 GET private-registry/package"}
+	failed.Path = "node_modules"
+	skipped := depot.Bin{Action: "not_run"}
+	skipped.Path = "observability/.venv"
+	hint := depotRecoveryHint(depot.Report{Bins: []depot.Bin{failed, skipped}})
+	for _, want := range []string{"node_modules: failed (ERR_PNPM_FETCH_404)", "Not run: observability/.venv", "--component <root>"} {
+		if !strings.Contains(hint, want) {
+			t.Fatalf("missing %q in %s", want, hint)
+		}
+	}
+	if strings.Contains(hint, "private-registry") {
+		t.Fatal(hint)
 	}
 }

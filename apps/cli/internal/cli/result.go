@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/compforge/repokit/apps/cli/internal/cli/command"
+	"github.com/compforge/repokit/toolkit/go/depot"
 	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -91,6 +92,11 @@ func (o *resultOutput) applyError(err error) {
 	var problem *errs.Error
 	if !errors.As(err, &problem) {
 		problem = usageFailure(err)
+	}
+	if report, ok := o.result.Data.(depot.Report); ok && (problem.Code == "depot.prepare_incomplete" || hasFailedRecipe(report)) {
+		copy := *problem
+		copy.Hint = depotRecoveryHint(report)
+		problem = &copy
 	}
 	o.result.Error, o.result.Outcome = problem, "failed"
 	if problem.Uncertain {
