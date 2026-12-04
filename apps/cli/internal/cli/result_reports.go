@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 
 	cg "github.com/compforge/codegraph"
 
@@ -178,6 +179,16 @@ func describeResult(r *commandResult, data any) {
 				r.Outcome = "partial"
 			}
 			r.Error = v.PreparationError
+			if v.Confirmed && !v.Ready {
+				hint := "Checkout confirmed. " + depotRecoveryHint(*v.Preparation)
+				if r.Error != nil {
+					problem := *r.Error
+					problem.Hint = hint
+					r.Error = &problem
+				} else {
+					r.Hint = hint
+				}
+			}
 			for _, p := range v.Preparation.Phases {
 				name := "depot." + p.Name
 				if p.Bin != "" {
@@ -188,6 +199,9 @@ func describeResult(r *commandResult, data any) {
 			for i, bin := range v.Preparation.Bins {
 				if bin.Status != "ready" {
 					message := bin.Reason
+					if bin.Action == "not_run" {
+						message = "preparation did not run"
+					}
 					if bin.Error != nil {
 						message = bin.Error.Message
 					}
@@ -279,4 +293,43 @@ func (r *commandResult) graphDiagnostics(diagnostics []cg.Diagnostic) {
 	for i, d := range diagnostics {
 		r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "graph", Message: d.Message, Path: d.Location.Path, Line: d.Location.Line, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
 	}
+}
+
+func hasFailedRecipe(report depot.Report) bool {
+	for _, recipe := range report.Recipes {
+		if recipe.Error != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// Keep raw installer output in the evidence. The hint is also written to the command log.
+func depotRecoveryHint(report depot.Report) string {
+	var detail []string
+	for _, recipe := range report.Recipes {
+		if recipe.Error != nil {
+			detail = append(detail, fmt.Sprintf("Component %q: make depot failed.", recipe.Root))
+		}
+	}
+	var skipped []string
+	for _, bin := range report.Bins {
+		switch {
+		case bin.Action == "not_run":
+			skipped = append(skipped, bin.Path)
+		case bin.Error != nil:
+			reason := bin.Error.Code
+			if cause := installerCause(bin); cause != "" {
+				reason = cause
+			}
+			detail = append(detail, fmt.Sprintf("%s: %s (%s).", bin.Path, bin.Action, reason))
+		case bin.Action == "preserved":
+			detail = append(detail, fmt.Sprintf("%s: existing installation preserved, readiness unverified.", bin.Path))
+		}
+	}
+	if len(skipped) > 0 {
+		detail = append(detail, "Not run: "+strings.Join(skipped, ", ")+".")
+	}
+	detail = append(detail, "In the checkout, use repocli depot prepare --repo . --component <root> for the Component you need. If it shares the failed dependency, resolve its installer error first.")
+	return strings.Join(detail, " ")
 }

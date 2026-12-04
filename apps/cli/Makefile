@@ -1,10 +1,11 @@
-# Selected Go files expand to packages; selected Node tests run as files.
+# Test-only Go selections run by name in the owning package; Node tests run as files.
 # Empty or unrecognized selections retain both complete suites.
-GO_TEST_PACKAGES := ./...
+GO_TEST := go test -json ./...
 NODE_TEST_FILES := internal/viewer/*_test.cjs
 ifneq ($(strip $(TEST_FILES)),)
 ifeq ($(filter-out %.go %_test.cjs,$(TEST_FILES)),)
-GO_TEST_PACKAGES := $(sort $(addprefix ./,$(dir $(filter %.go,$(TEST_FILES)))))
+export FOCUSED_GO_FILES := $(filter %.go,$(TEST_FILES))
+GO_TEST := $(if $(FOCUSED_GO_FILES),go run ./internal/focusedtest)
 NODE_TEST_FILES := $(filter %_test.cjs,$(TEST_FILES))
 endif
 endif
@@ -18,7 +19,7 @@ install:
 	go install -ldflags "$(LDFLAGS)" ./cmd/repocli
 test:
 	@if [ -n "$(NODE_TEST_FILES)" ]; then node --test $(NODE_TEST_FILES); fi
-	@if [ -n "$(GO_TEST_PACKAGES)" ]; then go test -json $(GO_TEST_PACKAGES); fi
+	@$(GO_TEST)
 lint:
 	node --check internal/viewer/static/app.js
 	node --check internal/viewer/static/reading-map.js

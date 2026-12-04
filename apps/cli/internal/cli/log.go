@@ -191,21 +191,30 @@ func (run *commandLog) logUnreadyBin(bin depot.Bin) {
 	if bin.ExitCode != nil {
 		fields = append(fields, "installer_exit_code", *bin.ExitCode)
 	}
-	if bin.Executed && bin.Error != nil && bin.Error.Code == "depot.install_failed" {
-		for _, line := range strings.Split(bin.Stderr, "\n") {
-			line = strings.TrimSpace(line)
-			switch {
-			case bin.Manager == "bun" && strings.HasPrefix(line, `error: Workspace not found "`):
-				fields = append(fields, "installer_cause", "workspace_not_found")
-			case bin.Manager == "uv" && strings.TrimSpace(strings.TrimPrefix(line, "╰─▶")) == "operation timed out":
-				fields = append(fields, "installer_cause", "timeout")
-			default:
-				continue
-			}
-			break
-		}
+	if cause := installerCause(bin); cause != "" {
+		fields = append(fields, "installer_cause", cause)
 	}
 	run.logger.Warn("worktree.bin_not_ready", fields...)
+}
+
+func installerCause(bin depot.Bin) string {
+	if !bin.Executed || bin.Error == nil || bin.Error.Code != "depot.install_failed" {
+		return ""
+	}
+	for _, output := range []string{bin.Stderr, bin.Stdout} {
+		for line := range strings.SplitSeq(output, "\n") {
+			line = strings.TrimSpace(line)
+			switch {
+			case bin.Manager == "pnpm" && strings.HasPrefix(line, "ERR_PNPM_FETCH_404"):
+				return "ERR_PNPM_FETCH_404"
+			case bin.Manager == "bun" && strings.HasPrefix(line, `error: Workspace not found "`):
+				return "workspace_not_found"
+			case bin.Manager == "uv" && strings.TrimSpace(strings.TrimPrefix(line, "╰─▶")) == "operation timed out":
+				return "timeout"
+			}
+		}
+	}
+	return ""
 }
 
 func (run *commandLog) close() {
