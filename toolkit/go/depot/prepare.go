@@ -21,7 +21,7 @@ import (
 // +spec=Shared Bins execute once; cleanup and preparation share a cross-process lease. Failed or interrupted installers cannot publish a ready receipt.
 // +link=component://docs/depot.md
 func Prepare(ctx context.Context, repo string, options Options) (report Report, err error) {
-	report, err = Inspect(ctx, repo, options)
+	report, err = inspect(ctx, repo, options, false)
 	if err != nil {
 		return
 	}
@@ -37,7 +37,7 @@ func Prepare(ctx context.Context, repo string, options Options) (report Report, 
 	err = state.WithCheckoutResources(ctx, report.Checkout, paths, func(ctx context.Context) error {
 		entered = true
 		measure(&report, "lock_wait", "", start)
-		fresh, e := Inspect(ctx, report.Checkout, options)
+		fresh, e := inspect(ctx, report.Checkout, options, false)
 		report.Phases = append(report.Phases, fresh.Phases...)
 		if e != nil {
 			return e
@@ -166,7 +166,7 @@ func prepareBin(ctx context.Context, report *Report, index int, options Options)
 		return
 	}
 	start = time.Now()
-	fresh, e := Inspect(ctx, report.Checkout, options)
+	fresh, e := inspect(ctx, report.Checkout, options, false)
 	measure(report, "verify", bin.Path, start)
 	if e != nil {
 		fail("depot.verification_failed", e.Error(), true)

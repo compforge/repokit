@@ -42,7 +42,13 @@ func NewCommand(opts *command.Options) *cobra.Command {
 					fmt.Fprint(cmd.ErrOrStderr(), recipe.Stderr)
 				}
 				for _, bin := range report.Bins {
-					fmt.Fprintf(cmd.OutOrStdout(), "%s: %s %s (%s) %s\n", bin.Path, bin.Status, bin.Action, bin.Manager, bin.Reason)
+					fmt.Fprintf(cmd.OutOrStdout(), "%s [%s]: %s", bin.Path, bin.Kind, bin.Status)
+					for _, detail := range []string{bin.Action, bin.Manager, bin.Reason} {
+						if detail != "" {
+							fmt.Fprintf(cmd.OutOrStdout(), " %s", detail)
+						}
+					}
+					fmt.Fprintln(cmd.OutOrStdout())
 					if bin.Stdout != "" {
 						fmt.Fprintln(cmd.OutOrStdout(), bin.Stdout)
 					}

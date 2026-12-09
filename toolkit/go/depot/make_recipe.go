@@ -89,7 +89,7 @@ func prepareRecipe(ctx context.Context, report *Report, recipe *MakeRecipe, opti
 	}
 
 	start = time.Now()
-	fresh, err := Inspect(ctx, report.Checkout, options)
+	fresh, err := inspect(ctx, report.Checkout, options, false)
 	measure(report, "verify", "", start)
 	if err != nil {
 		return err

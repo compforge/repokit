@@ -142,8 +142,8 @@ func (s *historySession) reuse(ctx context.Context, root string, spec CheckSpec)
 	if s.force {
 		return nil, "forced execution"
 	}
-	if !depotReusable(spec.DepotWitnesses) {
-		return nil, "dependency Bin evidence unavailable"
+	if reason := depotReuseReason(spec.DepotWitnesses); reason != "" {
+		return nil, reason
 	}
 	for _, name := range spec.InputFiles {
 		if entry := s.manifest.Files[name]; entry.Kind == "symlink" && len(s.manifest.linkInputs[name]) == 0 {
