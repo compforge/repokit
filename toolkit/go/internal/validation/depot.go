@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -115,13 +116,20 @@ func depotWitness(checkout, relative string) (string, error) {
 	return fmt.Sprintf("sha256:%x", digest), nil
 }
 
-func depotReusable(witnesses map[string]string) bool {
-	for _, value := range witnesses {
-		if !strings.HasPrefix(value, "sha256:") {
-			return false
+func depotReuseReason(witnesses map[string]string) string {
+	var reasons []string
+	for _, name := range slices.Sorted(maps.Keys(witnesses)) {
+		state, _, _ := strings.Cut(witnesses[name], ":")
+		switch state {
+		case "sha256":
+			continue
+		case "unmanaged":
+			reasons = append(reasons, name+" is present without a preparation receipt")
+		default:
+			reasons = append(reasons, name+" dependency evidence is "+state)
 		}
 	}
-	return true
+	return strings.Join(reasons, "; ")
 }
 
 func depotWitnessesMatch(plan ValidationPlan) bool {

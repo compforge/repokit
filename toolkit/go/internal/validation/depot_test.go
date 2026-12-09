@@ -56,8 +56,8 @@ func TestValidationDepotReclamation(t *testing.T) {
 			if result := run(); !result.Passed || result.Components[0].Checks[0].Reused {
 				t.Fatal(result)
 			}
-			if result := run(); !result.Passed || result.Components[0].Checks[0].Reused {
-				t.Fatal("unmanaged Bin reused", result)
+			if result := run(); !result.Passed || result.Components[0].Checks[0].Reused || result.Components[0].Checks[0].ReuseReason != directory+" is present without a preparation receipt" {
+				t.Fatal("expected real execution and a missing receipt diagnostic", result)
 			}
 		})
 	}

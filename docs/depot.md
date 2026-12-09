@@ -27,7 +27,7 @@ Go、Python、TypeScript 使用同一组 conformance 用例，inspect、diff、v
 - 同一目录包含 Node 和 uv manifest 时，两类 Bin 放在同一个 Depot，不受主要 language 限制。
 
 未知位置保持未声明。Go 全局 module cache、conda 全局环境、动态构建配置中的输出位置不自动发现。
-静态布局和安装计划使用上述 dependency Bin。回收阶段另按 Node 项目约定识别实际存在的产物目录，见下文。
+静态布局和安装计划使用上述 dependency Bin。
 
 ## 显式观察与准备
 
@@ -35,6 +35,11 @@ Go、Python、TypeScript 使用同一组 conformance 用例，inspect、diff、v
 repocli depot inspect --repo . --json
 repocli depot prepare --repo . --component apps/web --timeout 10m --json
 ```
+
+`depot inspect` 还用清理器共用的 CodeGraph 目录标签识别当前 checkout 的物理 Bin。
+首次使用时，已有的依赖和构建产物也会出现在 `data.bins` 中。已声明路径保留准备状态和全部引用方；
+仅由标签发现的目录显示为 `observed`，按最深 Component 边界归属，无归属时只在整仓查询中列出。
+`data.components[].depot` 保留静态声明，包括尚未创建的 Bin。安装计划以静态声明与项目 recipe 为依据。
 
 省略 `--component` 处理整个 checkout；重复指定可选择多个 Component。选择成员仍使用其 workspace
 安装根，多个 Component 共用的物理 Bin 聚合为一项任务，每轮最多执行一次安装。报告保留选中 Components，以及每个 Bin 的

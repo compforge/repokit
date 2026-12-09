@@ -73,7 +73,7 @@ func ReadReceiptBytes(file string) ([]byte, error) {
 	return data, nil
 }
 
-var cleanupTags = sync.OnceValues(func() (*codegraph.TagMatcher, error) {
+var directoryTags = sync.OnceValues(func() (*codegraph.TagMatcher, error) {
 	return codegraph.NewTagMatcher(nil)
 })
 
@@ -82,90 +82,114 @@ type CheckoutBins struct {
 	Root      string
 	GitDir    string
 	Enclosing []string
-	Paths     []string
+	Kinds     map[string]string
 }
 
 // Discover walks directories once, pruning Bin contents. A nested checkout resets
 // path tags at its root. Linked worktrees have their own retention policy.
 // +spec=Bin discovery is independent of gitlink registration and source-file count.
 func Discover(ctx context.Context, root string) ([]CheckoutBins, error) {
-	matcher, err := cleanupTags()
-	if err != nil {
-		return nil, err
-	}
 	result := []CheckoutBins{{Root: root}}
 	for i := 0; i < len(result); i++ {
 		bins := result[i]
-		owner := bins.Root
-		var lookupErr error
-		directoryMatcher := matcher.WithLookup(func(name string) codegraph.NodeKind {
-			info, err := os.Lstat(filepath.Join(owner, filepath.FromSlash(name)))
-			if errors.Is(err, fs.ErrNotExist) {
-				return ""
-			}
-			if err != nil {
-				if lookupErr == nil {
-					lookupErr = err
-				}
-				return ""
-			}
-			if info.IsDir() {
-				return codegraph.DirectoryNodeKind
-			}
-			if info.Mode().IsRegular() {
-				return codegraph.DocumentNodeKind
-			}
-			return ""
-		})
-		err := fs.WalkDir(os.DirFS(owner), ".", func(name string, entry fs.DirEntry, err error) error {
+		kinds, err := discoverDirectories(ctx, bins.Root, func(full string) error {
+			info, err := worktree.Local(ctx, full)
 			if err != nil {
 				return err
 			}
-			if err := ctx.Err(); err != nil {
-				return err
+			if info.Root != full {
+				return fmt.Errorf("invalid nested checkout: %s", full)
 			}
-			if name == "." || !entry.IsDir() {
-				return nil
-			}
-			tags := directoryMatcher.DirectoryTags(name)
-			if lookupErr != nil {
-				return lookupErr
-			}
-			if slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
-				return fs.SkipDir
-			}
-			full := filepath.Join(owner, name)
-			if _, err := os.Lstat(filepath.Join(full, ".git")); err == nil {
-				info, err := worktree.Local(ctx, full)
-				if err != nil {
-					return err
-				}
-				if info.Root != full {
-					return fmt.Errorf("invalid nested checkout: %s", full)
-				}
-				if !info.Linked {
-					result = append(result, CheckoutBins{Root: full, GitDir: info.GitDir, Enclosing: append(slices.Clone(bins.Enclosing), owner)})
-				}
-				return fs.SkipDir
-			} else if !errors.Is(err, fs.ErrNotExist) {
-				return err
-			}
-			if database, err := git.HasObjectDatabase(full); err != nil {
-				return err
-			} else if database {
-				return fs.SkipDir
-			}
-			// +spec=Dependency and build-output directory tags establish Bin identity independently of installation receipts and project metadata.
-			if slices.Contains(tags, codegraph.DependencyTag) || slices.Contains(tags, codegraph.BuildOutputTag) {
-				bins.Paths = append(bins.Paths, name)
-				return fs.SkipDir
+			if !info.Linked {
+				result = append(result, CheckoutBins{Root: full, GitDir: info.GitDir, Enclosing: append(slices.Clone(bins.Enclosing), bins.Root)})
 			}
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("discover Bins in %s: %w", owner, err)
+			return nil, err
 		}
-		result[i] = bins
+		result[i].Kinds = kinds
 	}
 	return result, nil
+}
+
+// CheckoutDirectories identifies physical Bins within this checkout, pruning nested repositories.
+func CheckoutDirectories(ctx context.Context, root string) (map[string]string, error) {
+	return discoverDirectories(ctx, root, nil)
+}
+
+func discoverDirectories(ctx context.Context, owner string, nested func(string) error) (map[string]string, error) {
+	matcher, err := directoryTags()
+	if err != nil {
+		return nil, err
+	}
+	kinds := make(map[string]string)
+	var lookupErr error
+	directoryMatcher := matcher.WithLookup(func(name string) codegraph.NodeKind {
+		info, err := os.Lstat(filepath.Join(owner, filepath.FromSlash(name)))
+		if errors.Is(err, fs.ErrNotExist) {
+			return ""
+		}
+		if err != nil {
+			if lookupErr == nil {
+				lookupErr = err
+			}
+			return ""
+		}
+		if info.IsDir() {
+			return codegraph.DirectoryNodeKind
+		}
+		if info.Mode().IsRegular() {
+			return codegraph.DocumentNodeKind
+		}
+		return ""
+	})
+	err = fs.WalkDir(os.DirFS(owner), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if name == "." || !entry.IsDir() {
+			return nil
+		}
+		tags := directoryMatcher.DirectoryTags(name)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if slices.Contains(tags, codegraph.ToolingTag) || slices.Contains(tags, codegraph.CacheTag) {
+			return fs.SkipDir
+		}
+		full := filepath.Join(owner, name)
+		if _, err := os.Lstat(filepath.Join(full, ".git")); err == nil {
+			if nested != nil {
+				if err := nested(full); err != nil {
+					return err
+				}
+			}
+			return fs.SkipDir
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if database, err := git.HasObjectDatabase(full); err != nil {
+			return err
+		} else if database {
+			return fs.SkipDir
+		}
+		// +spec=Dependency and build-output directory tags establish Bin identity independently of installation receipts and project metadata.
+		switch {
+		case slices.Contains(tags, codegraph.DependencyTag):
+			kinds[name] = "dependencies"
+			return fs.SkipDir
+		case slices.Contains(tags, codegraph.BuildOutputTag):
+			kinds[name] = "output"
+			return fs.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("discover Bins in %s: %w", owner, err)
+	}
+	return kinds, nil
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compforge/quality-harness/sdks/go/common"
 	"github.com/compforge/repokit/toolkit/go/errs"
 	depotdata "github.com/compforge/repokit/toolkit/go/internal/depot"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
@@ -33,10 +35,14 @@ func measure(report *Report, name, bin string, start time.Time) {
 	report.Phases = append(report.Phases, Phase{name, bin, time.Since(start).Seconds()})
 }
 
-// Inspect observes declared Bins without installing tools, dependencies or creating state.
+// Inspect observes declared Bins and checkout directories identified by CodeGraph without installing tools, dependencies or creating state.
 // +spec=Multiple Components referencing one Bin share an observation; an undeclared Depot is not proof of no dependencies.
 // +link=component://docs/depot.md
-func Inspect(ctx context.Context, repo string, options Options) (report Report, err error) {
+func Inspect(ctx context.Context, repo string, options Options) (Report, error) {
+	return inspect(ctx, repo, options, true)
+}
+
+func inspect(ctx context.Context, repo string, options Options, includePhysical bool) (report Report, err error) {
 	start := time.Now()
 	defer func() {
 		measure(&report, "observe", "", start)
@@ -162,6 +168,11 @@ func Inspect(ctx context.Context, repo string, options Options) (report Report, 
 			report.Recipes = append(report.Recipes, available[c.Root])
 		}
 	}
+	if includePhysical {
+		if err := addPhysicalBins(ctx, &report, layout, bins, selected); err != nil {
+			return report, err
+		}
+	}
 	latest, err := repository.Catalog(ctx, "", false, needsContent)
 	if err != nil {
 		return report, err
@@ -171,6 +182,34 @@ func Inspect(ctx context.Context, repo string, options Options) (report Report, 
 	}
 	report.Complete = true
 	return report, nil
+}
+
+// +spec=Directory tags identify existing Bins on first inspection. Declarations retain shared ownership and preparation semantics.
+func addPhysicalBins(ctx context.Context, report *Report, layout project.Layout, declared map[string]*Bin, selected map[string]bool) error {
+	kinds, err := depotdata.CheckoutDirectories(ctx, report.Checkout)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(kinds)) {
+		if _, known := declared[name]; known {
+			continue
+		}
+		owner := layout.Owner(name)
+		if len(selected) > 0 && (owner == nil || !selected[owner.Root]) {
+			continue
+		}
+		bin := Bin{
+			Bin: common.Bin{Path: name, Kind: kinds[name]}, Root: path.Dir(name),
+			Status: "observed", Reason: "directory identified by CodeGraph",
+			Components: []string{}, Command: []string{}, Inputs: []string{},
+		}
+		if owner != nil {
+			bin.Components = append(bin.Components, owner.Root)
+		}
+		report.Bins = append(report.Bins, bin)
+	}
+	slices.SortFunc(report.Bins, func(a, b Bin) int { return strings.Compare(a.Path, b.Path) })
+	return nil
 }
 
 // Shared environments use their installation root's recipe when declared. Without it,

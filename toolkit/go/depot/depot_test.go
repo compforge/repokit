@@ -394,3 +394,46 @@ func TestComponentDepotWithoutBins(t *testing.T) {
 		t.Fatal(report, err)
 	}
 }
+
+// +case=First inspection merges tagged directories with shared and absent declarations, independently of history.
+func TestInspectExistingCheckoutBins(t *testing.T) {
+	root := fixture(t, install)
+	write(t, root, "apps/a/.venv/lib/installed", "")
+	write(t, root, "apps/a/dist/node_modules/nested", "")
+	write(t, root, "apps/b/vendor/package", "")
+	write(t, root, "backend/pyproject.toml", "[project]")
+	write(t, root, "backend/uv.lock", "")
+	write(t, root, "node_modules/already-installed", "")
+	nested := filepath.Join(root, "nested")
+	if out, err := exec.Command("git", "init", "-q", nested).CombinedOutput(); err != nil {
+		t.Fatal(string(out), err)
+	}
+	write(t, nested, "dist/file", "")
+	inspect := func(components ...string) []depot.Bin {
+		t.Helper()
+		r, err := depot.Inspect(context.Background(), root, depot.Options{Components: components})
+		if err != nil || !r.Complete {
+			t.Fatalf("%+v %v", r, err)
+		}
+		return r.Bins
+	}
+	all := inspect()
+	if len(all) != 5 || all[2].Path != "apps/b/vendor" || all[3].Path != "backend/.venv" || all[3].Status != "missing" {
+		t.Fatal(all)
+	}
+	selected := inspect("apps/a")
+	if len(selected) != 3 || selected[0].Path != "apps/a/.venv" || selected[0].Kind != "dependencies" ||
+		selected[1].Path != "apps/a/dist" || selected[1].Kind != "output" ||
+		selected[2].Path != "node_modules" || selected[2].Status != "present" || len(selected[2].Components) != 3 {
+		t.Fatal(selected)
+	}
+	for _, bin := range selected[:2] {
+		if bin.Status != "observed" || len(bin.Components) != 1 || bin.Components[0] != "apps/a" {
+			t.Fatal(bin)
+		}
+	}
+	prepared, err := depot.Prepare(context.Background(), root, depot.Options{Components: []string{"apps/a"}})
+	if err != nil || len(prepared.Bins) != 1 || prepared.Bins[0].Action != "preserved" {
+		t.Fatal(prepared, err)
+	}
+}

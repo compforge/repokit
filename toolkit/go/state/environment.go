@@ -169,7 +169,7 @@ func lockDepotCheckouts(ctx context.Context, root string) ([]depotdata.CheckoutB
 		}
 		seen := map[string]bool{parent.CommonDir: true}
 		for _, child := range roots[1:] {
-			if len(child.Paths) == 0 {
+			if len(child.Kinds) == 0 {
 				if _, err := os.Lstat(filepath.Join(child.GitDir, releaseJournalName)); errors.Is(err, os.ErrNotExist) {
 					continue
 				} else if err != nil {
@@ -222,7 +222,7 @@ func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, p
 			return nil, err
 		}
 		paths := make(map[string]error)
-		for _, name := range bins.Paths {
+		for name := range bins.Kinds {
 			paths[name] = nil
 		}
 		for name := range pending {
@@ -284,7 +284,7 @@ func checkoutEnvironments(ctx context.Context, roots []depotdata.CheckoutBins, p
 				selected[name] = true
 			}
 			candidate := environmentDirectory{owner: bins.Root, path: dir, err: err}
-			if _, recovering := pending[name]; !recovering && errors.Is(err, errTrackedContent) && slices.Contains(bins.Paths, name) {
+			if _, recovering := pending[name]; !recovering && errors.Is(err, errTrackedContent) && bins.Kinds[name] != "" {
 				candidate.skipReason = trackedContent
 				candidate.err = nil
 			}
