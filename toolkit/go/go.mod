@@ -6,13 +6,13 @@ require (
 	github.com/bluekeyes/go-gitdiff v0.8.1
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.3
-	github.com/odvcencio/gotreesitter v0.59.0
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261210111949-2fd1872e3ef0
 	golang.org/x/mod v0.35.0
 )
 
 require (
 	github.com/alitto/pond/v2 v2.7.1
-	github.com/compforge/codegraph v0.17.12-0.20261202035846-525a86ddad88
+	github.com/compforge/codegraph v0.17.12-0.20261210125931-e00ac6f324ce
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
 	github.com/pelletier/go-toml/v2 v2.4.3

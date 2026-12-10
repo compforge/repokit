@@ -3,10 +3,10 @@ module github.com/compforge/repokit/apps/cli
 go 1.26.0
 
 require (
-	github.com/compforge/codegraph v0.17.12-0.20261202035846-525a86ddad88
+	github.com/compforge/codegraph v0.17.12-0.20261210125931-e00ac6f324ce
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.112.0
+	github.com/compforge/repokit/toolkit/go v0.112.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.35.0
@@ -31,7 +31,7 @@ require (
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/jellydator/ttlcache/v3 v3.4.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
-	github.com/odvcencio/gotreesitter v0.59.0 // indirect
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261210111949-2fd1872e3ef0 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 // indirect
