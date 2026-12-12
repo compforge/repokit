@@ -155,7 +155,7 @@ change(-1)
 }
 
 func TestValidationFormatCreatedComponentJoinsImpactSeeds(t *testing.T) {
-	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@printf 'lint test:\\n\\t@touch ran.out\\n' > child/Makefile\nlint:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
+	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@echo 'package child' > child/code.go\n\t@printf 'lint:\\n\\t@echo $$(LINT_FILES) > ran.out\\n' > child/Makefile\nlint:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
 	writeValidationFile(t, root, "source.py", "before")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "baseline"}} {
 		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
@@ -167,8 +167,8 @@ func TestValidationFormatCreatedComponentJoinsImpactSeeds(t *testing.T) {
 	if err != nil || !report.Passed {
 		t.Fatalf("%+v %v", report, err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "child/ran.out")); err != nil {
-		t.Fatal("generated child was not checked", err)
+	if data, err := os.ReadFile(filepath.Join(root, "child/ran.out")); err != nil || !strings.Contains(string(data), "code.go") {
+		t.Fatalf("generated child lint selection %q: %v", data, err)
 	}
 	if report.Impact == nil {
 		t.Fatal("original impact evidence omitted")

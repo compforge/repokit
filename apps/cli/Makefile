@@ -5,7 +5,8 @@ NODE_TEST_FILES := internal/viewer/*_test.cjs
 ifneq ($(strip $(TEST_FILES)),)
 ifeq ($(filter-out %.go %_test.cjs,$(TEST_FILES)),)
 export FOCUSED_GO_FILES := $(filter %.go,$(TEST_FILES))
-GO_TEST := $(if $(FOCUSED_GO_FILES),go run ./internal/focusedtest)
+export FOCUSED_GO_SYMBOLS := $(TEST_SYMBOLS)
+GO_TEST := $(if $(FOCUSED_GO_FILES),go run ../../toolkit/go/internal/focusedtest/main.go)
 NODE_TEST_FILES := $(filter %_test.cjs,$(TEST_FILES))
 endif
 endif

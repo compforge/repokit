@@ -80,7 +80,7 @@ func TestValidationUnreadableLocalContractIsNotSkipped(t *testing.T) {
 func TestValidationTargetDemand(t *testing.T) {
 	root := validationRepo(t, "lint test:\n\t@echo $(TEST_FILES)\n")
 	validationChild(t, root, "sdk", "build:\n\t@echo built\n")
-	validationChild(t, root, "service", "test:\n\t@false\n")
+	validationChild(t, root, "service", "lint test:\n\t@false\n")
 	validationChild(t, root, "empty", "")
 	validationChild(t, root, "broken", "bad !!! :::: = ) $(\n")
 	for _, tc := range []struct{ root, check, scope, reason string }{
@@ -88,6 +88,7 @@ func TestValidationTargetDemand(t *testing.T) {
 		{"service", "build", "skipped", "Makefile has no build target"},
 		{"empty", "build", "skipped", "Component has no Makefile"},
 		{"broken", "build", "unavailable", "syntax"},
+		{"service", "lint", "skipped", "LINT_FILES"},
 		{"service", "test", "skipped", "TEST_FILES"},
 	} {
 		t.Run(tc.root+"-"+tc.check, func(t *testing.T) {

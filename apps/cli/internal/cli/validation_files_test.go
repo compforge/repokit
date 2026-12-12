@@ -74,10 +74,10 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 	gitCommand(t, root, "commit", "-qm", "first test")
 	put(t, root, "next_test.go", "package main\nimport \"testing\"\nfunc TestNext(t *testing.T){}\n")
 	got = checks()
-	if got[0].Scope != "full" || got[1].Scope != "focused" || !slices.Equal(got[1].Files, []string{"first_test.go", "next_test.go"}) {
+	if got[0].Scope != "skipped" || !strings.Contains(got[0].Reason, "LINT_FILES") || got[1].Scope != "focused" || !slices.Equal(got[1].Files, []string{"first_test.go", "next_test.go"}) {
 		t.Fatalf("branch plus working tree: %+v", got)
 	}
-	if got := checks("--full"); got[1].Scope != "full" || len(got[1].Files) != 0 {
+	if got := checks("--full"); got[0].Scope != "full" || got[1].Scope != "full" || len(got[1].Files) != 0 {
 		t.Fatalf("explicit full: %+v", got)
 	}
 	put(t, root, "Makefile", "lint:\n\t@true\ntest:\n\t@echo running $(TEST_FILES)\n")
@@ -85,8 +85,14 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 		t.Fatalf("configuration change: %+v", got)
 	}
 	put(t, root, "Makefile", "lint:\n\t@true\ntest:\n\t@false\n")
-	if got := checks(); got[1].Scope != "skipped" || len(got[1].Command) != 0 || !strings.Contains(got[1].Reason, "TEST_FILES") {
-		t.Fatalf("target cannot run focused tests: %+v", got[1])
+	got = checks()
+	for i, variable := range []string{"LINT_FILES", "TEST_FILES"} {
+		if got[i].Scope != "skipped" || len(got[i].Command) != 0 || !strings.Contains(got[i].Reason, variable) || !strings.Contains(got[i].Reason, "--full") {
+			t.Fatalf("missing %s: %+v", variable, got[i])
+		}
+	}
+	if got := checks("--full"); got[0].Scope != "full" || got[1].Scope != "full" {
+		t.Fatalf("full checks without selectors: %+v", got)
 	}
 }
 
@@ -114,12 +120,21 @@ func TestValidationDeclaredTestDependency(t *testing.T) {
 	}
 }
 
-func TestValidationCLIMissingBuildTarget(t *testing.T) {
+func TestValidationCLISkippedTargets(t *testing.T) {
 	root := fixture(t)
-	put(t, root, "Makefile", "lint:\n\t@true\n")
+	put(t, root, "Makefile", "lint test:\n\t@false\n")
 	var out, stderr bytes.Buffer
-	code := Execute(t.Context(), []string{"validate", "--repo", root, "--home", t.TempDir(), "--component", ".", "--check", "build"}, nil, &out, &stderr)
-	if code != 0 || !strings.Contains(out.String(), ". build: skipped — Makefile has no build target") || strings.Contains(out.String(), "planning.impact") {
+	code := Execute(t.Context(), []string{"validate", "--repo", root, "--home", t.TempDir(), "--component", "."}, nil, &out, &stderr)
+	if code != 0 || strings.Contains(out.String(), "planning.impact") || strings.Contains(out.String(), "execute=") {
 		t.Fatalf("exit %d: %s %s", code, &out, &stderr)
+	}
+	for _, want := range []string{
+		". lint: skipped — Makefile does not reference LINT_FILES",
+		". test: skipped — Makefile does not reference TEST_FILES",
+		". build: skipped — Makefile has no build target",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %s", want, &out)
+		}
 	}
 }

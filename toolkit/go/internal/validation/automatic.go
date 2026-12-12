@@ -68,10 +68,20 @@ func firstValidationGap(documentation map[string]bool, groups ...[]string) strin
 	return ""
 }
 
-const noFocusedTests = "Makefile does not support focused tests (TEST_FILES); use --full to run the suite"
-
-func (t checkTarget) unsupportedTest() bool {
-	return t.check == "test" && !t.contract.Variables["TEST_FILES"]
+// +spec=Incremental lint and test require their own file selector before planning a comparison.
+// +link=repo://docs/validation.md#选择检查范围
+func (t checkTarget) missingSelector() string {
+	switch t.check {
+	case "lint":
+		if !t.contract.Variables["LINT_FILES"] {
+			return "Makefile does not reference LINT_FILES; use --full to run lint"
+		}
+	case "test":
+		if !t.contract.Variables["TEST_FILES"] {
+			return "Makefile does not reference TEST_FILES; use --full to run tests"
+		}
+	}
+	return ""
 }
 
 type changeSelection struct {
@@ -92,7 +102,7 @@ func selectChanges(ctx context.Context, req ValidationRequest, targets []checkTa
 	}
 	var diff, graph bool
 	for _, t := range targets {
-		if t.target == "" || t.unsupportedTest() {
+		if t.target == "" || t.missingSelector() != "" {
 			continue
 		}
 		switch t.check {
