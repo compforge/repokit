@@ -237,7 +237,9 @@ repocli validate --plan
 then replans and runs bounded checks through the Go toolkit. By default, validate selects affected files from the branch diff. Use `--full` for explicit full coverage. Planning is read-only;
 execution uses the frozen commands, scopes and environment, then verifies that inputs
 stayed unchanged. Each Component selects the first supported target candidate in its own
-Makefile. Missing targets are skipped; failures never select another candidate or a root
+Makefile before computing a diff or recommending tests. Add `--check lint,test,build`
+only for components that ship binaries, such as CLI tools or compiled SDKs.
+A missing `build` target is reported as skipped. Failures never select another candidate or a root
 fallback. A lint target without file filtering runs at Component scope. An incremental test target without file filtering is skipped with a reason. Reuse inputs
 default to the owning Component and its dependency environment; explicit input declarations
 add cross-Component dependencies and shared files. See the [Makefile contract and validation API](docs/validation.md).

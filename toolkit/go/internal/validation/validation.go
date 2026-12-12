@@ -164,29 +164,11 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 		}
 	}
 	auto := req.Automatic && req.Base == "" && req.Impact == nil && len(req.Files) == 0
-	base := req.Base
-	fallback := ""
-	if auto {
-		phases.start("planning.base")
-		var err error
-		base, err = automaticBase(ctx, req.Repository, req.Home)
-		if err != nil {
-			fallback = "automatic baseline unavailable: " + err.Error()
-		}
+	if req.Base != "" && req.Impact != nil {
+		return ValidationPlan{}, errors.New("base and impact are alternative selections")
 	}
-	if base != "" {
-		if req.Impact != nil {
-			return ValidationPlan{}, errors.New("base and impact are alternative selections")
-		}
-		phases.start("planning.impact")
-		impact, err := analysis.Analyze(ctx, analysis.Request{Repository: req.Repository, Base: base, ChangedFiles: req.ChangedFiles})
-		if err == nil {
-			req.Impact = &impact
-		} else if !auto || ctx.Err() != nil {
-			return ValidationPlan{}, err
-		} else {
-			fallback = "automatic impact unavailable: " + err.Error()
-		}
+	if req.Base != "" && len(req.Files) > 0 {
+		return ValidationPlan{}, errors.New("files and base are alternative selections")
 	}
 	phases.start("planning.snapshot")
 	captured, err := analysis.Capture(ctx, analysis.InputRequest{Repository: req.Repository})
@@ -205,7 +187,6 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	if !layout.Complete {
 		return ValidationPlan{}, errors.New("validation layout is incomplete")
 	}
-	phases.start("planning.checks")
 	checks := req.Checks
 	if checks == nil {
 		checks = []string{"lint", "test"}
@@ -222,11 +203,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 		return ValidationPlan{}, errors.New("files and impact are alternative selections")
 	}
 	if req.Impact != nil && (req.Impact.Snapshot != observed.Snapshot || req.Impact.Input != "working_tree" || req.Impact.Checkout != observed.Checkout) {
-		if !auto {
-			return ValidationPlan{}, errors.New("impact does not describe current checkout contents")
-		}
-		req.Impact = nil
-		fallback = "contents changed during automatic impact analysis"
+		return ValidationPlan{}, errors.New("impact does not describe current checkout contents")
 	}
 	env := req.Environment
 	if env == nil {
@@ -257,7 +234,6 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	encoded, _ := json.Marshal(env)
 	digest := sha256.Sum256(encoded)
 	plan := ValidationPlan{Checkout: observed.Checkout, Snapshot: observed.Snapshot, Components: []ComponentValidationPlan{}, environment: env}
-	plan.Impact = req.Impact
 	plan.Concurrency = req.Concurrency
 	if plan.Concurrency == 0 {
 		plan.Concurrency = 3
@@ -275,10 +251,6 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	}
 	plan.InputID = rand.Text()
 	plan.manifest = captureInputs(captured)
-	selected := map[string]bool{}
-	for _, root := range req.Components {
-		selected[root] = false
-	}
 	filesByComponent := map[string][]string{}
 	for _, name := range req.Files {
 		if name == "" || filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name || name == ".." || strings.HasPrefix(name, "../") {
@@ -296,167 +268,165 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	if len(req.Files) > 0 {
 		slog.DebugContext(ctx, "validation file owners selected", "files", len(req.Files), "components", len(filesByComponent))
 	}
+	targets, err := discoverTargets(ctx, req, layout.Layout, plan.Checkout, checks, filesByComponent)
+	if err != nil {
+		return ValidationPlan{}, err
+	}
+	selection, err := selectChanges(ctx, req, targets, observed, auto, &phases)
+	if err != nil {
+		return ValidationPlan{}, err
+	}
+	plan.Impact = selection.report
+	phases.start("planning.checks")
 	tags := req.Tags
 	if tags == nil {
 		tags = []string{"source", "test", "config", "manifest", "lockfile"}
 	}
 	var documentation map[string]bool
-	if auto && req.Impact != nil && !req.Impact.Complete {
-		documentation = documentationGaps(req.Impact)
+	if auto && plan.Impact != nil && !plan.Impact.Complete {
+		documentation = documentationGaps(plan.Impact)
 	}
-	for _, component := range layout.Components {
-		if req.Components != nil {
-			if _, ok := selected[component.Root]; !ok {
-				continue
+	for _, entry := range targets {
+		component, contract, check, target := entry.component, entry.contract, entry.check, entry.target
+		spec := CheckSpec{InputVersion: 3, Check: check, RequestedComponents: []string{component.Root}, Scope: "full", Command: []string{}, Files: []string{}, Reason: "full Component check", Environment: hex.EncodeToString(digest[:])}
+		if target == "" {
+			spec.Scope, spec.Reason = "skipped", entry.missingReason()
+			if contract.Problem != "" {
+				spec.Scope, spec.Reason = "unavailable", contract.Problem
 			}
-			selected[component.Root] = true
-		}
-		if len(req.Files) > 0 && len(filesByComponent[component.Root]) == 0 {
+			slog.DebugContext(ctx, "validation target not selected", "component", component.Root, "check", check, "scope", spec.Scope, "reason", spec.Reason)
+			appendValidationCheck(&plan, component, spec)
 			continue
 		}
-		contract, err := validationMakeContract(ctx, plan.Checkout, component.Root)
-		if err != nil {
-			return ValidationPlan{}, err
+		if (auto || req.Base != "") && entry.unsupportedTest() {
+			spec.Scope, spec.Reason = "skipped", noFocusedTests
+			appendValidationCheck(&plan, component, spec)
+			continue
 		}
-		for _, check := range checks {
-			spec := CheckSpec{InputVersion: 3, Check: check, RequestedComponents: []string{component.Root}, Scope: "full", Command: []string{}, Files: []string{}, Reason: "full Component check", Environment: hex.EncodeToString(digest[:])}
-			candidates := slices.Clone(filesByComponent[component.Root])
-			incrementalTest := false
-			if req.Impact != nil {
-				var impact *project.ComponentImpact
-				for i := range req.Impact.Components {
-					item := &req.Impact.Components[i]
-					if item.Root == component.Root && item.Snapshot == "after" {
-						impact = item
-						break
-					}
+		candidates := slices.Clone(filesByComponent[component.Root])
+		incrementalTest := false
+		if selection.report != nil || selection.components != nil {
+			var impact *project.ComponentImpact
+			for i := range selection.components {
+				item := &selection.components[i]
+				if item.Root == component.Root && item.Snapshot == "after" {
+					impact = item
+					break
 				}
-				if impact == nil {
-					return ValidationPlan{}, fmt.Errorf("impact missing current Component %q", component.Root)
+			}
+			if impact == nil {
+				return ValidationPlan{}, fmt.Errorf("impact missing current Component %q", component.Root)
+			}
+			if impact.AffectedFileCounts == nil {
+				return ValidationPlan{}, fmt.Errorf("Component %q impact is missing affectedFileCounts", component.Root)
+			}
+			for _, count := range impact.AffectedFileCounts {
+				if count < 0 {
+					return ValidationPlan{}, errors.New("impact counts must be non-negative")
 				}
-				if impact.AffectedFileCounts == nil {
-					return ValidationPlan{}, fmt.Errorf("Component %q impact is missing affectedFileCounts", component.Root)
+			}
+			relevant := false
+			for _, tag := range tags {
+				if impact.AffectedFileCounts[cg.Tag(tag)] > 0 {
+					relevant = true
 				}
-				for _, count := range impact.AffectedFileCounts {
-					if count < 0 {
-						return ValidationPlan{}, errors.New("impact counts must be non-negative")
-					}
-				}
-				relevant := false
-				for _, tag := range tags {
-					if impact.AffectedFileCounts[cg.Tag(tag)] > 0 {
-						relevant = true
-					}
-				}
-				if check == "build" {
+			}
+			if check == "build" {
+				// Adding test recommendations must not widen the set of build jobs.
+				relevant = req.Components != nil || len(impact.ChangedFiles) != 0
+				if req.Impact != nil {
 					relevant = req.Components != nil || impact.Affected
 				}
-				incrementalTest = check == "test" && impact.RecommendedTests != nil
-				incrementalLint := check == "lint" && impact.ChangedSourceFiles != nil
-				if incrementalLint || incrementalTest {
-					candidates = impact.ChangedSourceFiles
-					spec.Reason = "no changed source or test files"
-					if incrementalTest {
-						candidates = impact.RecommendedTests
-						relevant = relevant || slices.Contains(tags, "test")
-						spec.Reason = "no directly matched test files"
-					}
-					if !relevant || len(candidates) == 0 {
-						spec.Scope = "skipped"
-						if !relevant && len(candidates) > 0 {
-							spec.Reason = "no selected validation tags"
-						}
-						appendValidationCheck(&plan, component, spec)
-						continue
-					}
-				} else if gap := firstValidationGap(documentation, impact.FallbackReasons, req.Impact.Unowned.FallbackReasons); auto && gap != "" {
-					spec.Reason = "incomplete impact; full Component check: " + gap
-				} else if !relevant {
+			}
+			incrementalTest = check == "test" && impact.RecommendedTests != nil
+			incrementalLint := check == "lint" && impact.ChangedSourceFiles != nil
+			if incrementalLint || incrementalTest {
+				candidates = impact.ChangedSourceFiles
+				spec.Reason = "no changed source or test files"
+				if incrementalTest {
+					candidates = impact.RecommendedTests
+					relevant = relevant || slices.Contains(tags, "test")
+					spec.Reason = "no directly matched test files"
+				}
+				if !relevant || len(candidates) == 0 {
 					spec.Scope = "skipped"
-					spec.Reason = "no selected validation tags"
-					if check == "build" {
-						spec.Reason = "Component unaffected by selected changes"
+					if !relevant && len(candidates) > 0 {
+						spec.Reason = "no selected validation tags"
 					}
 					appendValidationCheck(&plan, component, spec)
 					continue
-				} else {
-					candidates = impact.AffectedFiles
-					if check == "test" {
-						candidates = impact.TestFiles
-					}
-					spec.Reason = "affected Component; canonical full check"
 				}
-			} else if fallback != "" {
-				if check == "lint" || check == "test" {
-					spec.Scope, spec.Reason = "unavailable", fallback
-					appendValidationCheck(&plan, component, spec)
-					continue
-				}
-				spec.Reason = fallback + "; full Component check"
-			}
-			target := validationTarget(contract, check)
-			if target == "" {
+			} else if gap := firstValidationGap(documentation, impact.FallbackReasons, selection.gaps); auto && gap != "" && check != "build" {
+				spec.Reason = "incomplete impact; full Component check: " + gap
+			} else if !relevant {
 				spec.Scope = "skipped"
-				spec.Reason = "Makefile does not declare a supported " + check + " target"
-				if contract.Problem != "" {
-					spec.Scope, spec.Reason = "unavailable", contract.Problem
-				}
-				slog.DebugContext(ctx, "validation target not selected", "component", component.Root, "check", check, "scope", spec.Scope, "reason", spec.Reason)
-				appendValidationCheck(&plan, component, spec)
-				continue
-			}
-			// Impact selects which artifacts to verify. Only an explicit file request may
-			// narrow a build, and only if the project consumes BUILD_FILES.
-			if check == "build" && req.Impact != nil {
-				candidates = nil
-			}
-			variable := strings.ToUpper(check) + "_FILES"
-			if check == "format" && !contract.Variables[variable] {
-				variable = "LINT_FILES"
-			}
-			files, reason := validationFiles(plan.Checkout, component.Root, layout.Layout, candidates)
-			if incrementalTest && (reason != "" || !contract.Variables[variable]) {
-				spec.Scope, spec.Reason = "skipped", reason
-				if reason == "" {
-					spec.Reason = "Makefile does not support focused tests (TEST_FILES); use --full to run the suite"
+				spec.Reason = "no selected validation tags"
+				if check == "build" {
+					spec.Reason = "Component unaffected by selected changes"
 				}
 				appendValidationCheck(&plan, component, spec)
 				continue
-			}
-			if len(candidates) > 0 {
-				if reason != "" {
-					spec.Reason = reason + "; canonical full check"
-				} else if !contract.Variables[variable] {
-					spec.Reason = variable + " contract missing; canonical full check"
-				} else {
-					spec.Scope = "focused"
-					spec.Files = files
-					spec.Reason = "selected files under Makefile " + variable + " contract"
+			} else {
+				candidates = impact.AffectedFiles
+				if check == "test" {
+					candidates = impact.TestFiles
 				}
+				spec.Reason = "affected Component; canonical full check"
 			}
-			spec.Command = []string{"make", "-f", "Makefile", target}
-			fileVariables := []string{"LINT_FILES", "TEST_FILES"}
-			if !slices.Contains(fileVariables, variable) && contract.Variables[variable] {
-				fileVariables = append(fileVariables, variable)
+		} else if selection.fallback != "" {
+			if check == "lint" || check == "test" {
+				spec.Scope, spec.Reason = "unavailable", selection.fallback
+				appendValidationCheck(&plan, component, spec)
+				continue
 			}
-			for _, name := range fileVariables {
-				value := ""
-				if name == variable {
-					value = strings.Join(spec.Files, " ")
-				}
-				spec.Command = append(spec.Command, name+"="+value)
-			}
-			if workers := budgets[check]; workers > 0 {
-				spec.Command = append(spec.Command, fmt.Sprintf("%s_WORKERS=%d", strings.ToUpper(check), workers))
-				slog.DebugContext(ctx, "validation worker budget selected", "component", component.Root, "check", check, "workers", workers)
+			spec.Reason = selection.fallback + "; full Component check"
+		}
+		// Impact selects which artifacts to verify. Only an explicit file request may
+		// narrow a build, and only if the project consumes BUILD_FILES.
+		if check == "build" && selection.components != nil {
+			candidates = nil
+		}
+		variable := strings.ToUpper(check) + "_FILES"
+		if check == "format" && !contract.Variables[variable] {
+			variable = "LINT_FILES"
+		}
+		files, reason := validationFiles(plan.Checkout, component.Root, layout.Layout, candidates)
+		if incrementalTest && (reason != "" || !contract.Variables[variable]) {
+			spec.Scope, spec.Reason = "skipped", reason
+			if reason == "" {
+				spec.Reason = noFocusedTests
 			}
 			appendValidationCheck(&plan, component, spec)
+			continue
 		}
-	}
-	for root, found := range selected {
-		if !found {
-			return ValidationPlan{}, fmt.Errorf("unknown Component %q", root)
+		if len(candidates) > 0 {
+			if reason != "" {
+				spec.Reason = reason + "; canonical full check"
+			} else if !contract.Variables[variable] {
+				spec.Reason = variable + " contract missing; canonical full check"
+			} else {
+				spec.Scope = "focused"
+				spec.Files = files
+				spec.Reason = "selected files under Makefile " + variable + " contract"
+			}
 		}
+		spec.Command = []string{"make", "-f", "Makefile", target}
+		fileVariables := []string{"LINT_FILES", "TEST_FILES"}
+		if !slices.Contains(fileVariables, variable) && contract.Variables[variable] {
+			fileVariables = append(fileVariables, variable)
+		}
+		for _, name := range fileVariables {
+			value := ""
+			if name == variable {
+				value = strings.Join(spec.Files, " ")
+			}
+			spec.Command = append(spec.Command, name+"="+value)
+		}
+		if workers := budgets[check]; workers > 0 {
+			spec.Command = append(spec.Command, fmt.Sprintf("%s_WORKERS=%d", strings.ToUpper(check), workers))
+			slog.DebugContext(ctx, "validation worker budget selected", "component", component.Root, "check", check, "workers", workers)
+		}
+		appendValidationCheck(&plan, component, spec)
 	}
 	phases.start("planning.inputs")
 	sort.Slice(plan.Components, func(i, j int) bool { return plan.Components[i].Component.Root < plan.Components[j].Component.Root })

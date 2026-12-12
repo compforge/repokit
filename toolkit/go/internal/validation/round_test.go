@@ -155,7 +155,7 @@ change(-1)
 }
 
 func TestValidationFormatCreatedComponentJoinsImpactSeeds(t *testing.T) {
-	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@printf 'lint test:\\n\\t@touch ran.out\\n' > child/Makefile\nlint test:\n\t@true\n")
+	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@printf 'lint test:\\n\\t@touch ran.out\\n' > child/Makefile\nlint:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
 	writeValidationFile(t, root, "source.py", "before")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "baseline"}} {
 		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
