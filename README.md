@@ -241,7 +241,7 @@ Makefile before computing a diff or recommending tests. The default checks are l
 build. Declare a local `build` target for deliverables such as CLI tools or compiled SDKs.
 Use `--check` to override the default list.
 A missing `build` target is reported as skipped. Failures never select another candidate or a root
-fallback. A lint target without file filtering runs at Component scope. An incremental test target without file filtering is skipped with a reason. Reuse inputs
+fallback. Incremental lint and test skip targets that do not reference `LINT_FILES` and `TEST_FILES` respectively. Use `--full` to run those targets. Reuse inputs
 default to the owning Component and its dependency environment; explicit input declarations
 add cross-Component dependencies and shared files. See the [Makefile contract and validation API](docs/validation.md).
 

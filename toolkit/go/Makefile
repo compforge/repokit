@@ -1,9 +1,14 @@
-# TEST_FILES selects whole Go packages, preserving helpers and package fixtures.
+# Use package tests unless the validation plan supplies symbol evidence.
 # An empty selection or non-Go inputs retains the full check.
-GO_TEST_PACKAGES := ./...
+GO_TEST := go test -json ./...
 ifneq ($(strip $(TEST_FILES)),)
 ifeq ($(filter-out %.go,$(TEST_FILES)),)
-GO_TEST_PACKAGES := $(sort $(addprefix ./,$(dir $(TEST_FILES))))
+GO_TEST := go test -json $(sort $(addprefix ./,$(dir $(TEST_FILES))))
+ifneq ($(strip $(TEST_SYMBOLS)),)
+export FOCUSED_GO_FILES := $(TEST_FILES)
+export FOCUSED_GO_SYMBOLS := $(TEST_SYMBOLS)
+GO_TEST := go run ./internal/focusedtest/main.go
+endif
 endif
 endif
 
@@ -11,7 +16,7 @@ endif
 build:
 	go build ./...
 test:
-	go test -json $(GO_TEST_PACKAGES)
+	$(GO_TEST)
 lint:
 	@test -z "$$(gofmt -l *.go internal forge state errs config git depot worktree)" || (gofmt -l *.go internal forge state errs config git depot worktree; exit 1)
 	go vet ./...

@@ -218,7 +218,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			return ValidationPlan{}, errors.New("invalid execution environment")
 		}
 		switch key {
-		case "_", "SHLVL", "PWD", "OLDPWD", "MAKEFILES", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "GNUMAKEFLAGS", "MAKELEVEL", "LINT_FILES", "TEST_FILES", "FORMAT_FILES", "BUILD_FILES":
+		case "_", "SHLVL", "PWD", "OLDPWD", "MAKEFILES", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "GNUMAKEFLAGS", "MAKELEVEL", "LINT_FILES", "TEST_FILES", "TEST_SYMBOLS", "FORMAT_FILES", "BUILD_FILES":
 			continue
 		}
 		if req.Environment == nil && key == "CODEX_TOOL_CALL_ID" {
@@ -298,8 +298,8 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			appendValidationCheck(&plan, component, spec)
 			continue
 		}
-		if (auto || req.Base != "") && entry.unsupportedTest() {
-			spec.Scope, spec.Reason = "skipped", noFocusedTests
+		if reason := entry.missingSelector(); (auto || req.Base != "" || req.Impact != nil) && reason != "" {
+			spec.Scope, spec.Reason = "skipped", reason
 			appendValidationCheck(&plan, component, spec)
 			continue
 		}
@@ -391,11 +391,8 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			variable = "LINT_FILES"
 		}
 		files, reason := validationFiles(plan.Checkout, component.Root, layout.Layout, candidates)
-		if incrementalTest && (reason != "" || !contract.Variables[variable]) {
+		if incrementalTest && reason != "" {
 			spec.Scope, spec.Reason = "skipped", reason
-			if reason == "" {
-				spec.Reason = noFocusedTests
-			}
 			appendValidationCheck(&plan, component, spec)
 			continue
 		}
@@ -421,6 +418,11 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 				value = strings.Join(spec.Files, " ")
 			}
 			spec.Command = append(spec.Command, name+"="+value)
+		}
+		if incrementalTest && plan.Impact != nil && contract.Variables["TEST_SYMBOLS"] {
+			symbols := testSymbols(plan.Impact, component.Root, spec.Files)
+			spec.Command = append(spec.Command, "TEST_SYMBOLS="+strings.Join(symbols, " "))
+			slog.DebugContext(ctx, "validation test symbols selected", "component", component.Root, "files", len(spec.Files), "symbols", len(symbols))
 		}
 		if workers := budgets[check]; workers > 0 {
 			spec.Command = append(spec.Command, fmt.Sprintf("%s_WORKERS=%d", strings.ToUpper(check), workers))

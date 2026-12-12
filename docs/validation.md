@@ -72,8 +72,18 @@ test:
 `toolkit/go` 和 `apps/cli` 的 Makefile 接入 `TEST_FILES`：Go 文件按所属 package 去重后执行，
 保留同包 helper、fixture 和其它测试文件；不把 `go test file_test.go` 当成文件过滤。
 CLI 的 Node 测试按所选 `*_test.cjs` 文件执行；仅选择 Go 文件时不重复跑 Node，反之亦然。
-空列表执行完整 suite；无法识别的文件类型保守执行完整 suite。`scope=focused` 描述文件选择请求，
-具体执行粒度由 Makefile 决定，本仓 Go 粒度是 package，不承诺只跑该文件中的 test。
+空列表或无法识别的文件类型执行完整 suite。
+
+Go 增量验证还可在 Makefile 中显式引用 `$(TEST_SYMBOLS)`。规划器复用已有的 impact 证据，
+为 `TEST_FILES` 中的 Go 测试文件提供空格分隔的`组件相对路径:函数名`，例如
+`state/clean_test.go:TestRetentionSkipBusy`。函数来自测试文件本身的改动，或变更声明的直接调用者。
+同一文件可以有多个条目。冒号后留空表示缺少足够证据，整个 package 都要验证。
+这些参数随 Make 命令写入计划，也参与历史复用判断。
+
+本仓两个 Go 组件的 recipe 使用同一个 `focusedtest` 工具，以锚定的 `-run` 表达式运行顶层测试及其子测试。
+命中 helper 时才查找同包测试文件中的引用，并沿调用方找到测试。`TestMain`、初始化逻辑、共享数据、
+无法解析的引用或缺失的函数都回退到整个 package。该选择只覆盖已知直接关系，不能保证传递影响的覆盖率。
+`--full` 执行完整套件。显式 `--file` 继续使用文件选择语义，toolkit 运行所属包，CLI 仅对纯测试函数文件按名筛选。
 
 ```sh
 repocli test --repo . --component toolkit/go --file toolkit/go/state/clean_test.go --json
@@ -200,7 +210,7 @@ Go 与 Python 使用同源 tree-sitter-make grammar，解析最多 2 MiB、最�
 ## 选择检查范围
 
 Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的检查决定分析范围。
-缺少 Makefile、缺少目标、增量 test 缺少 `TEST_FILES` 时，对应检查直接报告跳过原因。
+缺少 Makefile、缺少目标、增量 lint 缺少 `LINT_FILES` 或增量 test 缺少 `TEST_FILES` 时，对应检查直接报告跳过原因。
 无法安全读取或解析 Makefile 仍报告错误。没有检查需要比较时，省略基线查找、diff 和 impact，
 即使显式传入 `--base` 也不解析该 revision。
 
@@ -233,7 +243,7 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 跨组件检查由项目 Makefile 显式编排；repocli 不推断 recipe 覆盖关系、不补测、不增加其他组件。
 
 调用方可提供当前工作区的 `ImpactReport`。规划器核对 checkout、input 和 snapshot，拒绝把旧报告、
-index 或 commit 报告套在当前工作区。每个 Component 报告两份可执行候选。lint 使用 `changedSourceFiles`（当前快照中变更的普通源码和测试文件），test 使用 `recommendedTests`。项目未支持 `LINT_FILES` 时，lint 会说明原因并执行完整 target。没有对应测试、测试文件无法安全传递，或项目未支持 `TEST_FILES` 时，增量 test 记为 skipped，空名单不会启动 Make。完整套件使用 `--full`。
+index 或 commit 报告套在当前工作区。每个 Component 报告两份可执行候选。lint 使用 `changedSourceFiles`（当前快照中变更的普通源码和测试文件），test 使用 `recommendedTests`。增量 lint 和 test 分别要求 Makefile 引用 `LINT_FILES` 和 `TEST_FILES`。缺少相应变量时跳过该项并提示 `--full`。没有对应测试、测试文件无法安全传递时，增量 test 也记为 skipped，空名单不会启动 Make。完整套件使用 `--full`。
 
 `impact.testSelection` 保留入选理由和未匹配的源码路径。部分影响分析缺口随报告返回，已有候选仍可运行。删除与重命名可通过旧快照提供测试依据，执行只接受当前存在的测试。旧版 ImpactReport 缺少新增的候选字段时沿用原有 affectedFiles/testFiles 及全量回退语义。format 和 build 保留各自的范围策略。
 
@@ -470,7 +480,7 @@ TS 可用 `timeoutMs` 显式设置总预算，或直接传入 AbortSignal。两�
 
 环境在规划时复制，执行时显式传给子进程；显式环境需提供用于查找 make 的 PATH。报告只保留其摘要，绝不输出环境值。
 每条命令用 `make -f Makefile` 固定读取规划时的文件，避免 GNUmakefile/makefile 抢占默认入口。
-Make 控制变量 MAKEFILES/MAKEFLAGS/MFLAGS/MAKEOVERRIDES/GNUMAKEFLAGS/MAKELEVEL 与文件筛选变量不从父环境继承；
+Make 控制变量 MAKEFILES/MAKEFLAGS/MFLAGS/MAKEOVERRIDES/GNUMAKEFLAGS/MAKELEVEL 与文件筛选变量、TEST_SYMBOLS 不从父环境继承；
 每条命令显式设置 LINT_FILES 和 TEST_FILES，防止继承的 dry-run 或文件选择改变计划语义。
 环境摘要描述实际传入的环境，不要求 Python/Node 宿主进程的环境相等。
 Go/CLI 默认继承环境时额外移除 `CODEX_TOOL_CALL_ID`，避免每次工具调用的追踪身份使复用失效；

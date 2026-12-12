@@ -19,9 +19,9 @@ func TestProjectMakefileTestSelection(t *testing.T) {
 		{"go packages", "../../Makefile", []string{"alpha/a_test.go", "alpha/b_test.go", "beta/c_test.go"}, []string{"go test -json ./alpha/ ./beta/"}},
 		{"go full", "../../Makefile", nil, []string{"go test -json ./..."}},
 		{"go unknown", "../../Makefile", []string{"config.json"}, []string{"go test -json ./..."}},
-		{"cli go only", "../../../../apps/cli/Makefile", []string{"alpha/a_test.go"}, []string{"go run ./internal/focusedtest FOCUSED_GO_FILES=alpha/a_test.go"}},
+		{"cli go only", "../../../../apps/cli/Makefile", []string{"alpha/a_test.go"}, []string{"go run ../../toolkit/go/internal/focusedtest/main.go FOCUSED_GO_FILES=alpha/a_test.go"}},
 		{"cli node only", "../../../../apps/cli/Makefile", []string{"internal/viewer/a_test.cjs"}, []string{"node --test internal/viewer/a_test.cjs"}},
-		{"cli mixed", "../../../../apps/cli/Makefile", []string{"alpha/a_test.go", "internal/viewer/a_test.cjs"}, []string{"node --test internal/viewer/a_test.cjs", "go run ./internal/focusedtest FOCUSED_GO_FILES=alpha/a_test.go"}},
+		{"cli mixed", "../../../../apps/cli/Makefile", []string{"alpha/a_test.go", "internal/viewer/a_test.cjs"}, []string{"node --test internal/viewer/a_test.cjs", "go run ../../toolkit/go/internal/focusedtest/main.go FOCUSED_GO_FILES=alpha/a_test.go"}},
 		{"cli full", "../../../../apps/cli/Makefile", nil, []string{"node --test internal/viewer/a_test.cjs", "go test -json ./..."}},
 		{"cli unknown", "../../../../apps/cli/Makefile", []string{"config.json"}, []string{"node --test internal/viewer/a_test.cjs", "go test -json ./..."}},
 	} {

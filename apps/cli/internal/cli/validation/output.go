@@ -110,8 +110,8 @@ func WriteText(w io.Writer, report repokit.ValidationReport) error {
 				if check.Reused {
 					status = "reused"
 				}
-				if check.Status == "skipped" && check.Check == "build" {
-					fmt.Fprintf(&b, "%s build: skipped — %s\n", group.Component.Root, check.Reason)
+				if check.Status == "skipped" {
+					fmt.Fprintf(&b, "%s %s: skipped — %s\n", group.Component.Root, check.Check, check.Reason)
 					continue
 				}
 				cost := currentCheckCost(group.Component.Root, check, "")
@@ -120,7 +120,7 @@ func WriteText(w io.Writer, report repokit.ValidationReport) error {
 					fmt.Fprintf(&b, "  Run: %s (validate history show %s)\n", check.RunID, check.RunID)
 				}
 				writeTestTimings(&b, check)
-				if check.Status != "passed" && check.Status != "skipped" {
+				if check.Status != "passed" {
 					for _, stream := range []struct{ name, text string }{{"stdout", check.Stdout}, {"stderr", check.Stderr}} {
 						if stream.text == "" {
 							continue
