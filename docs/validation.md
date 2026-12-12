@@ -119,8 +119,10 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 | 阶段 | 边界 |
 |---|---|
 | `checkout.wait` | 获取 checkout 使用保护的时间，启用历史时还包含等待同一 worktree 验证轮次的时间 |
-| `planning.impact` | 显式 Base 的影响分析；不用 Base 时省略 |
-| `planning.snapshot` / `planning.layout` | 规划快照捕获 / Component 布局识别 |
+| `planning.base` | 有检查需要比较时，自动选择分支基线 |
+| `planning.diff` | 仅按直接变更及前后版本的文件归属选范围 |
+| `planning.impact` | 需要推荐测试或选择受影响的格式化文件时运行影响分析，包含变更比较 |
+| `planning.snapshot` / `planning.layout` | 规划快照捕获 / Component 布局识别与本地 target 发现 |
 | `planning.checks` / `planning.inputs` | 检查与文件选择 / 输入与依赖凭据、计划封存 |
 | `inputs.before` / `inputs.after` | 执行前计划及输入核对 / 执行后输入复核 |
 | `history.open` / `history.finish` | 打开历史上下文 / 终态写入与统计 |
@@ -197,6 +199,15 @@ Go 与 Python 使用同源 tree-sitter-make grammar，解析最多 2 MiB、最�
 
 ## 选择检查范围
 
+Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的检查决定分析范围。
+缺少 Makefile、缺少目标、增量 test 缺少 `TEST_FILES` 时，对应检查直接报告跳过原因。
+无法安全读取或解析 Makefile 仍报告错误。没有检查需要比较时，省略基线查找、diff 和 impact，
+即使显式传入 `--base` 也不解析该 revision。
+
+- 增量 lint 只需要变更的源码和测试文件。没有显式指定 Component 的增量 build 按变更文件在前后版本的归属选择 Component，删除和重命名也参与选择。
+- 增量 test 需要推荐测试，增量 format 沿用受影响文件范围。这两类检查需要 impact，同轮的 lint 和 build 复用其中的变更信息。
+- 只有实际执行影响分析或调用方传入已有报告时，计划和结果才包含 `impact`。需要独立的完整分析可用 `repocli impact`。
+
 `repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。无法建立比较时，增量 lint/test 记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
 
 `validate --full` 显式选择全量。独立 format/lint/test 命令及未启用自动选择的 SDK 请求沿用原有全量默认。未指定 Component 时边界包含全部已发现 Component。
@@ -230,8 +241,12 @@ index 或 commit 报告套在当前工作区。每个 Component 报告两份可�
 Component 相对路径并去重排序。包含空格、shell/Make 元字符或穿过符号链接的路径不进入文件参数。
 这类候选只在其所属组件内导致全量回退，不会被静默丢掉或扩大到无关组件。
 
-Go/CLI 默认执行 lint/test。显式 `validate --component <root> --check build` 对整个 Component 执行构建；
-显式 `--file` 选择文件所属的 Component，项目消费 `BUILD_FILES` 时才缩小构建范围。`--base` 按受影响的 Component 选择构建范围；显式指定的 Component
+Go/CLI 默认执行 lint/test。日常验证只为需要交付二进制产物的组件（如 CLI、预编译 SDK）显式加上 build，
+例如 `validate --component apps/cli --check lint,test,build`。调用方选择产物范围，RepoKit 按本地 Makefile 执行。
+缺少 `build` 入口时显示 `Makefile has no build target`，不尝试语言工具或父目录入口。
+
+显式 `validate --component <root> --check build` 对整个 Component 执行构建；
+显式 `--file` 选择文件所属的 Component，项目消费 `BUILD_FILES` 时才缩小构建范围。显式指定的 Component
 即使只有 VERSION 变化也运行 build。组合 `--check format,lint,test,build` 在 format 后重新规划，
 lint、test、build 由 RepoKit 并行调度，默认最多同时运行 3 项检查。任一检查失败时，其余检查继续执行，整轮报告保留各项结果。
 检查共用格式化后的输入，执行结束后统一复核输入一致性。
@@ -499,7 +514,7 @@ repocli validate --plan
 repocli validate --base origin/main --json --timeout 10m
 ```
 
-`--plan` 默认展示 text 计划，不执行 Makefile；显式 `--json` 时计划位于 envelope 的 `data`。`--base` 显式请求先分析 working-tree impact；
+`--plan` 默认展示 text 计划，不执行 Makefile；显式 `--json` 时计划位于 envelope 的 `data`。`--base` 指定需要比较工作区时使用的基线；
 省略基线和文件参数时，validate 自动规划；使用 --full 可绕过影响分析。`--file` 可重复，不能与 --base 混用。
 `--check` 只用于 validate；步骤顺序不影响 format 先完成这一约束。`--changed-file` 在 --base 下限定初始影响分析种子；format 实际改变的路径会加入后续分析，避免漏掉生成内容。
 `--output` 原子写入完整命令结果，与 JSON stdout 相同；目录必须存在且应处于 Git 忽略的本地状态中。`--history` 查询历史统计；`--force` 禁用本次复用。

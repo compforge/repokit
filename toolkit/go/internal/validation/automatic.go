@@ -3,6 +3,7 @@ package validation
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -65,4 +66,84 @@ func firstValidationGap(documentation map[string]bool, groups ...[]string) strin
 		}
 	}
 	return ""
+}
+
+const noFocusedTests = "Makefile does not support focused tests (TEST_FILES); use --full to run the suite"
+
+func (t checkTarget) unsupportedTest() bool {
+	return t.check == "test" && !t.contract.Variables["TEST_FILES"]
+}
+
+type changeSelection struct {
+	report     *analysis.Report
+	components []project.ComponentImpact
+	gaps       []string
+	fallback   string
+}
+
+// +spec=Use the cheapest comparison that satisfies all runnable checks. Explicit Component builds are unconditional.
+// +link=component://docs/validation.md
+func selectChanges(ctx context.Context, req ValidationRequest, targets []checkTarget, snapshot analysis.SnapshotReport, auto bool, phases *phaseRecorder) (changeSelection, error) {
+	if r := req.Impact; r != nil {
+		return changeSelection{report: r, components: r.Components, gaps: r.Unowned.FallbackReasons}, nil
+	}
+	if !auto && req.Base == "" {
+		return changeSelection{}, nil
+	}
+	var diff, graph bool
+	for _, t := range targets {
+		if t.target == "" || t.unsupportedTest() {
+			continue
+		}
+		switch t.check {
+		case "test", "format":
+			graph = true
+		case "lint":
+			diff = true
+		case "build":
+			if req.Components == nil {
+				diff = true
+			}
+		}
+	}
+	if !diff && !graph {
+		slog.DebugContext(ctx, "validation comparison unnecessary", "checks", len(targets))
+		return changeSelection{}, nil
+	}
+	base := req.Base
+	if auto {
+		phases.start("planning.base")
+		var err error
+		base, err = automaticBase(ctx, req.Repository, req.Home)
+		if err != nil {
+			if ctx.Err() != nil {
+				return changeSelection{}, ctx.Err()
+			}
+			return changeSelection{fallback: "automatic baseline unavailable: " + err.Error()}, nil
+		}
+	}
+	request := analysis.Request{Repository: snapshot.Checkout, Base: base, ChangedFiles: req.ChangedFiles}
+	var err error
+	if graph {
+		phases.start("planning.impact")
+		var r analysis.Report
+		r, err = analysis.Analyze(ctx, request)
+		if err == nil && (r.Snapshot != snapshot.Snapshot || r.Checkout != snapshot.Checkout || r.Input != "working_tree") {
+			err = errors.New("contents changed during impact analysis")
+		}
+		if err == nil {
+			return changeSelection{report: &r, components: r.Components, gaps: r.Unowned.FallbackReasons}, nil
+		}
+	} else {
+		phases.start("planning.diff")
+		var components []project.ComponentImpact
+		components, err = analysis.ChangedComponents(ctx, request, snapshot.Snapshot)
+		if err == nil {
+			return changeSelection{components: components}, nil
+		}
+	}
+	if !auto || ctx.Err() != nil {
+		return changeSelection{}, err
+	}
+	return changeSelection{fallback: "automatic change analysis unavailable: " + err.Error()}, nil
 }

@@ -110,6 +110,10 @@ func WriteText(w io.Writer, report repokit.ValidationReport) error {
 				if check.Reused {
 					status = "reused"
 				}
+				if check.Status == "skipped" && check.Check == "build" {
+					fmt.Fprintf(&b, "%s build: skipped — %s\n", group.Component.Root, check.Reason)
+					continue
+				}
 				cost := currentCheckCost(group.Component.Root, check, "")
 				fmt.Fprintf(&b, "%s %s: %s (%s, execute=%.3fs lookup=%.3fs) — %s; %s\n", group.Component.Root, check.Check, status, check.Scope, cost.ExecutionSeconds, cost.LookupSeconds, check.Reason, check.ReuseReason)
 				if check.RunID != "" {

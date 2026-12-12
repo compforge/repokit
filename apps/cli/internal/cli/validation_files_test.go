@@ -113,3 +113,13 @@ func TestValidationDeclaredTestDependency(t *testing.T) {
 		t.Fatalf("checks: %+v selection: %+v", checks, plan.Impact.TestSelection)
 	}
 }
+
+func TestValidationCLIMissingBuildTarget(t *testing.T) {
+	root := fixture(t)
+	put(t, root, "Makefile", "lint:\n\t@true\n")
+	var out, stderr bytes.Buffer
+	code := Execute(t.Context(), []string{"validate", "--repo", root, "--home", t.TempDir(), "--component", ".", "--check", "build"}, nil, &out, &stderr)
+	if code != 0 || !strings.Contains(out.String(), ". build: skipped — Makefile has no build target") || strings.Contains(out.String(), "planning.impact") {
+		t.Fatalf("exit %d: %s %s", code, &out, &stderr)
+	}
+}

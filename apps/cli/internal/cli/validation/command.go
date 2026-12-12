@@ -33,7 +33,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 	command := &cobra.Command{
 		Use:   name,
 		Short: "Run Makefile-defined Component " + name + " checks",
-		Long:  "Run explicit Makefile checks. Validate automatically selects checks from the branch diff and reports unmatched sources when no direct test is known. Use validate --full for unconditional scope.\nStandalone lint, test and format use full scope unless a selection is supplied. File and worker parameters follow the documented\nMakefile contract. Each Component selects its first supported local target; missing targets are skipped without root fallback.\nUse validate --check format,lint,test to format first and validate the resulting contents. An explicit build runs the selected Component's Makefile build target. Target output is kept in the report.\nRead the text summary by default; use --json to parse fields.\nTo retain full evidence with a text summary: repocli validate --output result.json.\nDo not also redirect stdout to save the same JSON result again.",
+		Long:  "Run explicit Makefile checks. Validate automatically selects checks from the branch diff and reports unmatched sources when no direct test is known. Use validate --full for unconditional scope.\nStandalone lint, test and format use full scope unless a selection is supplied. File and worker parameters follow the documented\nMakefile contract. Each Component selects its first supported local target; missing targets are skipped without root fallback.\nUse validate --check format,lint,test to format first and validate the resulting contents. Request build only for binary deliverables such as CLI tools and compiled SDKs. A missing build target is reported and skipped. Target output is kept in the report.\nRead the text summary by default; use --json to parse fields.\nTo retain full evidence with a text summary: repocli validate --output result.json.\nDo not also redirect stdout to save the same JSON result again.",
 		Args:  cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			for _, worker := range workers {
@@ -155,7 +155,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 	}
 	command.Flags().StringSliceVar(&components, "component", nil, "Component boundary; default: file owners with --file, otherwise all Components")
 	command.Flags().StringArrayVar(&files, "file", nil, "repository-relative file selecting its owning Component (repeatable)")
-	command.Flags().StringVar(&base, "base", "", "analyze working-tree impact against this revision")
+	command.Flags().StringVar(&base, "base", "", "compare the working tree against this revision as needed by selected checks")
 	command.Flags().BoolVar(&planOnly, "plan", false, "preview the plan without running checks (text by default; --json for parsing)")
 	for _, worker := range workers {
 		if name == "validate" || name == worker.check {
@@ -171,7 +171,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 	if name == "validate" {
 		command.AddCommand(newValidationHistoryCommand(opts))
 		command.Flags().BoolVar(&full, "full", false, "check the selected Components in full without impact analysis")
-		command.Flags().StringSliceVar(&checks, "check", nil, "checks to run (format,lint,test,build); default lint,test. For routine validation, add build only for CLI Components: --component <cli-root> --check lint,test,build")
+		command.Flags().StringSliceVar(&checks, "check", nil, "checks to run (format,lint,test,build); default lint,test. For routine validation, add build only for binary deliverables (CLI, compiled SDK): --component <root> --check lint,test,build")
 	}
 	return command
 }

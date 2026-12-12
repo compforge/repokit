@@ -2,6 +2,8 @@ package analysis
 
 import (
 	"cmp"
+	"context"
+	"errors"
 	"slices"
 
 	cg "github.com/compforge/codegraph"
@@ -198,4 +200,35 @@ func componentResults(before, after project.Layout, c *comparison, result impact
 		return cmp.Compare(a.Component.Name, b.Component.Name)
 	})
 	return components, unowned.finish()
+}
+
+// ChangedComponents projects a working-tree diff onto both versions' owners.
+// It shares impact's file classification without discovering tests or building graphs.
+// +spec=Direct changes retain deletion and rename ownership and cannot be used as a full impact report.
+// +link=component://docs/validation.md
+func ChangedComponents(ctx context.Context, req Request, snapshot string) ([]project.ComponentImpact, error) {
+	c, err := captureComparison(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	changed, err := c.changed(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if changed || c.after.Digest() != snapshot {
+		return nil, errors.New("contents changed during diff analysis")
+	}
+	if len(c.issues) > 0 {
+		return nil, errors.New(c.issues[0])
+	}
+	before, err := project.Load(c.before.Files, c.origin)
+	if err != nil {
+		return nil, err
+	}
+	after, err := project.Load(c.after.Files, c.origin)
+	if err != nil {
+		return nil, err
+	}
+	components, _ := componentResults(before, after, c, impact.Result{}, nil)
+	return components, nil
 }
