@@ -6,7 +6,7 @@ import pytest
 from repokit import decode_validation_report
 
 
-def report(checkout):
+def report(checkout, names=("lint", "test", "build")):
     checks = [
         {
             "check": name,
@@ -27,7 +27,7 @@ def report(checkout):
             "stdout": "",
             "stderr": "",
         }
-        for name in ("lint", "test")
+        for name in names
     ]
     return {
         "schemaVersion": 2,
@@ -41,8 +41,22 @@ def report(checkout):
     }
 
 
-def test_failed_report_and_partial_fallback_groups_are_valid(tmp_path):
+def test_default_build_requires_a_result_even_when_skipped(tmp_path):
     value = report(tmp_path)
+    checks = value["components"][0]["checks"]
+    checks[-1].update(status="skipped", scope="skipped", command=[], runID="")
+    assert decode_validation_report(json.dumps(value), checkout=tmp_path) == value
+    checks.pop()
+    with pytest.raises(ValueError, match="omitted requested checks"):
+        decode_validation_report(json.dumps(value), checkout=tmp_path)
+    assert (
+        decode_validation_report(json.dumps(value), checkout=tmp_path, checks=("lint", "test"))
+        == value
+    )
+
+
+def test_failed_report_and_partial_fallback_groups_are_valid(tmp_path):
+    value = report(tmp_path, ("lint", "test"))
     lint, test = value["components"][0]["checks"]
     lint["requestedComponents"] = test["requestedComponents"] = ["child"]
     test["status"] = "failed"
@@ -156,7 +170,7 @@ def test_format_only_and_early_termination_are_valid(tmp_path, status, complete,
 
 
 def test_failed_preparation_cannot_be_followed_by_successful_checks(tmp_path):
-    value = report(tmp_path)
+    value = report(tmp_path, ("lint", "test"))
     value["preparation"] = [{"checks": [{"check": "format", "status": "failed"}]}]
     with pytest.raises(ValueError, match="unsuccessful preparation"):
         decode_validation_report(

@@ -38,7 +38,7 @@ type ValidationRequest struct {
 	ChangedFiles         []string
 	Repository           string
 	Components           []string
-	Checks               []string
+	Checks               []string // nil selects lint, test and build. An explicit list replaces the defaults.
 	Files                []string
 	Impact               *analysis.Report
 	Tags                 []string
@@ -189,7 +189,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	}
 	checks := req.Checks
 	if checks == nil {
-		checks = []string{"lint", "test"}
+		checks = []string{"lint", "test", "build"}
 	}
 	checks = slices.Clone(checks)
 	sort.Slice(checks, func(i, j int) bool { return slices.Index(checkOrder, checks[i]) < slices.Index(checkOrder, checks[j]) })

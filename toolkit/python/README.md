@@ -99,6 +99,10 @@ formatter before planning. Execution freezes the environment, bounds subprocesse
 checks repository contents once before and once after the round. Reports contain execution
 facts; callers own persistence, reuse and workflow gates.
 
+`decode_validation_report` reads the Go CLI's report. Its defaults follow `repocli validate`
+(lint, test and build), including skipped targets. For `validate --check`, pass the same list
+as `checks`. Native Python execution supports lint and test.
+
 PR lifecycle queries are native Python: `repokit.forge.PullRequestObserver` owns durable observations,
 terminal-state convergence, retries and optional periodic maintenance. `PullRequestContext` relates PRs
 to live local branches and checkouts without choosing workflow or cleanup policy. See [PR contracts](../../docs/pr.md).

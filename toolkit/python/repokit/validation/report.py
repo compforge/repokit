@@ -9,7 +9,7 @@ from typing import Any, cast
 
 
 def decode_validation_report(
-    payload: str, *, checkout: str | Path, checks: Iterable[str] = ("lint", "test")
+    payload: str, *, checkout: str | Path, checks: Iterable[str] = ("lint", "test", "build")
 ) -> dict[str, Any]:
     """Validate one report against its checkout and requested checks.
 

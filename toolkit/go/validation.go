@@ -49,7 +49,7 @@ func ExecuteValidation(ctx context.Context, plan ValidationPlan) (ValidationRepo
 	return result, errs.Wrap(err, "validation.execution_failed", "validation.execute", plan.Checkout)
 }
 
-// Validate completes optional formatting before planning and executing lint/test.
+// Validate completes optional formatting before planning and executing checks. By default it selects lint, test and build.
 func Validate(ctx context.Context, req ValidationRequest) (ValidationReport, error) {
 	result, err := validation.Validate(ctx, req)
 	return result, errs.Wrap(err, "validation.failed", "validation", req.Repository)

@@ -153,9 +153,9 @@ Go 根包 `validation.go` 提供公共类型与入口，`internal/validation` �
 `CheckResult` 记录具体命令的状态、退出码、耗时、stdout、stderr 和诊断。
 `ValidationReport` 汇总各 Component 的结果、整轮完整性及内容一致性：
 
-- `inputsConsistent`：lint/test 观察的仓内内容与依赖凭据在规划、开始、结束时一致。
+- `inputsConsistent`：各项检查观察的仓内内容与依赖凭据在规划、开始、结束时一致。
 - `complete`：检查均得到终态，包括 failed、unavailable；取消或结果不确定时为 false。
-- `passed`：输入一致，所有选中的 lint/test 通过或 skipped；unavailable 不冒充通过。
+- `passed`：输入一致，所有选中的检查通过或 skipped；unavailable 不冒充通过。
 - 单个检查 passed 不等于整轮输入有效。只有 inputsConsistent 为 true 才能复用该检查。
   另一项 unavailable 或 failed 不会抹掉这个已完成检查的成功事实。
 - `preparation` 单独记录 format；format-only 报告没有检查结果，inputsConsistent 为 false，不授予验证证据。
@@ -164,7 +164,7 @@ Go 根包 `validation.go` 提供公共类型与入口，`internal/validation` �
 
 Go 提供 `PlanValidation`、`ExecuteValidation`、`Validate`、`Format`、`Lint`、`Test`。
 Python 原生 API 为 `plan_validation`、`execute_validation`、`validate`、`lint`、`test`，
-不包装 repocli CLI。CLI 组合 Go 公共 API；format/lint/test 各自独立，validate 默认选择 lint/test，可用 checks 加入 format 和 build。
+不包装 repocli CLI。CLI 组合 Go 公共 API；format/lint/test 各自独立，validate 默认选择 lint、test、build。显式 checks 替换默认列表，format 需要显式选择。
 包含 format 的计划是修改前的预览；ExecuteValidation 拒绝执行 format，组合执行必须经 Validate 重新规划。
 TypeScript 当前不提供验证执行 API。
 
@@ -175,7 +175,7 @@ TypeScript 当前不提供验证执行 API。
 |---|---|---|---|
 | home 解析与 config.json 读取 | 支持 | 支持 | 支持 |
 | lint/test 规划与原生执行 | 支持 | 支持 | 未提供 |
-| format、自动 impact、并发预算、输入声明 | 支持 | 未提供对应选项 | 未提供 |
+| format、build、自动 impact、并发预算、输入声明 | 支持 | 未提供对应选项 | 未提供 |
 | 验证历史写入与复用 | 支持 | 未提供原生 API | 未提供 |
 | 保留 Run 列表与单次证据查询 | 支持 | 未提供原生 API | 支持 |
 
@@ -241,8 +241,8 @@ index 或 commit 报告套在当前工作区。每个 Component 报告两份可�
 Component 相对路径并去重排序。包含空格、shell/Make 元字符或穿过符号链接的路径不进入文件参数。
 这类候选只在其所属组件内导致全量回退，不会被静默丢掉或扩大到无关组件。
 
-Go/CLI 默认执行 lint/test。日常验证只为需要交付二进制产物的组件（如 CLI、预编译 SDK）显式加上 build，
-例如 `validate --component apps/cli --check lint,test,build`。调用方选择产物范围，RepoKit 按本地 Makefile 执行。
+Go/CLI 默认规划 lint、test、build。项目通过 Component 自己的 `build` target 声明需要验证的产物，
+例如 CLI 或预编译 SDK。显式 `--check lint,test` 可限定本轮只做这两项。
 缺少 `build` 入口时显示 `Makefile has no build target`，不尝试语言工具或父目录入口。
 
 显式 `validate --component <root> --check build` 对整个 Component 执行构建；

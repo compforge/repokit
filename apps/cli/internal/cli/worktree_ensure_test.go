@@ -21,7 +21,8 @@ func TestWorktreeEnsureCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("REPOKIT_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("REPOKIT_HOME", filepath.Join(home, ".repokit"))
 	target := filepath.Join(root, ".worktrees", "topic")
 	for _, want := range []string{"created", "reused"} {
 		var out, stderr bytes.Buffer
@@ -32,9 +33,13 @@ func TestWorktreeEnsureCLI(t *testing.T) {
 		}
 		var envelope commandResult
 		_ = json.Unmarshal(out.Bytes(), &envelope)
-		if code != 0 || !r.Confirmed || r.Name != "topic" || r.Checkout != target || r.Action != want || r.Maintenance == nil || len(envelope.Cost.Phases) == 0 || stderr.Len() != 0 {
+		if code != 0 || !r.Confirmed || r.Name != "topic" || r.Checkout != target || r.Action != want || (r.Maintenance != nil) != (want == "created") || len(envelope.Cost.Phases) == 0 || stderr.Len() != 0 {
 			t.Fatal(code, out.String(), stderr.String())
 		}
+	}
+	logs := readLogs(t, home)
+	if !strings.Contains(logs, "worktree_action=created") || !strings.Contains(logs, "worktree_action=reused") || strings.Count(logs, "maintenance_seconds=") != 1 {
+		t.Fatal(logs)
 	}
 	var out, stderr bytes.Buffer
 	code := Execute(context.Background(), []string{"worktree", "ensure", "topic", "--branch", "different", "--base", "HEAD", "--repo", root, "--json"}, nil, &out, &stderr)

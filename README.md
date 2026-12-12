@@ -47,7 +47,7 @@ binary; `repocli version --json` produces structured output. Both source and rel
 builds inject the version from the repository’s `VERSION` file.
 
 `make install` uses `go install`: the binary goes to `GOBIN`, or `$(go env GOPATH)/bin`
-when `GOBIN` is unset. Ensure that directory is on `PATH`. Use `make -C apps/cli build` to produce `bin/repocli`. Root `make build` builds all
+when `GOBIN` is unset. Ensure that directory is on `PATH`. Use `make -C apps/cli build` to produce `bin/repocli`. Root `make build-all` builds all
 components and requires Node.js, Python/uv and installed toolkit dependencies.
 
 ## CLI updates
@@ -237,8 +237,9 @@ repocli validate --plan
 then replans and runs bounded checks through the Go toolkit. By default, validate selects affected files from the branch diff. Use `--full` for explicit full coverage. Planning is read-only;
 execution uses the frozen commands, scopes and environment, then verifies that inputs
 stayed unchanged. Each Component selects the first supported target candidate in its own
-Makefile before computing a diff or recommending tests. Add `--check lint,test,build`
-only for components that ship binaries, such as CLI tools or compiled SDKs.
+Makefile before computing a diff or recommending tests. The default checks are lint, test and
+build. Declare a local `build` target for deliverables such as CLI tools or compiled SDKs.
+Use `--check` to override the default list.
 A missing `build` target is reported as skipped. Failures never select another candidate or a root
 fallback. A lint target without file filtering runs at Component scope. An incremental test target without file filtering is skipped with a reason. Reuse inputs
 default to the owning Component and its dependency environment; explicit input declarations

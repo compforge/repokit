@@ -17,7 +17,7 @@ func TestValidationVersionDocumentsDoNotInvalidateChecks(t *testing.T) {
 			root := validationRepo(t, "lint test:\n\t@echo '$(LINT_FILES) $(TEST_FILES)' >> runs.out\n")
 			writeValidationFile(t, root, "code.py", "pass\n")
 			writeValidationFile(t, root, "VERSION", "1.0.0\n")
-			req := repokit.ValidationRequest{HistoryDir: t.TempDir(), Repository: root, Files: []string{"code.py"}}
+			req := repokit.ValidationRequest{HistoryDir: t.TempDir(), Repository: root, Checks: []string{"lint", "test"}, Files: []string{"code.py"}}
 			if mode != "component" {
 				declaration := repokit.CheckInputDeclaration{Paths: []string{"VERSION"}}
 				req.Inputs = map[string]map[string]repokit.CheckInputDeclaration{".": {"lint": declaration, "test": declaration}}

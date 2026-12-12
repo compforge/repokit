@@ -122,6 +122,12 @@ func pruneLogs(dir string, now time.Time) error {
 
 func (run *commandLog) finish(result commandResult, code int, err error) {
 	fields := []any{"command", result.Command, "elapsed_ms", time.Since(run.started).Milliseconds(), "exit_code", code, "outcome", result.Outcome}
+	if report, ok := result.Data.(worktree.EnsureReport); ok {
+		fields = append(fields, "worktree_action", report.Action)
+		for _, phase := range report.Phases {
+			fields = append(fields, phase.Name+"_seconds", phase.DurationSeconds)
+		}
+	}
 	if report, ok := result.Data.(state.CleanReport); ok {
 		timings := slices.Clone(report.RepositoryTimings)
 		slices.SortStableFunc(timings, func(a, b state.RepositoryCleanTiming) int {

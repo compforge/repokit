@@ -29,7 +29,7 @@ func TestValidationCLIPlansAndRunsMake(t *testing.T) {
 	}
 	put(t, root, "pyproject.toml", "[project]\nname='fixture'\nversion='0.1.0'\n")
 	put(t, root, ".gitignore", "*.out\n")
-	put(t, root, "Makefile", "lint:\n\t@echo lint > lint.out\ntest:\n\t@echo test > test.out\n")
+	put(t, root, "Makefile", "lint:\n\t@echo lint > lint.out\ntest:\n\t@echo test > test.out\nbuild:\n\t@touch build.out\n")
 	for _, name := range []string{"lint", "test", "validate"} {
 		t.Run(name, func(t *testing.T) {
 			var out, stderr bytes.Buffer
@@ -42,7 +42,7 @@ func TestValidationCLIPlansAndRunsMake(t *testing.T) {
 			}
 			want := 1
 			if name == "validate" {
-				want = 2
+				want = 3
 			}
 			if len(plan.Components) != 1 || len(plan.Components[0].Checks) != want {
 				t.Fatalf("%s", &out)
@@ -58,6 +58,11 @@ func TestValidationCLIPlansAndRunsMake(t *testing.T) {
 			}
 			if !report.Complete || !report.Passed || len(report.Components[0].Checks) != want {
 				t.Fatalf("%s", &out)
+			}
+			if name == "validate" {
+				if check := report.Components[0].Checks[2]; check.Check != "build" || check.Status != "passed" {
+					t.Fatal(check)
+				}
 			}
 		})
 	}

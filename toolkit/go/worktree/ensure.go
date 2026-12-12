@@ -35,7 +35,7 @@ type EnsureReport struct {
 // Ensure preserves confirmed checkout effects when preparation fails. Ready requires
 // evidence for every declared dependency Bin, not merely a successful installer call.
 // +spec=Named worktrees default to the primary checkout .worktrees directory; unknown primary locations never fall back to the current worktree.
-// +spec=Confirmed ensure results trigger synchronous clone-local capacity maintenance after preparation; no PR lookup bypasses the retention window. Source and destination checkouts remain protected; maintenance failures are warnings.
+// +spec=Only a newly added checkout (created or resumed) triggers clone-local capacity maintenance after optional preparation. Source and destination checkouts remain protected; maintenance failures are warnings.
 // +link=component://docs/worktrees.md
 func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (report EnsureReport, err error) {
 	report.Name = name
@@ -66,7 +66,7 @@ func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (repo
 	destination := filepath.Join(primary, ".worktrees", name)
 	slog.DebugContext(ctx, "Worktree destination selected", "repository", repo, "name", name, "path", destination)
 	report.EnsureWorktreeReport, err = state.EnsureWorktree(operationCtx, repo, destination, options.EnsureWorktreeOptions)
-	if report.Confirmed && (options.Writer == "" || report.WriterClaimed) {
+	if report.Confirmed && (report.Action == "created" || report.Action == "resumed") && (options.Writer == "" || report.WriterClaimed) {
 		// Creation and Depot release their leases before this deferred maintenance.
 		defer func() {
 			start := time.Now()
