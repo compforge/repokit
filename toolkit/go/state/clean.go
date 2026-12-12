@@ -197,6 +197,11 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	if canonical, err := filepath.EvalSymlinks(home); err == nil {
 		home = canonical
 	}
+	// Only linked checkouts occupy slots. If all fit, even their creation order is irrelevant.
+	linked := len(entries)
+	if linked > 0 && entries[0].Primary {
+		linked--
+	}
 	var candidates []*retentionEntry
 	action := func(e *retentionEntry, kind, status, reason string) {
 		report.Actions = append(report.Actions, WorktreeAction{Action: kind, Status: status, Reason: reason, Path: e.Path, Branch: e.Branch})
@@ -282,6 +287,14 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				failure(e, "retain", observeErr)
 				return
 			}
+			if reason != "" {
+				e.excluded = true
+				action(e, "retain", "skipped", reason)
+			}
+			// Report protections even when neither retention tier can reclaim anything.
+			if linked <= policy.MaxPrepared {
+				return
+			}
 			metadata, observeErr := worktree.Local(ctx, e.Path)
 			if observeErr == nil {
 				var data []byte
@@ -305,10 +318,6 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 					return
 				}
 				failure(e, "retain", observeErr)
-			}
-			if reason != "" {
-				e.excluded = true
-				action(e, "retain", "skipped", reason)
 			}
 		})
 		if !e.removed {
@@ -400,15 +409,17 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		action(e, "remove_worktree", status, "max_count")
 		report.Actions[len(report.Actions)-1].EstimatedBytes = size
 	}
-	slices.SortFunc(candidates, func(a, b *retentionEntry) int {
-		if a.created < b.created {
-			return -1
-		}
-		if a.created > b.created {
-			return 1
-		}
-		return strings.Compare(a.Path, b.Path)
-	})
+	if len(candidates) > policy.MaxPrepared {
+		slices.SortFunc(candidates, func(a, b *retentionEntry) int {
+			if a.created < b.created {
+				return -1
+			}
+			if a.created > b.created {
+				return 1
+			}
+			return strings.Compare(a.Path, b.Path)
+		})
+	}
 	// +spec=Both windows count all linked checkouts, including unprepared and protected entries.
 	removeEnd := max(0, len(candidates)-policy.MaxCount)
 	releaseEnd := max(0, len(candidates)-policy.MaxPrepared)

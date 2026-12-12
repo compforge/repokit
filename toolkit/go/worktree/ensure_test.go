@@ -49,7 +49,7 @@ func TestEnsurePreparationAndRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, e = Ensure(context.Background(), root, "topic", opts)
-	if e != nil || !r.Ready || r.Action != "reused" {
+	if e != nil || !r.Ready || r.Action != "reused" || r.Maintenance != nil {
 		t.Fatal(r, e)
 	}
 	r, e = Ensure(context.Background(), root, "topic", opts)
@@ -93,7 +93,7 @@ func capacityPolicy(t *testing.T, home string, count int) {
 func ensureCapacity(t *testing.T, root, name string) EnsureReport {
 	t.Helper()
 	report, err := Ensure(context.Background(), root, name, EnsureOptions{EnsureWorktreeOptions: state.EnsureWorktreeOptions{Branch: name, Base: "HEAD"}, Timeout: 10 * time.Second})
-	if err != nil || !report.Confirmed || report.Maintenance == nil || len(report.Diagnostics) > 0 {
+	if err != nil || !report.Confirmed || len(report.Diagnostics) > 0 {
 		t.Fatalf("%+v %v", report, err)
 	}
 	return report
@@ -106,7 +106,7 @@ func TestEnsureMaintainsCloneCapacity(t *testing.T) {
 	old := ensureCapacity(t, root, "old")
 	source := ensureCapacity(t, root, "source")
 	newest := ensureCapacity(t, source.Checkout, "newest")
-	if newest.Maintenance.RemainingCount != 2 {
+	if newest.Maintenance == nil || newest.Maintenance.RemainingCount != 2 {
 		t.Fatal(newest.Maintenance)
 	}
 	if _, err := os.Stat(old.Checkout); !errors.Is(err, os.ErrNotExist) {
@@ -118,9 +118,20 @@ func TestEnsureMaintainsCloneCapacity(t *testing.T) {
 		}
 	}
 	capacityPolicy(t, home, 0)
-	reused := ensureCapacity(t, source.Checkout, "newest")
-	if reused.Action != "reused" || reused.Maintenance.RemainingCount != 2 || reused.Maintenance.OverCount != 2 {
+	// +case=Reusing a checkout leaves excess siblings untouched. Restoring a branch adds a checkout and re-applies both limits.
+	reused := ensureCapacity(t, root, "newest")
+	if reused.Action != "reused" || reused.Maintenance != nil {
 		t.Fatal(reused)
+	}
+	if _, err := os.Stat(source.Checkout); err != nil {
+		t.Fatal("reuse reclaimed sibling", err)
+	}
+	resumed := ensureCapacity(t, source.Checkout, "old")
+	if resumed.Action != "resumed" || resumed.Maintenance == nil || resumed.Maintenance.OverCount != 2 {
+		t.Fatal(resumed)
+	}
+	if _, err := os.Stat(newest.Checkout); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("resume did not reclaim excess checkout", err)
 	}
 }
 

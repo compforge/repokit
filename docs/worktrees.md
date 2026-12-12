@@ -13,7 +13,7 @@ See [repository cleanup](home.md#清理与回收).
 
 ```sh
 repocli worktree ensure topic --branch topic --base main --remote origin --repo . --json
-repocli depot prepare --repo .worktrees/topic --timeout 10m --json
+repocli depot prepare --repo .worktrees/topic --component web --timeout 10m --json
 ```
 
 `worktree ensure <name>` 对应 Go `worktree.Ensure`：必须显式提供 `--repo`、branch 和创建基线 Base。
@@ -79,6 +79,8 @@ is excluded. The limits satisfy `0 <= max_prepared <= max_count`.
 | Above `max_prepared` through `max_count` | Keep the checkout and release eligible dependency and output Bins. |
 | Above `max_count` | Remove the entire eligible checkout, including its local contents. |
 
+When all linked checkouts fit inside `max_prepared`, no ranking or Depot inspection is needed.
+Missing registrations and stale Home records are still reconciled.
 Cleanup reconciles each clone to these retention windows. The limits are upper bounds.
 Cleanup never creates a checkout or prepares a Bin to fill an empty slot.
 
@@ -168,9 +170,10 @@ protected; recovery never authorizes deleting a replacement directory.
 
 `repocli worktree ensure <name> --repo <repository> --branch <branch> --base <ref> --prepare --json` composes
 checkout confirmation and Depot preparation in `toolkit/go/worktree.Ensure`. State owns checkout
-lifecycle; Depot owns Bin discovery, receipts and installation. Without `--prepare`, ensure skips
-installation and still maintains capacity after confirming the checkout. Standalone `depot prepare` remains useful for existing checkouts and changed
-lockfiles; `depot inspect` is a query, never a mandatory preflight before preparation.
+lifecycle; Depot owns Bin discovery, receipts and installation. Ordinary checkout creation and reuse require no dependency installation.
+Prepare only a Component that needs dependencies with `depot prepare --component <root>`.
+Reserve `ensure --prepare` for explicit checkout-wide preparation.
+`depot inspect` is a query, never a mandatory preflight before preparation.
 
 Preparation selects each Component’s literal Makefile depot target or its default installer under the [Depot contract](depot.md).
 The flat checkout report remains available together with `preparation` and `ready`. If creation
@@ -190,8 +193,10 @@ confirmed actions. Dry-run uses the same budget as execution.
 
 ## Automatic capacity maintenance
 
-After a confirmed `worktree ensure` creation or reuse and optional preparation, Go `worktree.Ensure`
-synchronously applies the same clone-local retention tiers as explicit cleanup. The source
+Only adding a physical checkout triggers automatic maintenance. Both `created` (new branch)
+and `resumed` (existing branch) add a checkout. After optional preparation, Go `worktree.Ensure`
+synchronously applies the same clone-local retention tiers as explicit cleanup. `reused` skips
+maintenance even with `--prepare` and omits the maintenance report and timing. The source
 checkout, ensured checkout and invoking directory are protected, including their environments.
 Maintenance only affects the selected clone and reconciles removed checkout registrations.
 
@@ -200,7 +205,7 @@ A busy lifecycle lock skips maintenance immediately. The command's `--timeout` b
 preparation together, then applies independently to each worktree during maintenance. Caller
 cancellation still stops the operation. No background task or scheduling state is created.
 
-The ensure report includes `maintenance`, its actions and errors, plus a maintenance cost phase.
+When maintenance runs, the ensure report includes `maintenance`, its actions and errors, plus a maintenance cost phase.
 Maintenance failure adds warning diagnostics without changing confirmed checkout or preparation
 results. Soft limits can remain exceeded when older candidates are protected or cannot be cleaned;
 creation does not fail merely because capacity maintenance is incomplete.

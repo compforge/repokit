@@ -44,6 +44,28 @@ func retentionFixture(t *testing.T) (string, func(string, bool) string) {
 	}
 	return root, create
 }
+
+// +case=When all linked checkouts fit, cleanup needs neither their creation records nor a Depot inventory.
+func TestRetentionWithinPreparedWindow(t *testing.T) {
+	root, create := retentionFixture(t)
+	path := create("recent", true)
+	info, err := Checkout(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(info.GitDir, "repokit-created.json"), []byte("unreadable date"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	policy := WorktreePolicy{MaxCount: 1, MaxPrepared: 1}
+	report, err := CleanWorktrees(t.Context(), root, WorktreeCleanOptions{Policy: &policy})
+	if err != nil || len(report.Errors) != 0 || len(report.Actions) != 0 || report.RemainingCount != 1 || report.RemainingPrepared != nil {
+		t.Fatal(report, err)
+	}
+	if _, err := os.Stat(filepath.Join(path, "node_modules")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRetentionProjectsBothLimitsAndMissingDatesOldest(t *testing.T) {
 	root, create := retentionFixture(t)
 	newest := create("new", true)

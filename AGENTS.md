@@ -64,7 +64,7 @@ Component 在自己的 Makefile 中声明 `depot`、`format`、`lint`、`test`�
 | code dead | 完整快照图提供引用证据；全仓或文件范围筛选候选，diff 前后节点作为入口追踪用途变化，区分本次变化和相关历史候选。分析规则与公开边界由消费者声明，结果不授权删除。 |
 | view | 捕获内容和布局，构建共享代码图；图、结构上下文和源码作为一个版本展示与刷新，不经过 impact 的候选裁剪。 |
 | state / Git / Forge 操作 | 调用方提供目标与参数；state 协调 checkout 生命周期及状态更新，Git/Forge 适配执行实际动作。操作前实时核验，结果不确定时先核对事实再决定重试。 |
-| format / lint / test / validate | 仅匹配各 Component 本地 Makefile 的候选 target，缺失则跳过；显式 format 后重新规划检查。可选 build 与 lint/test 共享并发上限。lint/test 成功 Run 按组件及显式扩展输入复用，执行仍核对整轮一致性。 |
+| format / lint / test / validate | 仅匹配各 Component 本地 Makefile 的候选 target，缺失则跳过；显式 format 后重新规划检查。默认规划 lint/test/build，组件按需声明 build，三项共享并发上限。lint/test 成功 Run 按组件及显式扩展输入复用，执行仍核对整轮一致性。 |
 | depot inspect / prepare | 按 Component 选择、按物理 Bin 聚合；只读观察或显式锁定安装，保留逐项结果和阶段耗时。validate 不触发安装。 |
 | worktree ensure | 按显式 repo、名称、分支和基线，在主 checkout 的 `.worktrees` 下创建或复用 checkout；核验身份、登记状态；显式 `--prepare` 组合依赖准备并保留逐阶段结果。 |
 | clean | 遍历已登记仓库，协调 worktree、Bin、各领域缓存与 validation 清理；数量为软上限，保护候选允许超额，维护不续期访问。 |
@@ -138,9 +138,9 @@ HTTP 展示、CLI 日志或调用方门禁；viewer 只展示分析结果与捕�
 ## 开发验证
 
 通过 `repocli validate` 统一规划与执行实际改动的 leaf Component 的 format、lint、test 检查。
-日常开发验证中，只有 CLI 组件 `apps/cli` 需要额外执行 `make build` 验证可执行文件。验证目录为 `toolkit/go`、`toolkit/typescript`、`toolkit/python`、
+默认验证覆盖各组件已声明的 build，CLI 组件 `apps/cli` 的 build 验证可执行文件。验证目录为 `toolkit/go`、`toolkit/typescript`、`toolkit/python`、
 `apps/cli`；根 `make format/lint/test` 仅提示、不递归，显式全仓检查使用 `make check`。
-根 `make build` 汇总构建，`make install` 只安装 CLI。TS 先安装包依赖，Python 使用 `uv sync --locked`。
+根 `make build-all` 汇总构建，`make install` 只安装 CLI。TS 先安装包依赖，Python 使用 `uv sync --locked`。
 关键行为用隔离临时仓库和多语言语料验证，不能运行被分析项目的测试来替代分析器自身的回归。
 
 ## References

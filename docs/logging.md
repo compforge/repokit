@@ -14,6 +14,9 @@ Readable `slog` records are prefixed with `[repocli]` and appended to
   a JSON array encoded as a text-log string, preserving argument boundaries.
 - Completion or failure, command path, elapsed milliseconds, exit code, and the declared
   operation `outcome`. A delivery failure can have a nonzero exit code after a successful operation.
+- For `worktree ensure`, the terminal record includes `worktree_action` and the elapsed
+  seconds for each observed checkout phase, such as `lock_wait_seconds`, `base_seconds`
+  and `maintenance_seconds`. Reuse omits the maintenance phase.
 - The terminal record includes `error_code` for a structured error and at most one optional
   `hint`. The error hint takes precedence over the command result hint. Commands choose short
   hints that identify an observed limitation and a next step.

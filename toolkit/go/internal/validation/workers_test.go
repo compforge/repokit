@@ -47,7 +47,7 @@ func TestValidationWorkerBudgets(t *testing.T) {
 // +link=component://docs/validation.md
 func TestValidationWorkerReuse(t *testing.T) {
 	root := validationRepo(t, "lint test:\n\t@printf '%s|%s' '$(LINT_WORKERS)' '$(TEST_WORKERS)'\n")
-	req := repokit.ValidationRequest{Repository: root, HistoryDir: t.TempDir(), Environment: []string{"PATH=" + os.Getenv("PATH")}}
+	req := repokit.ValidationRequest{Repository: root, Checks: []string{"lint", "test"}, HistoryDir: t.TempDir(), Environment: []string{"PATH=" + os.Getenv("PATH")}}
 	rounds := []struct {
 		lint, test           int
 		reuseLint, reuseTest bool

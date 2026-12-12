@@ -11,6 +11,46 @@ import (
 	repokit "github.com/compforge/repokit/toolkit/go"
 )
 
+// +case=Default validation builds only the selected file's Component. Neither the parent's build nor a depot recipe runs.
+func TestValidationDefaultBuild(t *testing.T) {
+	root := validationRepo(t, "build:\n\t@false\n")
+	validationChild(t, root, "cli", "depot:\n\t@false\nbuild:\n\t@echo cli\n")
+	validationChild(t, root, "lib", "test:\n\t@true\n")
+	req := repokit.ValidationRequest{Repository: root, Files: []string{"cli/code.py", "lib/code.py"}}
+	report, err := repokit.Validate(t.Context(), req)
+	if err != nil || !report.Passed || !report.InputsConsistent || len(report.Components) != 2 {
+		t.Fatal(report, err)
+	}
+	for _, group := range report.Components {
+		if len(group.Checks) != 3 || group.Checks[2].Check != "build" {
+			t.Fatal(group)
+		}
+		build := group.Checks[2]
+		switch group.Component.Root {
+		case "cli":
+			if build.Status != "passed" || build.Stdout != "cli\n" {
+				t.Fatal(build)
+			}
+		case "lib":
+			if build.Status != "skipped" || build.Reason != "Makefile has no build target" || build.RunID != "" {
+				t.Fatal(build)
+			}
+		default:
+			t.Fatal(group)
+		}
+	}
+	req.Checks = []string{"test"}
+	plan, err := repokit.PlanValidation(t.Context(), req)
+	if err != nil || len(plan.Components) != 2 {
+		t.Fatal(plan, err)
+	}
+	for _, group := range plan.Components {
+		if len(group.Checks) != 1 || group.Checks[0].Check != "test" {
+			t.Fatal(group)
+		}
+	}
+}
+
 // +case=Repeated builds recreate a missing artifact and incorporate VERSION even without code changes.
 func TestValidationBuildCurrentArtifact(t *testing.T) {
 	ctx := context.Background()

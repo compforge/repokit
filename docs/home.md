@@ -193,7 +193,7 @@ Go `state.Observe`、Python/TS `RepositoryState.observe` 记录本地事实；Gi
 checkout 消失连带删除历史。仓库根保留信息不会触发全量 Forge 扫描或后台实时同步。
 
 Python/Go worktree 创建、移除和清理接受显式 state directory，并在成功操作后观察/对账。
-CLI 的 `worktree ensure` 在确认创建/复用及可选依赖准备后，同步调用 worktree cleanup，
+CLI 的 `worktree ensure` 仅在新增 checkout（created、resumed）及可选依赖准备后同步调用 worktree cleanup，复用时跳过，
 只维护所属 clone 的数量预算；`worktree clean` 和全局 `clean` 保留显式清理语义。PR 操作不触发文件系统清理。Python/TS PR context
 查询 branch PR 时使用 Git 当前 inventory，不把 topology 发布作为读取前置条件。
 CLI 的 `validate`、`lint`、`test`、`format` 在完成检查、输入核验和历史保存后返回，不刷新 branch/checkout 拓扑。

@@ -108,7 +108,7 @@ Component 发现与 workspace 成员声明分别解释：未列入 workspace 的
 ## Component 的五个 Makefile 扩展点
 
 项目在各 Component 的 Makefile 中声明需要的 target，决定使用哪些原生工具、按什么顺序执行。
-RepoKit 根据调用选择 Component、发现入口、执行命令并记录结果。每个扩展点都可以独立声明。
+RepoKit 根据调用选择 Component、发现入口、执行命令并记录结果。每个扩展点都可以独立声明。recipe 只处理所属 Component，整仓聚合操作使用独立入口，避免重复执行子组件的检查。
 
 | 扩展点 | 项目负责的行为 | RepoKit 入口 | 缺少支持的 target |
 |---|---|---|---|
@@ -116,7 +116,7 @@ RepoKit 根据调用选择 Component、发现入口、执行命令并记录结�
 | `format` | 格式化源文件 | `format`、`validate --check format` | 跳过 |
 | `lint` | 静态分析、类型检查等只读检查 | `lint`、`validate --check lint` | 跳过 |
 | `test` | 执行组件负责的行为测试 | `test`、`validate --check test` | 跳过 |
-| `build` | 构建并校验交付产物 | `validate --check build` | 跳过 |
+| `build` | 构建并校验交付产物 | `validate`、`validate --check build` | 跳过 |
 
 例如 monorepo 有独立的 `web/` 和 `server/`。若只有 `web/Makefile` 声明 `depot`，
 整仓准备时在 web 目录执行 `make depot`，server 走自己的默认安装流程。
