@@ -91,7 +91,7 @@ type changeSelection struct {
 	fallback   string
 }
 
-// +spec=Use the cheapest comparison that satisfies all runnable checks. Explicit Component builds are unconditional.
+// +spec=Use the cheapest comparison that satisfies all runnable checks. Explicit leaf Component builds are unconditional.
 // +link=component://docs/validation.md
 func selectChanges(ctx context.Context, req ValidationRequest, targets []checkTarget, snapshot analysis.SnapshotReport, auto bool, phases *phaseRecorder) (changeSelection, error) {
 	if r := req.Impact; r != nil {

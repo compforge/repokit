@@ -84,6 +84,7 @@ func TestValidationTargetDemand(t *testing.T) {
 	validationChild(t, root, "empty", "")
 	validationChild(t, root, "broken", "bad !!! :::: = ) $(\n")
 	for _, tc := range []struct{ root, check, scope, reason string }{
+		{".", "test", "skipped", "non-leaf Component"},
 		{"sdk", "build", "full", "full Component check"},
 		{"service", "build", "skipped", "Makefile has no build target"},
 		{"empty", "build", "skipped", "Component has no Makefile"},
@@ -117,19 +118,20 @@ func TestValidationTargetDemand(t *testing.T) {
 
 // +case=Lint and build share the changed paths, including the previous owner of a deleted file. A focused test adds graph analysis.
 func TestValidationDiffAndImpactDemand(t *testing.T) {
-	root := validationRepo(t, "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@false\n")
+	root := validationRepo(t, "build:\n\t@false\n")
+	validationChild(t, root, "app", "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@false\n")
 	validationChild(t, root, "child", "build:\n\t@true\n")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline"}} {
 		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("%s: %v", out, err)
 		}
 	}
-	writeValidationFile(t, root, "a.py", "pass\n")
-	writeValidationFile(t, root, "b.py", "pass\n")
+	writeValidationFile(t, root, "app/a.py", "pass\n")
+	writeValidationFile(t, root, "app/b.py", "pass\n")
 	if err := os.Remove(filepath.Join(root, "child/code.py")); err != nil {
 		t.Fatal(err)
 	}
-	req := repokit.ValidationRequest{Repository: root, Base: "HEAD", Checks: []string{"lint", "test", "build"}, ChangedFiles: []string{"a.py", "child/code.py"}}
+	req := repokit.ValidationRequest{Repository: root, Base: "HEAD", Checks: []string{"lint", "test", "build"}, ChangedFiles: []string{"app/a.py", "child/code.py"}}
 	run := func(want string) repokit.ValidationPlan {
 		t.Helper()
 		plan, err := repokit.PlanValidation(t.Context(), req)
@@ -145,23 +147,28 @@ func TestValidationDiffAndImpactDemand(t *testing.T) {
 		if !slices.Equal(got, []string{want}) || (plan.Impact != nil) != (want == "planning.impact") {
 			t.Fatal(got, plan.Impact)
 		}
-		if checks := plan.Components[0].Checks; !slices.Equal(checks[0].Files, []string{"a.py"}) || checks[2].Scope != "full" {
+		for _, check := range plan.Components[0].Checks {
+			if check.Scope != "skipped" || check.Reason != "non-leaf Component" {
+				t.Fatal(check)
+			}
+		}
+		if checks := plan.Components[1].Checks; !slices.Equal(checks[0].Files, []string{"a.py"}) || checks[2].Scope != "full" {
 			t.Fatal(checks)
 		}
 		return plan
 	}
 	plan := run("planning.diff")
-	if c := plan.Components[0].Checks[1]; c.Scope != "skipped" || !strings.Contains(c.Reason, "TEST_FILES") {
+	if c := plan.Components[1].Checks[1]; c.Scope != "skipped" || !strings.Contains(c.Reason, "TEST_FILES") {
 		t.Fatal(c)
 	}
-	if c := plan.Components[1].Checks[2]; c.Scope != "full" {
+	if c := plan.Components[2].Checks[2]; c.Scope != "full" {
 		t.Fatal(c)
 	}
-	req.ChangedFiles = []string{"a.py"}
+	req.ChangedFiles = []string{"app/a.py"}
 	plan = run("planning.diff")
-	if c := plan.Components[1].Checks[2]; c.Scope != "skipped" {
+	if c := plan.Components[2].Checks[2]; c.Scope != "skipped" {
 		t.Fatal(c)
 	}
-	writeValidationFile(t, root, "Makefile", "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
+	writeValidationFile(t, root, "app/Makefile", "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
 	run("planning.impact")
 }

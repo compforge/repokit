@@ -155,7 +155,7 @@ change(-1)
 }
 
 func TestValidationFormatCreatedComponentJoinsImpactSeeds(t *testing.T) {
-	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@echo 'package child' > child/code.go\n\t@printf 'lint:\\n\\t@echo $$(LINT_FILES) > ran.out\\n' > child/Makefile\nlint:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
+	root := validationRepo(t, "format:\n\t@mkdir -p child\n\t@printf 'module example.com/child\\n' > child/go.mod\n\t@echo 'package child' > child/code.go\n\t@printf 'lint:\\n\\t@echo $$(LINT_FILES) > ran.out\\ntest:\\n\\t@echo $$(TEST_FILES)\\n' > child/Makefile\nlint test:\n\t@false\n")
 	writeValidationFile(t, root, "source.py", "before")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "baseline"}} {
 		if output, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
@@ -166,6 +166,11 @@ func TestValidationFormatCreatedComponentJoinsImpactSeeds(t *testing.T) {
 	report, err := repokit.Validate(context.Background(), repokit.ValidationRequest{Repository: root, Base: "HEAD", ChangedFiles: []string{"source.py"}, Checks: []string{"format", "lint", "test"}})
 	if err != nil || !report.Passed {
 		t.Fatalf("%+v %v", report, err)
+	}
+	for _, check := range report.Components[0].Checks {
+		if check.Status != "skipped" || check.Reason != "non-leaf Component" {
+			t.Fatal(check)
+		}
 	}
 	if data, err := os.ReadFile(filepath.Join(root, "child/ran.out")); err != nil || !strings.Contains(string(data), "code.go") {
 		t.Fatalf("generated child lint selection %q: %v", data, err)

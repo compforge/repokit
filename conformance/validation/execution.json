@@ -368,14 +368,82 @@
         {
           "component": ".",
           "check": "test",
-          "scope": "focused",
-          "status": "passed",
+          "scope": "skipped",
+          "status": "skipped",
           "requestedComponents": [
             "."
           ],
-          "files": [
-            "root_test.py"
-          ]
+          "files": []
+        }
+      ]
+    },
+    "reason": "non-leaf Component",
+    "absent": [
+      "runs.out",
+      "a/runs.out",
+      "b/runs.out"
+    ]
+  },
+  {
+    "name": "only leaves execute across nested components and sibling prefixes",
+    "makefile": "test:\n\t@false\n",
+    "checks": [
+      "test"
+    ],
+    "files": {
+      "lib/pyproject.toml": "[project]\nname='lib'\nversion='1'\n",
+      "lib/Makefile": "test:\n\t@false\n",
+      "lib/src/sub/pyproject.toml": "[project]\nname='sub'\nversion='1'\n",
+      "lib-extra/pyproject.toml": "[project]\nname='extra'\nversion='1'\n",
+      "lib-extra/Makefile": "test:\n\t@echo ok > runs.out\n"
+    },
+    "outputs": {
+      "lib-extra/runs.out": "ok\n"
+    },
+    "expected": {
+      "complete": true,
+      "passed": true,
+      "inputsConsistent": true,
+      "checks": [
+        {
+          "component": ".",
+          "check": "test",
+          "scope": "skipped",
+          "status": "skipped",
+          "requestedComponents": [
+            "."
+          ],
+          "files": []
+        },
+        {
+          "component": "lib",
+          "check": "test",
+          "scope": "skipped",
+          "status": "skipped",
+          "requestedComponents": [
+            "lib"
+          ],
+          "files": []
+        },
+        {
+          "component": "lib-extra",
+          "check": "test",
+          "scope": "full",
+          "status": "passed",
+          "requestedComponents": [
+            "lib-extra"
+          ],
+          "files": []
+        },
+        {
+          "component": "lib/src/sub",
+          "check": "test",
+          "scope": "skipped",
+          "status": "skipped",
+          "requestedComponents": [
+            "lib/src/sub"
+          ],
+          "files": []
         }
       ]
     }
