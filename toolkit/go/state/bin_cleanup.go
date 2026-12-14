@@ -97,9 +97,8 @@ func releaseBin(ctx context.Context, bin environmentDirectory, dryRun bool) (int
 	if bin.path == bin.owner || !withinDirectory(bin.owner, bin.path) {
 		return 0, errors.New("invalid Bin deletion boundary")
 	}
-	size, err := directoryBytes(ctx, bin.path)
-	if err == nil && !dryRun {
-		err = releaseEnvironment(ctx, bin.owner, bin.path)
+	if dryRun {
+		return directoryBytes(ctx, bin.path)
 	}
-	return size, err
+	return releaseEnvironment(ctx, bin.owner, bin.path)
 }

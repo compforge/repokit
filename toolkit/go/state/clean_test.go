@@ -45,6 +45,81 @@ func retentionFixture(t *testing.T) (string, func(string, bool) string) {
 	return root, create
 }
 
+// +case=Automatic maintenance skips in-budget inspections. Explicit clean still reports checkout protections.
+func TestAutomaticMaintenanceWithinCapacity(t *testing.T) {
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	root, create := retentionFixture(t)
+	path := create("recent", true)
+	fixtureGit(t, root, "worktree", "lock", path)
+	opts := WorktreeCleanOptions{AutomaticBudget: time.Minute, Policy: &WorktreePolicy{MaxCount: 1, MaxPrepared: 1}}
+	report, err := CleanWorktrees(t.Context(), root, opts)
+	if err != nil || len(report.Actions) != 0 || report.BeforeCount != 1 || report.RemainingCount != 1 || report.RemainingPrepared != nil {
+		t.Fatal(report, err)
+	}
+	opts.AutomaticBudget = 0
+	report, err = CleanWorktrees(t.Context(), root, opts)
+	if err != nil || len(report.Actions) != 1 || report.Actions[0].Reason != "locked" {
+		t.Fatal(report, err)
+	}
+}
+
+// +case=A sweep deadline preserves a completed removal and leaves the next candidate for explicit clean.
+func TestAutomaticMaintenanceBudget(t *testing.T) {
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	root, create := retentionFixture(t)
+	first := create("first", false)
+	second := create("second", false)
+	onWorktreeAction(t, func(ctx context.Context, _ slog.Record) {
+		if _, ok := ctx.Deadline(); !ok {
+			t.Fatal("missing sweep deadline")
+		}
+		<-ctx.Done()
+	})
+	opts := WorktreeCleanOptions{AutomaticBudget: 2 * time.Second, Policy: &WorktreePolicy{}}
+	report, err := CleanWorktrees(t.Context(), root, opts)
+	if !errors.Is(err, context.DeadlineExceeded) || report.RemainingCount != 1 || report.OverCount != 1 || len(report.Actions) != 1 || report.Actions[0].Path != first || report.Actions[0].Status != "completed" {
+		t.Fatal(report, err)
+	}
+	if _, err := os.Stat(second); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// +case=Release counts regular files once, skips symlink targets and leaves unrelated Git observations intact.
+func TestReleaseSizeAndObservation(t *testing.T) {
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	root, create := retentionFixture(t)
+	path := create("prepared", true)
+	bin := filepath.Join(path, "node_modules")
+	if err := os.WriteFile(filepath.Join(bin, "content"), []byte("sample"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "package.json"), filepath.Join(bin, "link")); err != nil {
+		t.Fatal(err)
+	}
+	before, err := LoadBranch(t.Context(), root, "prepared", "", time.Hour)
+	if err != nil || before == nil {
+		t.Fatal(before, err)
+	}
+	opts := WorktreeCleanOptions{DryRun: true, Policy: &WorktreePolicy{MaxCount: 1}}
+	preview, err := CleanWorktrees(t.Context(), root, opts)
+	if err != nil || len(preview.Actions) != 1 || preview.Actions[0].EstimatedBytes <= 6 {
+		t.Fatal(preview, err)
+	}
+	opts.DryRun = false
+	report, err := CleanWorktrees(t.Context(), root, opts)
+	if err != nil || len(report.Errors) != 0 || len(report.Actions) != 1 || report.Actions[0].EstimatedBytes != preview.Actions[0].EstimatedBytes {
+		t.Fatal(report, err)
+	}
+	after, err := LoadBranch(t.Context(), root, "prepared", "", time.Hour)
+	if err != nil || after == nil || after.ObservedAt != before.ObservedAt {
+		t.Fatal(after, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "package.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // +case=When all linked checkouts fit, cleanup needs neither their creation records nor a Depot inventory.
 func TestRetentionWithinPreparedWindow(t *testing.T) {
 	root, create := retentionFixture(t)

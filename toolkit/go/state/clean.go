@@ -131,6 +131,8 @@ type WorktreeCleanReport struct {
 }
 
 type WorktreeCleanOptions struct {
+	// AutomaticBudget limits a creation-triggered sweep. Explicit cleanup uses zero.
+	AutomaticBudget time.Duration
 	// Timeout is the cumulative active processing budget per worktree. Zero uses only the caller context.
 	Timeout        time.Duration
 	Policy         *WorktreePolicy
@@ -145,6 +147,7 @@ type retentionEntry struct {
 	CheckoutEntry
 	created   int64
 	remaining time.Duration
+	deadline  time.Time
 	inspected bool
 	prepared  bool
 	excluded  bool
@@ -162,8 +165,14 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	ctx = maintenanceContext(ctx)
 	defer func() { err = errs.Wrap(err, "state.cleanup_failed", "state.cleanup", repo) }()
 	report := WorktreeCleanReport{Actions: []WorktreeAction{}, Errors: []string{}, DryRun: options.DryRun}
-	if options.Timeout < 0 {
+	if options.Timeout < 0 || options.AutomaticBudget < 0 {
 		return report, errors.New("worktree timeout must not be negative")
+	}
+	caller := ctx
+	if options.AutomaticBudget > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, options.AutomaticBudget)
+		defer cancel()
 	}
 	policy := options.Policy
 	if policy == nil {
@@ -190,17 +199,22 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	if err != nil {
 		return report, err
 	}
+	// Only linked checkouts occupy slots. If all fit, even their creation order is irrelevant.
+	linked := len(entries)
+	if linked > 0 && entries[0].Primary {
+		linked--
+	}
+	// +why=Automatic maintenance only enforces capacity. Explicit clean still reports protections and reconciles stale registrations.
+	if options.AutomaticBudget > 0 && linked <= policy.MaxPrepared {
+		report.BeforeCount, report.RemainingCount = linked, linked
+		return report, nil
+	}
 	home, err := ResolveHome(options.Home)
 	if err != nil {
 		return report, err
 	}
 	if canonical, err := filepath.EvalSymlinks(home); err == nil {
 		home = canonical
-	}
-	// Only linked checkouts occupy slots. If all fit, even their creation order is irrelevant.
-	linked := len(entries)
-	if linked > 0 && entries[0].Primary {
-		linked--
 	}
 	var candidates []*retentionEntry
 	action := func(e *retentionEntry, kind, status, reason string) {
@@ -224,7 +238,8 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		cancel := func() {}
 		started := time.Now()
 		if options.Timeout > 0 {
-			workCtx, cancel = context.WithTimeout(ctx, e.remaining)
+			e.deadline = started.Add(e.remaining)
+			workCtx, cancel = context.WithDeadline(ctx, e.deadline)
 		}
 		defer cancel()
 		fn(workCtx)
@@ -393,7 +408,17 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		if !options.DryRun {
 			// Eligibility belongs to this service; Git removes the entire checkout
 			// and its registration. One force allows submodules but preserves locks.
-			result := command.Run(ctx, repo, 30*time.Second, "worktree", "remove", "--force", "--", e.Path)
+			if ctx.Err() != nil {
+				return
+			}
+			// +why=Git removal has no resumable Depot journal. Keep the caller and per-worktree limits once removal starts.
+			removeCtx := caller
+			if !e.deadline.IsZero() {
+				var cancel context.CancelFunc
+				removeCtx, cancel = context.WithDeadline(caller, e.deadline)
+				defer cancel()
+			}
+			result := command.Run(removeCtx, repo, 30*time.Second, "worktree", "remove", "--force", "--", e.Path)
 			if result.Err != nil {
 				if !retireAbsent(ctx, e) {
 					failure(e, "remove_worktree", result.Err)
@@ -424,14 +449,14 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	removeEnd := max(0, len(candidates)-policy.MaxCount)
 	releaseEnd := max(0, len(candidates)-policy.MaxPrepared)
 	for _, e := range candidates[:removeEnd] {
-		if err := ctx.Err(); err != nil {
-			return report, err
+		if ctx.Err() != nil {
+			break
 		}
 		reclaim(e, "remove_worktree", func(ctx context.Context) { remove(ctx, e) })
 	}
 	for _, e := range candidates[removeEnd:releaseEnd] {
-		if err := ctx.Err(); err != nil {
-			return report, err
+		if ctx.Err() != nil {
+			break
 		}
 		reclaim(e, "release_environment", func(ctx context.Context) {
 			reason, err := worktreeProtection(ctx, repo, info.Root, e.CheckoutEntry)
@@ -510,9 +535,6 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 			}
 		})
 	}
-	if err := ctx.Err(); err != nil {
-		return report, err
-	}
 	known := true
 	countPrepared := 0
 	for _, e := range candidates {
@@ -527,6 +549,9 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		}
 	}
 	report.OverCount = max(0, report.RemainingCount-policy.MaxCount)
+	if err := ctx.Err(); err != nil {
+		return report, err
+	}
 	if known {
 		over := max(0, countPrepared-policy.MaxPrepared)
 		report.OverPrepared = &over
@@ -534,9 +559,9 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 	}
 	changed := false
 	for _, a := range report.Actions {
-		changed = changed || a.Status == "completed"
+		changed = changed || (a.Action == "remove_worktree" && a.Status == "completed")
 	}
-	if !options.DryRun && !changed {
+	if !options.DryRun && !changed && options.AutomaticBudget == 0 {
 		// A previous removal may have completed in Git before publishing Home.
 		directory, err := PersistentDirectory(ctx, repo, home)
 		if err != nil {

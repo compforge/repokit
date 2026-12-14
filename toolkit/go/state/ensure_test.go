@@ -27,6 +27,28 @@ func requireEnsure(t *testing.T, root, path string, options EnsureWorktreeOption
 	return r
 }
 
+// +case=Ensure publishes its checkout without refreshing unrelated branches in the same clone.
+func TestEnsureObservesOnlyTargetBranch(t *testing.T) {
+	root, git := ensureFixture(t)
+	git("branch", "unrelated")
+	path := filepath.Join(t.TempDir(), "selected")
+	opts := EnsureWorktreeOptions{Branch: "topic/selected", Base: "HEAD"}
+	for _, action := range []string{"created", "reused"} {
+		report := requireEnsure(t, root, path, opts)
+		if report.Action != action || len(report.Diagnostics) != 0 {
+			t.Fatal(report)
+		}
+		observed, err := LoadBranch(t.Context(), root, opts.Branch, "", time.Hour)
+		if err != nil || observed == nil || observed.Source != "cache" || len(observed.Checkouts) != 1 || observed.Checkouts[0].Path != report.Checkout {
+			t.Fatal(observed, err)
+		}
+	}
+	other, err := LoadBranch(t.Context(), root, "unrelated", "", time.Hour)
+	if err != nil || other == nil || other.Source != "git" {
+		t.Fatal(other, err)
+	}
+}
+
 // +case=Create publishes provenance readable from both checkouts; dirty reuse never rewrites it, resets, fetches or installs.
 func TestEnsureCreateAndReuse(t *testing.T) {
 	root, git := ensureFixture(t)

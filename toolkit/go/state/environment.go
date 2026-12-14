@@ -90,61 +90,72 @@ func writeReleaseJournal(path string, journal releaseJournal) error {
 }
 
 // +spec=`Deletion retains its ownership journal until completion and refuses replaced directories.`
-func releaseEnvironment(ctx context.Context, root, directory string) error {
+func releaseEnvironment(ctx context.Context, root, directory string) (int64, error) {
 	journal, path, err := pendingReleases(ctx, root, true)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	stat, err := os.Lstat(directory)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !stat.IsDir() {
-		return fmt.Errorf("environment is not a directory: %s", directory)
+		return 0, fmt.Errorf("environment is not a directory: %s", directory)
 	}
 	relative, err := filepath.Rel(root, directory)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	identity := directoryIdentity(stat)
 	if previous, ok := journal[relative]; ok && identity != previous {
-		return fmt.Errorf("environment identity changed during release: %s", relative)
+		return 0, fmt.Errorf("environment identity changed during release: %s", relative)
 	}
 	journal[relative] = identity
 	if err = writeReleaseJournal(path, journal); err != nil {
-		return err
+		return 0, err
 	}
 	// Stop between entries, retaining the lease until all in-flight deletion has stopped.
-	if err = removeEnvironmentContents(ctx, directory); err != nil {
-		return err
+	size, err := removeEnvironmentContents(ctx, directory)
+	if err != nil {
+		return size, err
 	}
 	delete(journal, relative)
-	return writeReleaseJournal(path, journal)
+	return size, writeReleaseJournal(path, journal)
 }
 
-func removeEnvironmentContents(ctx context.Context, path string) error {
+// Count regular files during removal so a real release needs no separate size walk.
+func removeEnvironmentContents(ctx context.Context, path string) (int64, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	stat, err := os.Lstat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return 0, nil
 	}
 	if err != nil {
-		return err
+		return 0, err
 	}
+	var size int64
 	if stat.IsDir() {
 		entries, err := os.ReadDir(path)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		for _, entry := range entries {
-			if err = removeEnvironmentContents(ctx, filepath.Join(path, entry.Name())); err != nil {
-				return err
+			n, err := removeEnvironmentContents(ctx, filepath.Join(path, entry.Name()))
+			size += n
+			if err != nil {
+				return size, err
 			}
 		}
 	}
-	return os.Remove(path)
+	if err := os.Remove(path); err != nil {
+		return size, err
+	}
+	if stat.Mode().IsRegular() {
+		size = stat.Size()
+	}
+	return size, nil
 }
 
 // lockDepotCheckouts holds nested clone topology stable through inspection and release.

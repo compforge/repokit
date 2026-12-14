@@ -191,7 +191,11 @@ func observeBranch(ctx context.Context, repo, home string, reconcile bool, selec
 	}
 	clone := Digest(info.CommonDir)
 	err = WithLock(ctx, RepositoryLock(directory, "topology"), func(owned func() error) error {
-		out, err := worktreeQuery(ctx, repo, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/")
+		pattern := "refs/heads/"
+		if selectedBranch != nil {
+			pattern += *selectedBranch
+		}
+		out, err := worktreeQuery(ctx, repo, "for-each-ref", "--format=%(refname)%00%(objectname)", pattern)
 		if err != nil {
 			return err
 		}
@@ -237,14 +241,17 @@ func observeBranch(ctx context.Context, repo, home string, reconcile bool, selec
 			rows[Digest(path)] = checkoutObservation{1, clone, info.CommonDir, path, e.SHA, e.Branch, e.Primary, at}
 		}
 		previous := map[string]checkoutObservation{}
-		paths, err := filepath.Glob(filepath.Join(directory, "clones", clone, "checkouts", "*", "checkout.json"))
+		paths := func(kind, file string) ([]string, error) {
+			if selectedBranch != nil {
+				return nil, nil
+			}
+			return filepath.Glob(filepath.Join(directory, "clones", clone, kind, "*", file))
+		}
+		checkoutPaths, err := paths("checkouts", "checkout.json")
 		if err != nil {
 			return err
 		}
-		for _, path := range paths {
-			if selectedBranch != nil {
-				break
-			}
+		for _, path := range checkoutPaths {
 			var row checkoutObservation
 			found, err := Read(path, &row)
 			if err != nil {
@@ -274,14 +281,11 @@ func observeBranch(ctx context.Context, repo, home string, reconcile bool, selec
 				names[name] = true
 			}
 		}
-		paths, err = filepath.Glob(filepath.Join(directory, "clones", clone, "branches", "*", "branch.json"))
+		branchPaths, err := paths("branches", "branch.json")
 		if err != nil {
 			return err
 		}
-		for _, path := range paths {
-			if selectedBranch != nil {
-				break
-			}
+		for _, path := range branchPaths {
 			var record branchRecord
 			found, err := Read(path, &record)
 			if err != nil {

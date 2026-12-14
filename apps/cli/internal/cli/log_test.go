@@ -20,6 +20,7 @@ import (
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/compforge/repokit/toolkit/go/state"
+	"github.com/compforge/repokit/toolkit/go/worktree"
 	"github.com/spf13/cobra"
 )
 
@@ -489,6 +490,20 @@ func TestInformationCommandsDoNotInitializeLogs(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestEnsureLogsMaintenanceCosts(t *testing.T) {
+	var out bytes.Buffer
+	run := commandLog{logger: slog.New(slog.NewTextHandler(&out, nil)), started: time.Now()}
+	report := worktree.EnsureReport{Maintenance: &state.WorktreeCleanReport{Actions: []state.WorktreeAction{
+		{Action: "remove_worktree", DurationSeconds: 2},
+		{Action: "release_environment", DurationSeconds: 1},
+		{Action: "inspect_environment", DurationSeconds: 3},
+	}}}
+	run.finish(commandResult{Data: report}, 0, nil)
+	if !strings.Contains(out.String(), "remove_worktree_seconds=2 release_environment_seconds=4") {
+		t.Fatal(out.String())
 	}
 }
 
