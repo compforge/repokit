@@ -304,6 +304,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			appendValidationCheck(&plan, component, spec)
 			continue
 		}
+		explicitBuild := check == "build" && req.Components != nil
 		candidates := slices.Clone(filesByComponent[component.Root])
 		incrementalTest := false
 		if selection.report != nil || selection.components != nil {
@@ -326,17 +327,17 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 					return ValidationPlan{}, errors.New("impact counts must be non-negative")
 				}
 			}
-			relevant := false
+			// +spec=Direct changes select Components. Dependency evidence can only select files within those owners.
+			// +link=component://docs/validation.md
+			if len(impact.ChangedFiles) == 0 && !explicitBuild {
+				spec.Scope, spec.Reason = "skipped", "Component has no direct changes"
+				appendValidationCheck(&plan, component, spec)
+				continue
+			}
+			relevant := check == "build"
 			for _, tag := range tags {
 				if impact.AffectedFileCounts[cg.Tag(tag)] > 0 {
 					relevant = true
-				}
-			}
-			if check == "build" {
-				// Adding test recommendations must not widen the set of build jobs.
-				relevant = req.Components != nil || len(impact.ChangedFiles) != 0
-				if req.Impact != nil {
-					relevant = req.Components != nil || impact.Affected
 				}
 			}
 			incrementalTest = check == "test" && impact.RecommendedTests != nil
@@ -362,9 +363,6 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			} else if !relevant {
 				spec.Scope = "skipped"
 				spec.Reason = "no selected validation tags"
-				if check == "build" {
-					spec.Reason = "Component unaffected by selected changes"
-				}
 				appendValidationCheck(&plan, component, spec)
 				continue
 			} else {
@@ -374,13 +372,10 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 				}
 				spec.Reason = "affected Component; canonical full check"
 			}
-		} else if selection.fallback != "" {
-			if check == "lint" || check == "test" {
-				spec.Scope, spec.Reason = "unavailable", selection.fallback
-				appendValidationCheck(&plan, component, spec)
-				continue
-			}
-			spec.Reason = selection.fallback + "; full Component check"
+		} else if selection.fallback != "" && !explicitBuild {
+			spec.Scope, spec.Reason = "unavailable", selection.fallback
+			appendValidationCheck(&plan, component, spec)
+			continue
 		}
 		// Impact selects which artifacts to verify. Only an explicit file request may
 		// narrow a build, and only if the project consumes BUILD_FILES.

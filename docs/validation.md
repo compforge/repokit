@@ -214,11 +214,15 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 无法安全读取或解析 Makefile 仍报告错误。没有检查需要比较时，省略基线查找、diff 和 impact，
 即使显式传入 `--base` 也不解析该 revision。
 
+增量验证按每个变更文件在对应版本的最深归属选取 Component（`changedFiles`）。[Component Graph](repository.md#component-graph) 的依赖、受影响文件和推荐测试可以解释影响范围，不能单独触发其他组件的 Makefile。检查在选中的组件内按各自的规则选择文件。
+
+例如，`app` 和 `app/tests/e2e` 都是组件。仅修改后者时只检查后者，缺少 Makefile 或 target 也不向上回退。同时修改 `app/main.go` 时两个组件分别检查。根组件直接拥有的文件有变更时，同样参与检查。
+
 - 增量 lint 只需要变更的源码和测试文件。没有显式指定 Component 的增量 build 按变更文件在前后版本的归属选择 Component，删除和重命名也参与选择。
 - 增量 test 需要推荐测试，增量 format 沿用受影响文件范围。这两类检查需要 impact，同轮的 lint 和 build 复用其中的变更信息。
 - 只有实际执行影响分析或调用方传入已有报告时，计划和结果才包含 `impact`。需要独立的完整分析可用 `repocli impact`。
 
-`repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。无法建立比较时，增量 lint/test 记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
+`repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。自动选择无法建立比较时，依赖 diff 的检查记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
 
 `validate --full` 显式选择全量。独立 format/lint/test 命令及未启用自动选择的 SDK 请求沿用原有全量默认。未指定 Component 时边界包含全部已发现 Component。
 显式空 Component 列表表示不选任何 Component，未知 Component 是参数错误。

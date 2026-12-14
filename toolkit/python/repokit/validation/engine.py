@@ -280,9 +280,12 @@ def plan_validation(
                 relevant = any(counts.get(tag, 0) > 0 for tag in tags)
                 if incremental_test and "test" in tags:
                     relevant = True
-                if not relevant or (incremental and not candidates):
+                no_changes = "changedFiles" in group and not _strings(group["changedFiles"])
+                if no_changes or not relevant or (incremental and not candidates):
                     reason = "no selected validation tags"
-                    if incremental and not candidates:
+                    if no_changes:
+                        reason = "Component has no direct changes"
+                    elif incremental and not candidates:
                         reason = (
                             "no directly matched test files"
                             if incremental_test

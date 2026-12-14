@@ -299,6 +299,12 @@ def test_recommended_tests_require_file_contract(tmp_path: Path) -> None:
     checks = plan_validation(root, impact=impact).components[0].checks
     assert checks[0].files == ("source.py",)
     assert checks[1].scope == "skipped" and not checks[1].command
+    group["changedFiles"] = []
+    group["changedSourceFiles"] = []
+    indirect = plan_validation(root, impact=impact).components[0].checks
+    assert all(c.reason == "Component has no direct changes" and not c.command for c in indirect)
+    group["changedFiles"] = ["source.py"]
+    group["changedSourceFiles"] = ["source.py"]
     group["recommendedTests"] = []
     assert (
         plan_validation(root, impact=impact).components[0].checks[1].reason
