@@ -14,12 +14,11 @@ import (
 func BuildManifests(ctx context.Context, files map[string][]byte) (*shared.Graph, error) {
 	var names []string
 	for name := range files {
-		if ignoredDependency(name) {
-			continue
-		}
 		switch path.Base(name) {
 		case "go.mod", "pyproject.toml", "package.json":
-			names = append(names, name)
+			if !IsDependencyMaterial(name) {
+				names = append(names, name)
+			}
 		}
 	}
 	slices.Sort(names)

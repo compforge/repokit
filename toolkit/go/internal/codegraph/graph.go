@@ -119,16 +119,6 @@ func unique(values []string) []string {
 	return slices.Compact(out)
 }
 
-func ignoredDependency(name string) bool {
-	for _, part := range strings.Split(name, "/") {
-		switch part {
-		case "node_modules", "vendor", ".venv", "venv", ".git":
-			return true
-		}
-	}
-	return false
-}
-
 // An explicit import names a binding even if its declaration is outside the
 // expansion boundary. Preserve that reference without claiming a definition.
 func (g *ImpactIndex) ensureEndpoint(id string) {

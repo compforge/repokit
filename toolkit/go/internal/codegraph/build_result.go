@@ -11,12 +11,12 @@ import (
 // Result attaches resolution configuration to visited nodes. Catalog resources
 // themselves never trigger source parsing or discover candidates.
 func (b *Builder) Result() BuildResult {
-	req, resolver, visited, configIssues, link := b.req, b.resolver, b.visited, b.configIssues, b.link
+	resolver, visited, configIssues, link := b.resolver, b.visited, b.configIssues, b.link
 	// Configuration applicability scopes diagnostics only. It must never be
 	// confused with an evidenced source dependency by the impact consumer.
 	activeConfigs := map[string]bool{}
-	for config := range req.Files {
-		if !strings.HasPrefix(path.Base(config), "tsconfig") || !strings.HasSuffix(config, ".json") || ignoredDependency(config) {
+	for config := range resolver.files {
+		if !strings.HasPrefix(path.Base(config), "tsconfig") || !strings.HasSuffix(config, ".json") {
 			continue
 		}
 		if visited[config] {

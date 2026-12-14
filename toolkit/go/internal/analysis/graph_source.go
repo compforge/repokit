@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
@@ -79,8 +80,8 @@ func OpenGraphSource(ctx context.Context, req InputRequest) (GraphSource, error)
 	return directoryGraphSource{root: root}, nil
 }
 
-// Git administrative directories are outside the material catalog; graph admission
-// owns all other directory and document exclusions.
+// Git metadata marks a repository boundary. A nested checkout contributes no
+// children to the parent catalog, even when it lives inside the checkout root.
 type directoryGraphSource struct{ root string }
 
 func (s directoryGraphSource) SnapshotID() string { return "working-directory" }
@@ -97,6 +98,11 @@ func (s directoryGraphSource) ReadDirectory(ctx context.Context, name string) (S
 	entries, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(name)))
 	if err != nil {
 		return SourceDirectory{}, fmt.Errorf("read source directory %s: %w", name, err)
+	}
+	if name != "." && slices.ContainsFunc(entries, func(entry fs.DirEntry) bool {
+		return entry.Name() == ".git"
+	}) {
+		return SourceDirectory{}, nil
 	}
 	var out SourceDirectory
 	for _, entry := range entries {

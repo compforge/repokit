@@ -59,7 +59,6 @@ type Builder struct {
 	result        BuildResult
 	enabled       map[Kind]bool
 	resolver      *resolver
-	goFiles       map[string][]string
 	configIssues  []Diagnostic
 	depths        map[string]int
 	dependencies  map[string][]string
@@ -71,6 +70,8 @@ type Builder struct {
 	resolution    shared.ResolutionContext
 }
 
+// +spec=Dependency material cannot supply source declarations or import candidates.
+// +link=repo://docs/codegraph.md
 func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 	if req.MaxDepth < 0 || req.MaxFiles <= 0 {
 		return nil, fmt.Errorf("codegraph requires a nonnegative depth and a positive file limit")
@@ -79,11 +80,20 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 	for _, kind := range req.Kinds {
 		enabled[kind] = true
 	}
+	// Candidates must come from the repository before any manifest or import
+	// lookup. Keep the original catalog for reporting explicit boundary roots.
+	files := make(map[string][]byte, len(req.Files))
+	for name, data := range req.Files {
+		if IsDependencyMaterial(name) {
+			continue
+		}
+		files[name] = data
+	}
 	// Catalog metadata supports resolution without parsing unrelated source.
 	manifests := req.Manifests
 	if manifests == nil {
 		var err error
-		manifests, err = BuildManifests(ctx, req.Files)
+		manifests, err = BuildManifests(ctx, files)
 		if err != nil {
 			return nil, err
 		}
@@ -94,10 +104,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 		configIssues = append(configIssues, projectDiagnostic(issue))
 	}
 	goFiles := map[string][]string{}
-	for name, data := range req.Files {
-		if ignoredDependency(name) {
-			continue
-		}
+	for name, data := range files {
 		if Language(name) == "go" {
 			goFiles[path.Dir(name)] = append(goFiles[path.Dir(name)], name)
 		}
@@ -118,7 +125,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 			}
 		}
 	}
-	resolver := newResolver(req.Files, modules, req.Resources, req.Gitlinks, manifests)
+	resolver := newResolver(files, goFiles, modules, req.Resources, req.Gitlinks, manifests)
 	configIssues = append(configIssues, resolver.configIssues...)
 
 	extractor := req.Extractor
@@ -134,7 +141,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 		return nil, err
 	}
 	return &Builder{req: req, result: BuildResult{Index: NewImpactIndex()}, enabled: enabled, resolver: resolver,
-		goFiles: goFiles, configIssues: configIssues, depths: map[string]int{}, dependencies: map[string][]string{}, visited: map[string]bool{},
+		configIssues: configIssues, depths: map[string]int{}, dependencies: map[string][]string{}, visited: map[string]bool{},
 		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, resolution: shared.ResolutionContext{GoModules: modules}}, nil
 }
 
@@ -148,7 +155,7 @@ func (b *Builder) link(from, to string, kind Kind, file string, line int) {
 // depth-limited frontier without re-parsing already visited sources.
 func (b *Builder) Add(ctx context.Context, files ...string) error {
 	req, result, g := b.req, &b.result, b.result.Index
-	resolver, enabled, goFiles := b.resolver, b.enabled, b.goFiles
+	resolver, enabled := b.resolver, b.enabled
 	visited, link := b.visited, b.link
 	var queue []frontier
 	parent := ""
@@ -175,7 +182,7 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 		// Keep resolvable boundary references, but never submit their source facts.
 		_, seen := b.depths[file]
 		b.depths[file] = depth
-		if _, exists := req.Files[file]; exists && Language(file) != "" && req.SourceFiles != nil && !req.SourceFiles[file] {
+		if _, exists := resolver.files[file]; exists && Language(file) != "" && req.SourceFiles != nil && !req.SourceFiles[file] {
 			if !seen {
 				result.Diagnostics = append(result.Diagnostics, Diagnostic{Path: file, Code: "source_scope", Message: "referenced source is outside the requested workset scope"})
 			}
@@ -195,10 +202,10 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 			}
 			name := item.file
 			if visited[name] || submitted[name] || batchNames[name] || req.Gitlinks[name] ||
-				ignoredDependency(name) || item.depth > req.MaxDepth {
+				item.depth > req.MaxDepth {
 				continue
 			}
-			data, exists := req.Files[name]
+			data, exists := resolver.files[name]
 			if !exists {
 				continue
 			}
@@ -241,12 +248,11 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 			g.AddNode(Node{ID: name, Kind: "file", File: name})
 			continue
 		}
-		data, exists := req.Files[name]
+		data, exists := resolver.files[name]
 		if !exists {
-			continue
-		} // A root may exist only on the other comparison side.
-		if ignoredDependency(name) {
-			result.Diagnostics = append(result.Diagnostics, Diagnostic{Path: name, Code: "boundary_unavailable", Message: "dependency is outside source boundary"})
+			if _, captured := req.Files[name]; captured {
+				result.Diagnostics = append(result.Diagnostics, Diagnostic{Path: name, Code: "boundary_unavailable", Message: "dependency is outside source boundary"})
+			}
 			continue
 		}
 		if item.depth > req.MaxDepth {
@@ -325,7 +331,7 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 			} else {
 				link(pkg, name, PackageMember, name, 0)
 			}
-			for _, member := range unique(goFiles[dir]) {
+			for _, member := range unique(resolver.goFiles[dir]) {
 				if !strings.HasSuffix(member, "_test.go") {
 					enqueue(member, item.depth)
 				}
@@ -363,7 +369,7 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 				dependency(name, dep)
 				if strings.HasPrefix(dep, "package:") {
 					dir := strings.TrimPrefix(dep, "package:")
-					for _, member := range unique(goFiles[dir]) {
+					for _, member := range unique(resolver.goFiles[dir]) {
 						if !strings.HasSuffix(member, "_test.go") {
 							enqueue(member, item.depth+1)
 						}

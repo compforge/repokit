@@ -137,3 +137,64 @@ func (g *ImpactIndex) Outgoing(id string) []Relation {
 	slices.SortFunc(out, compareRelations)
 	return out
 }
+
+func TestBuildOnlyExpandsRepositoryImports(t *testing.T) {
+	req := BuildRequest{
+		BuildOptions: BuildOptions{
+			Files: map[string][]byte{
+				"client.ts":                    []byte("import { work } from '@example/lib'; import { run } from '@external/sdk'; import './node_modules/direct/index'; export function main() { work(); run(); }"),
+				"packages/lib/package.json":    []byte(`{"name":"@example/lib","exports":"./index.ts"}`),
+				"packages/lib/index.ts":        []byte("export function work() {}"),
+				".pnpm-store/sdk/package.json": []byte(`{"name":"@external/sdk","exports":"./index.ts"}`),
+				".pnpm-store/sdk/index.ts":     []byte("export function run() {}"),
+				"node_modules/direct/index.ts": []byte("export function direct() {}"),
+			},
+			Kinds:    []Kind{Imports, Calls},
+			MaxFiles: 2,
+			MaxDepth: 1,
+		},
+		FilesToExpand: []string{"client.ts"},
+	}
+	built, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(built.ParsedFiles, []string{"client.ts", "packages/lib/index.ts"}) {
+		t.Fatalf("parsed=%v diagnostics=%+v", built.ParsedFiles, built.Diagnostics)
+	}
+	if len(built.Diagnostics) != 1 || built.Diagnostics[0].Code != "unresolved_call" || built.Diagnostics[0].Message != "run" {
+		t.Fatalf("diagnostics=%+v", built.Diagnostics)
+	}
+	if edges := built.Index.Outgoing("client.ts"); len(edges) == 0 {
+		t.Fatal("workspace package import did not bind")
+	} else {
+		for _, edge := range edges {
+			if got := built.Index.Nodes[edge.To].File; got != "packages/lib/index.ts" {
+				t.Fatalf("import bound outside the repository sources: %+v", edge)
+			}
+		}
+	}
+}
+
+func TestBuildGoImportsFollowNestedModuleIdentity(t *testing.T) {
+	req := BuildRequest{
+		BuildOptions: BuildOptions{
+			Files: map[string][]byte{
+				"go.mod":                []byte("module example.org/app\n"),
+				"client.go":             []byte("package app\nimport _ \"example.org/app/nested/wrong\"\nimport _ \"example.org/lib/right\"\n"),
+				"nested/go.mod":         []byte("module example.org/lib\n"),
+				"nested/right/right.go": []byte("package right\n"),
+				"nested/wrong/wrong.go": []byte("package wrong\n"),
+			},
+			Kinds: []Kind{Imports}, MaxFiles: 5, MaxDepth: 1,
+		},
+		FilesToExpand: []string{"client.go"},
+	}
+	built, err := Build(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(built.ParsedFiles, []string{"client.go", "nested/right/right.go"}) {
+		t.Fatalf("parsed=%v diagnostics=%+v", built.ParsedFiles, built.Diagnostics)
+	}
+}

@@ -236,7 +236,7 @@ func TestGraphPrunesBeforeFilesystemDirectoryRead(t *testing.T) {
 				t.Fatal("admitted source missing")
 			}
 			opts.CodeGraph.Scope = nil
-			opts.CodeGraph.Admission = nil
+			opts.CodeGraph.Admission = &cg.AdmissionPolicy{}
 			if tc.ignore == "" {
 				if _, err := repokit.GraphFromSource(context.Background(), source, opts); !errors.Is(err, fs.ErrPermission) {
 					t.Fatalf("admitted directory failure hidden: %v", err)
@@ -274,5 +274,26 @@ func TestSourceTreeKeepsDetachedImmediateChildren(t *testing.T) {
 	}
 	if _, err := tree.ReadDirectory(ctx, "missing"); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
+	}
+}
+
+func TestLiveGraphSourceStopsAtNestedCheckout(t *testing.T) {
+	ctx := context.Background()
+	root := fixture(t)
+	put(t, root, "embedded/vendor.go", "package dep\nfunc Run() {}\n")
+	git(t, filepath.Join(root, "embedded"), "init", "-q")
+	source, err := repokit.OpenGraphSource(ctx, repokit.InputRequest{Repository: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repokit.GraphFromSource(ctx, source, sourceGraphOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := result.Sources["embedded/vendor.go"]; exists {
+		t.Fatal("graph read a source file from another checkout")
+	}
+	if _, exists := result.Sources["main.go"]; !exists {
+		t.Fatal("graph did not read the parent checkout source")
 	}
 }
