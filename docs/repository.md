@@ -8,6 +8,18 @@ Forge、Repository、Component 和 Product 的身份复用 common；`ComponentBi
 与本次解析的目录、产品关联和工具证据，不另造同名身份类型。一个 Product 可以使用多个 Component，
 一个 Component 也可以服务多个 Product；RepoKit 不从本地布局推断这类关系。
 
+## 从代码到仓库
+
+**Symbol → Document → Directory → Component → Repository** 表示从代码声明到仓库的归属层次。
+分析依赖时，按问题选择粒度。
+
+- [CodeGraph](codegraph.md) 提供前三层图。查谁调用了某个函数，用 Symbol 图。关注哪些文件或目录相互依赖时，用 Document 图或 Directory 图。一个源码文件对应一个 Document，Directory 按路径组织这些文件。
+- RepoKit 根据同一版本的仓库布局识别 Component。一个 Repository 可以包含多个 Component，每个 Component 可以覆盖多级目录。文件归属路径匹配最深的 Component，未匹配的文件仍属于 Repository。
+
+例如，`repokit.SplitDiff` 调用 `analysis.SplitDiff`，从 `toolkit/go/fragments.go` 跨到
+`toolkit/go/internal/analysis/fragments.go`。这次调用跨文件、跨目录，两个文件都归属
+`toolkit/go`，因此在 Component 层只涉及一个构建和验证单元。
+
 ## 基础内容视图
 
 `repocli tree` / Go `Tree` / Python、TypeScript `tree` 返回目录、文件及已知文件角色。
