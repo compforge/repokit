@@ -9,7 +9,7 @@
 
 ```text
 repokit.go          # 分析 API 与结果类型
-units.go            # diff → Fragment → Unit 的公共 API
+fragments.go        # diff → Fragment 的公共 API
 errs/               # 结构化错误、cause 链及 JSON/text 表达
 depot/              # Bin 观察、锁定依赖准备、回执与阶段耗时
 state/              # 仓库状态业务：观测、checkout 生命周期、保留策略与共享存储
@@ -36,7 +36,7 @@ internal/
 │   └── worktree/  # checkout 拓扑、枚举与创建
 ├── project/       # common 身份、目录布局、语言、工具证据及归属
 ├── diff/          # patch、变更行与 postimage
-├── units/         # 源码片段拆分、分类和 Unit 组装
+├── fragments/     # 源码片段拆分、分类和覆盖校验
 ├── impact/        # 影响策略、测试候选和缺口
 └── codegraph/     # 共享代码事实及仓库解析上下文
 ```

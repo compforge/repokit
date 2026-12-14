@@ -25,16 +25,16 @@ func TestDiffIsIndependentOfSyntaxAndComponentAnalysis(t *testing.T) {
 	if len(selected.Changes) != 1 || len(d.Changes) != 2 {
 		t.Fatal("selection mutated original diff")
 	}
-	r, err := repokit.FormUnits(context.Background(), selected, repokit.UnitOptions{FileOnly: true})
+	r, err := repokit.SplitDiff(context.Background(), selected)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if r.Complete {
-		t.Fatal("formation lost syntax diagnostics")
+		t.Fatal("splitting lost syntax diagnostics")
 	}
 }
 
-func TestDiffSelectionAndFormationReuseCapturedSource(t *testing.T) {
+func TestDiffSelectionAndSplittingReuseCapturedSource(t *testing.T) {
 	root := fixture(t)
 	put(t, root, "main.go", "package main\nfunc Captured(){}\n")
 	put(t, root, "other.go", "package main\nfunc Other(){}\n")
@@ -44,18 +44,18 @@ func TestDiffSelectionAndFormationReuseCapturedSource(t *testing.T) {
 	}
 	selected := d.Select("main.go")
 	put(t, root, "main.go", "package main\nfunc Surprise(){}\n")
-	// Formation must also work after the checkout disappears: all source and
+	// Splitting must also work after the checkout disappears: all source and
 	// unchanged manifest/dependency context belongs to the captured comparison.
 	hidden := root + "-moved"
 	if err := os.Rename(root, hidden); err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(hidden)
-	r, err := repokit.FormUnits(context.Background(), selected, repokit.UnitOptions{MaxUnits: 1})
+	r, err := repokit.SplitDiff(context.Background(), selected)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Units) != 1 || r.AfterSnapshot != d.AfterSnapshot {
+	if len(r.Fragments) == 0 || r.AfterSnapshot != d.AfterSnapshot {
 		t.Fatalf("%+v", r)
 	}
 	for _, f := range r.Fragments {
@@ -67,8 +67,8 @@ func TestDiffSelectionAndFormationReuseCapturedSource(t *testing.T) {
 	if err != nil || !strings.Contains(source, "Captured") {
 		t.Fatal(source, err)
 	}
-	empty, err := repokit.FormUnits(context.Background(), d.Select(), repokit.UnitOptions{})
-	if err != nil || len(empty.Units) != 0 {
+	empty, err := repokit.SplitDiff(context.Background(), d.Select())
+	if err != nil || len(empty.Fragments) != 0 {
 		t.Fatal(empty, err)
 	}
 }

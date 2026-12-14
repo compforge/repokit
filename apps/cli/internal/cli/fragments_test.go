@@ -11,7 +11,7 @@ import (
 	"github.com/compforge/repokit/toolkit/go"
 )
 
-func TestDiffUnitsCapturedInputsAndDisplay(t *testing.T) {
+func TestDiffFragmentsCapturedInputsAndDisplay(t *testing.T) {
 	dir := fixture(t)
 	source := "import {parse} from './lib';\nexport function first(){return parse('1')}\nexport function second(){return parse('2')}\n"
 	put(t, dir, "app.ts", source)
@@ -21,7 +21,7 @@ func TestDiffUnitsCapturedInputsAndDisplay(t *testing.T) {
 	baseline := gitCommand(t, dir, "status", "--porcelain=v1")
 	for _, mode := range []string{"working", "index", "patch", "commit"} {
 		t.Run(mode, func(t *testing.T) {
-			args := []string{"diff", "--repo", dir, "--units", "--json"}
+			args := []string{"diff", "--repo", dir, "--fragments", "--json"}
 			input := ""
 			switch mode {
 			case "index":
@@ -38,11 +38,11 @@ func TestDiffUnitsCapturedInputsAndDisplay(t *testing.T) {
 			if code := Execute(context.Background(), args, strings.NewReader(input), &out, &stderr); code != 0 {
 				t.Fatalf("%d: %s", code, &stderr)
 			}
-			var r repokit.UnitReport
+			var r repokit.FragmentReport
 			if err := json.Unmarshal(resultData(t, out.Bytes()), &r); err != nil {
 				t.Fatal(err)
 			}
-			if len(r.Changes) != 2 || len(r.Fragments) == 0 || len(r.Units) == 0 {
+			if len(r.Changes) != 2 || len(r.Fragments) == 0 {
 				t.Fatal(out.String())
 			}
 			for _, change := range r.Changes {
@@ -60,10 +60,10 @@ func TestDiffUnitsCapturedInputsAndDisplay(t *testing.T) {
 				t.Fatalf("analysis wrote Git state: %q -> %q", before, after)
 			}
 			var display bytes.Buffer
-			if err := writeUnits(&display, r, false); err != nil {
+			if err := writeFragments(&display, r, false); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(display.String(), "Diff -> Fragment -> Unit") || !strings.Contains(display.String(), "import:1") {
+			if !strings.Contains(display.String(), "Diff -> Fragment") || !strings.Contains(display.String(), "import:1") {
 				t.Fatal(display.String())
 			}
 		})
@@ -73,11 +73,11 @@ func TestDiffUnitsCapturedInputsAndDisplay(t *testing.T) {
 	}
 }
 
-func TestUnitDisplayShowsChangeTags(t *testing.T) {
+func TestFragmentDisplayShowsChangeTags(t *testing.T) {
 	dir := fixture(t)
 	put(t, dir, "kitex_gen/generated.go", "package generated\nfunc Work(){}\n")
 	for _, jsonOutput := range []bool{false, true} {
-		args := []string{"diff", "--repo", dir, "--units"}
+		args := []string{"diff", "--repo", dir, "--fragments"}
 		if jsonOutput {
 			args = append(args, "--json")
 		}
@@ -91,12 +91,31 @@ func TestUnitDisplayShowsChangeTags(t *testing.T) {
 			}
 			continue
 		}
-		var report repokit.UnitReport
+		var report repokit.FragmentReport
 		if err := json.Unmarshal(resultData(t, out.Bytes()), &report); err != nil {
 			t.Fatal(err)
 		}
 		if len(report.Changes) != 1 || len(report.Changes[0].Tags) != 2 || report.Changes[0].Tags[0] != cg.GeneratedTag || report.Changes[0].Tags[1] != cg.SourceTag {
 			t.Fatal(report.Changes)
 		}
+	}
+}
+
+// +case=Show each side once when a deletion and an addition share a path.
+func TestFragmentDisplaySamePathReplacement(t *testing.T) {
+	var report repokit.FragmentReport
+	report.Changes = []repokit.Change{{OldPath: "item", IsDeleted: true}, {NewPath: "item", IsNew: true}}
+	report.Fragments = []repokit.Fragment{
+		{ID: "old-item", Path: "item", Status: "deleted"},
+		{ID: "new-item", Path: "item", Status: "added"},
+	}
+	var out bytes.Buffer
+	if err := writeFragments(&out, report, false); err != nil {
+		t.Fatal(err)
+	}
+	sections := strings.Split(out.String(), "File item")
+	if len(sections) != 3 || !strings.Contains(sections[1], "old-item") || !strings.Contains(sections[2], "new-item") ||
+		strings.Count(out.String(), "old-item") != 1 || strings.Count(out.String(), "new-item") != 1 {
+		t.Fatal(out.String())
 	}
 }

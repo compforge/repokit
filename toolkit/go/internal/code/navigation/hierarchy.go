@@ -59,39 +59,26 @@ func Hierarchy(ctx context.Context, req HierarchyRequest) (HierarchyReport, erro
 	if err != nil {
 		return report, err
 	}
-	// Index type edges once. Repeated adjacency queries scan every graph edge for every type.
-	parents := map[string][]cg.Relation{}
-	children := map[string][]cg.Relation{}
-	for _, edge := range graph.Relations() {
-		if err := ctx.Err(); err != nil {
-			return report, err
-		}
-		if edge.Kind != cg.Extends && edge.Kind != cg.Implements {
-			continue
-		}
-		if req.Direction != Children {
-			parents[edge.Source] = append(parents[edge.Source], edge)
-		}
-		if req.Direction != Parents {
-			children[edge.Target] = append(children[edge.Target], edge)
-		}
-	}
 	if req.Direction != Children {
-		report.Parents, err = walkTypes(ctx, graph, decl.Target.ID, parents, Parents)
+		report.Parents, err = walkTypes(ctx, graph, decl.Target.ID, Parents)
 		if err != nil {
 			return report, err
 		}
 	}
 	if req.Direction != Parents {
-		report.Children, err = walkTypes(ctx, graph, decl.Target.ID, children, Children)
+		report.Children, err = walkTypes(ctx, graph, decl.Target.ID, Children)
 	}
 	return report, err
 }
 
-func walkTypes(ctx context.Context, graph *cg.Graph, root string, adjacent map[string][]cg.Relation, direction Direction) ([]HierarchyEntry, error) {
+func walkTypes(ctx context.Context, graph *cg.Graph, root string, direction Direction) ([]HierarchyEntry, error) {
 	seen := map[string]bool{root: true}
 	// Each stack frame holds the remaining edges at that depth.
-	stack := [][]cg.Relation{adjacent[root]}
+	edges, err := typeEdges(ctx, graph, root, direction)
+	if err != nil {
+		return nil, err
+	}
+	stack := [][]cg.Relation{edges}
 	var entries []HierarchyEntry
 	for len(stack) > 0 {
 		if err := ctx.Err(); err != nil {
@@ -116,8 +103,30 @@ func walkTypes(ctx context.Context, graph *cg.Graph, root string, adjacent map[s
 		entries = append(entries, HierarchyEntry{Type: node, Relation: edge, Depth: len(stack), AlreadyShown: seen[id]})
 		if !seen[id] {
 			seen[id] = true
-			stack = append(stack, adjacent[id])
+			next, err := typeEdges(ctx, graph, id, direction)
+			if err != nil {
+				return nil, err
+			}
+			stack = append(stack, next)
 		}
 	}
 	return entries, nil
+}
+
+// +spec=Query one hop per expanded type so secondary parents and cycles keep their original edges.
+// +link=repo://docs/code.md
+func typeEdges(ctx context.Context, graph *cg.Graph, id string, direction Direction) ([]cg.Relation, error) {
+	query := `MATCH ({id: $id})-[r:extends|implements {level:'symbol'}]->() RETURN r ORDER BY r.id`
+	if direction == Children {
+		query = `MATCH ({id: $id})<-[r:extends|implements {level:'symbol'}]-() RETURN r ORDER BY r.id`
+	}
+	rows, err := graph.Query(ctx, query, map[string]any{"id": id})
+	if err != nil {
+		return nil, fmt.Errorf("type hierarchy %s of %s: %w", direction, id, err)
+	}
+	edges := make([]cg.Relation, 0, len(rows))
+	for _, row := range rows {
+		edges = append(edges, row["r"].(cg.Relation))
+	}
+	return edges, nil
 }

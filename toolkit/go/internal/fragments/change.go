@@ -1,11 +1,11 @@
-package units
+package fragments
 
 import cg "github.com/compforge/codegraph"
 
 // Change is a file patch and the captured before/after source used to interpret it.
 type Change struct {
 	// Tags classify Path(), even when content is binary or unavailable.
-	// They do not filter changes or affect Unit identity.
+	// They do not filter changes or affect Fragment identity.
 	Tags              []cg.Tag `json:"tags,omitempty"`
 	OldPath           string   `json:"old_path"`
 	NewPath           string   `json:"new_path"`
@@ -24,7 +24,7 @@ type Change struct {
 	Deletions         int64    `json:"deletions"`
 }
 
-// Path is the target's review identity, including files removed from the new tree.
+// Path is the changed file's path, including files removed from the new tree.
 func (d Change) Path() string {
 	if d.IsDeleted || d.NewPath == "/dev/null" {
 		return d.OldPath

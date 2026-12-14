@@ -54,7 +54,7 @@ Evidence 记录各自的 basis、confidence 和可选支撑位置；仓库解析
 | `reads`、`writes`、`uses_type`、`captures` | 值读取、写入、类型使用、闭包捕获 | 是 |
 | `uses_resource` | 静态资源依赖 | 是；只有此类关系证明资源影响已建模 |
 | `aliases`、`extends`、`implements` | 别名、继承、接口实现 | 是 |
-| `binds_to` | 源码发生点到目标的绑定 | 否；Unit 使用它定位触及改动行的依赖证据 |
+| `binds_to` | 源码发生点到目标的绑定 | 否；调用方可用它定位触及改动行的依赖证据 |
 | `package_member` | Go 编译单元的隐式依赖 | 是，按 package 粒度 |
 | `config_extends` | 显式配置继承 | 是 |
 | `contains` | 文件或声明拥有子声明 | 反向投影已到达的声明至所属文件，不访问兄弟声明 |

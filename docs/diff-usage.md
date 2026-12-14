@@ -7,9 +7,9 @@ content identities and capture diagnostics. It does not parse code or component 
 Use `--head`, `--staged` or `--file` to choose a commit, index or patch postimage.
 `--changed-file` selects paths while retaining dependency source in the captured snapshot.
 
-`repocli diff --base main --units --max-units 8` additionally forms related Fragments and Units.
-See [Unit formation](units.md) for grouping and size limits. The Go API exposes these as two
-composable operations, `Diff` and `FormUnits`; callers may inspect or filter between them.
+`repocli diff --base main --fragments` splits the captured edits by source ownership.
+See [Fragments](fragments.md) for ownership and coverage. The Go API exposes these as two
+composable operations, `Diff` and `SplitDiff`; callers may inspect or filter between them.
 
 Since 0.19.0, static impact analysis uses `repocli impact`. Migrate callers that previously
 expected affected files, components or test candidates from `repocli diff` to this command.
