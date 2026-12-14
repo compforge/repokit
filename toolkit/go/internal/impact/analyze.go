@@ -111,7 +111,7 @@ func Analyze(ctx context.Context, req Request) (Result, error) {
 			if name == "" || req.Gitlinks[name] {
 				continue
 			}
-			if ignoredDependency(name) {
+			if codegraph.IsDependencyMaterial(name) {
 				gaps = append(gaps, gap{reason: "source_boundary", path: name, message: "vendored or environment dependencies are not indexed", global: true})
 			} else if broadChange(name) {
 				gaps = append(gaps, gap{reason: "configuration_change", path: name, message: "build, dependency, or test configuration changed", component: true})

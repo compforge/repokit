@@ -20,10 +20,11 @@ import (
 func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shared.TagMatcher, opts GraphOptions) (selected []SourceFile, rules map[string]string, err error) {
 	ref, _ := timeline.StageFromContext(ctx)
 	ctx, stage := observation.Begin(ctx, ref.TimelineID, "graph.materials", timeline.WithParent(ref.StageID))
-	entered := 0
+	entered, tagPruned := 0, 0
 	defer func() {
 		stage.End(err, timeline.WithEndAttributes(
 			timeline.Attribute{Key: "enteredDirectories", Value: entered},
+			timeline.Attribute{Key: "tagPrunedDirectories", Value: tagPruned},
 			timeline.Attribute{Key: "admittedFiles", Value: len(selected)},
 			timeline.Attribute{Key: "ignoreFiles", Value: len(rules)}))
 	}()
@@ -43,10 +44,7 @@ func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shar
 		}
 		return false
 	}
-	var excluded []shared.Tag
-	if opts.CodeGraph.Admission != nil {
-		excluded = opts.CodeGraph.Admission.ExcludedTags
-	}
+	excluded := opts.CodeGraph.Admission.ExcludedTags
 	excludedTags := func(tags []shared.Tag) bool {
 		for _, tag := range tags {
 			if slices.Contains(excluded, tag) {
@@ -66,7 +64,7 @@ func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shar
 		}
 		var dirs, names []string
 		for _, name := range frontier {
-			if !inScope(name, true) || excludedTags(matcher.Match(name)) {
+			if !inScope(name, true) || excludedTags(matcher.DirectoryTags(name)) {
 				continue
 			}
 			dirs = append(dirs, name)
@@ -95,9 +93,14 @@ func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shar
 				if !fs.ValidPath(child) || child == "." || path.Dir(child) != name {
 					return nil, nil, fmt.Errorf("invalid graph directory child %q under %s", child, name)
 				}
-				if inScope(child, true) && !excludedTags(matcher.Match(child)) {
-					nextDirs = append(nextDirs, child)
+				if !inScope(child, true) {
+					continue
 				}
+				if excludedTags(matcher.DirectoryTags(child)) {
+					tagPruned++
+					continue
+				}
+				nextDirs = append(nextDirs, child)
 			}
 			var nextDocs []SourceFile
 			var rule *SourceFile

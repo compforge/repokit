@@ -203,7 +203,8 @@ observations; the generic builder has no Component or test-discovery policy.
 `GraphFromSource(ctx, source, GraphOptions)` 消费一个已有的 `GraphSource`，不重新捕获仓库。
 视图通过 `SnapshotID`、`ReadDirectory` 和 `ReadSource` 提供身份、直接子项和内容；调用方保证固定视图的身份与字节一致。`OpenGraphSource` 可用于
 独立分析：commit/index 输入固定捕获，未指定版本时支持工作目录及没有 `.git` 的源码目录；
-目录读取是调用期间的观察，不承诺原子快照。已捕获 review 必须直接复用它自己的视图。
+目录读取是调用期间的观察，可能遇到并发变更。子仓库和子模块的工作目录是父仓视图的边界。
+已捕获 review 必须直接复用它自己的视图。
 
 调用方先确定 Repository、Component 或 diff 所需的材料范围，通过 `CodeGraph.Scope` 指定路径范围，`Select` 选择候选文件格式。
 RepoKit 在调用 `ReadDirectory` 之前检查目录范围、标签与祖先忽略规则；工作目录只读取允许进入目录的
@@ -214,8 +215,12 @@ RepoKit 在调用 `ReadDirectory` 之前检查目录范围、标签与祖先忽�
 忽略规则元数据分别受 `MaxDocumentBytes` 单文件和 `MaxSourceBytes` 累积字节上限约束。
 
 准入后的材料按 metadata、`Prioritize`、路径排序，再应用图的文件数、单文件字节和总字节上限。
-调用方需包含建图所需的清单。`IsSourceMaterial` 只识别源码或清单格式；材料排除由显式准入策略拥有，
-工作目录与 commit/index 视图共享这套规则，普通隐藏目录不被输入适配器提前删除。
+默认剪去 CodeGraph 标记为 `dependency` 的子树，例如 `vendor/` 和 `node_modules/`。
+显式 `CodeGraph.Admission` 可指定自己的材料策略。完整仓库图在共享快照上应用同一依赖边界，
+快照摘要仍反映完整捕获的字节。Impact 的局部补料在构建 import 候选前应用同一内置依赖分类。
+仓内不同模块可通过各自的清单建立绑定，外部 import 仍保留源码事实。
+调用方需包含建图所需的清单。`IsSourceMaterial` 识别源码或清单格式，工作目录与 commit/index 视图
+使用同一套材料准入规则。
 `go.mod` 等清单作为 Document 交给 CodeGraph，模块名和关系不由 RepoKit 或调用方重新解析。
 `GraphResult` 保留 Graph、BuildReport、实际接纳的 Sources 和单独的 InputDiagnostics。
 它不是对调用方快照重新计算的内容摘要；图身份由 `Graph.Snapshot()` 读取。

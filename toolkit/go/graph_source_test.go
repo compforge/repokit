@@ -52,14 +52,18 @@ func sourceGraphOptions() repokit.GraphOptions {
 // +case:id=source_graph_materials,desc=`Captured ignore rules, module declarations and priority share one view`,expect=`Cross-module bindings use CodeGraph facts and omitted materials remain unread with diagnostics`
 func TestGraphFromSourceKeepsModulesPriorityAndIgnoreRules(t *testing.T) {
 	source := graphMemory(map[string]string{
-		"go.mod":        "module example.org/app\n",
-		"lib/go.mod":    "module example.org/lib\n",
-		"zz_changed.go": "package main\nimport \"example.org/lib\"\nfunc main(){ lib.Work() }\n",
-		"lib/work.go":   "package lib\nfunc Work(){}\n",
-		"aaa.go":        "package main\nfunc Background(){}\n",
-		"ignored.go":    "package main\nfunc Ignored(){}\n",
-		".gitignore":    "ignored.go\n",
+		"go.mod":                        "module example.org/app\n",
+		"lib/go.mod":                    "module example.org/lib\n",
+		"zz_changed.go":                 "package main\nimport (\"example.org/lib\"; sdk \"example.org/sdk\"; \"fmt\")\nfunc main(){ lib.Work(); sdk.Run(); fmt.Println() }\n",
+		"vendor/example.org/sdk/go.mod": "module example.org/sdk\n",
+		"vendor/example.org/sdk/run.go": "package sdk\nfunc Run() {}\n",
+		"lib/work.go":                   "package lib\nfunc Work(){}\n",
+		"aaa.go":                        "package main\nfunc Background(){}\n",
+		"ignored.go":                    "package main\nfunc Ignored(){}\n",
+		".gitignore":                    "ignored.go\n",
 	})
+	// The default boundary must prune the directory before even reading its rules.
+	source.catalog = append(source.catalog, repokit.SourceFile{Path: "vendor/.gitignore", Size: -1})
 	original := slices.Clone(source.catalog)
 	opts := sourceGraphOptions()
 	opts.CodeGraph.MaxDocuments = 4
@@ -81,6 +85,19 @@ func TestGraphFromSourceKeepsModulesPriorityAndIgnoreRules(t *testing.T) {
 	}
 	if !reflect.DeepEqual(source.catalog, original) {
 		t.Fatal("input catalog mutated")
+	}
+	if slices.Contains(source.directories, "vendor") || source.reads["vendor/example.org/sdk/run.go"] != 0 {
+		t.Fatalf("external source was visited: directories=%v reads=%v", source.directories, source.reads)
+	}
+	imports := map[string]cg.Node{}
+	for _, node := range result.Graph.Nodes() {
+		if node.Kind == cg.Import && node.Location != nil && node.Location.Path == "zz_changed.go" && node.Binding != nil {
+			imports[node.Binding.Specifier] = node
+		}
+	}
+	ext := imports["example.org/sdk"]
+	if ext.Location == nil || ext.Location.Line != 2 || ext.Binding.LocalName != "sdk" || imports["fmt"].Location == nil {
+		t.Fatalf("missing external import facts: %+v", imports)
 	}
 	modules := map[string]bool{}
 	call := false

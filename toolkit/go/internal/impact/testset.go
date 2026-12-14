@@ -4,6 +4,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -14,7 +15,7 @@ import (
 func discoverTests(files map[string][]byte, layout project.Layout, components componentScope, dirs []string) []string {
 	tests := []string{}
 	for name := range files {
-		if !IsTest(name) || ignoredDependency(name) {
+		if !IsTest(name) || codegraph.IsDependencyMaterial(name) {
 			continue
 		}
 		if len(dirs) != 0 {

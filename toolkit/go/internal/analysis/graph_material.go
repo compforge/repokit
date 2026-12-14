@@ -27,6 +27,7 @@ type GraphResult struct {
 // GraphOptions separates caller admission and priority from repository loading.
 // CodeGraph's document, per-document byte and total byte limits must be positive.
 // CodeGraph.Scope bounds directory entry; Select filters document formats.
+// A nil CodeGraph.Admission excludes dependency materials.
 // Callers should admit the manifests
 // needed to establish identity for their selected source files.
 type GraphOptions struct {
@@ -43,6 +44,9 @@ type GraphOptions struct {
 // +spec=`Graph, sources and diagnostics share the supplied view; metadata precedes prioritized sources and every omission is reported`
 // +link=repo://docs/codegraph.md
 func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions) (*GraphResult, error) {
+	if opts.CodeGraph.Admission == nil {
+		opts.CodeGraph.Admission = &shared.AdmissionPolicy{ExcludedTags: []shared.Tag{shared.DependencyTag}}
+	}
 	cgOpts := opts.CodeGraph
 	if source == nil {
 		return nil, fmt.Errorf("graph source is required")

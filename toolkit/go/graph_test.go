@@ -8,12 +8,14 @@ import (
 	"github.com/compforge/repokit/toolkit/go"
 )
 
-func TestGraphExcludesToolingTagsBeforeDocumentLimit(t *testing.T) {
+func TestGraphExcludesToolingAndDependencyTagsBeforeDocumentLimit(t *testing.T) {
 	root := fixture(t)
 	for _, dir := range []string{".idea", ".vscode", ".codebase", ".devloop", ".codex", ".claude", ".agents", ".cursor"} {
 		put(t, root, dir+"/settings.json", "{}")
 		put(t, root, "component/"+dir+"/helper.go", "package helper\nfunc Hidden() {}\n")
 	}
+	put(t, root, "vendor/example.org/sdk/go.mod", "module example.org/sdk\n")
+	put(t, root, "vendor/example.org/sdk/run.go", "package sdk\nfunc Run() {}\n")
 	put(t, root, ".github/workflows/build.yml", "name: build\n")
 	for _, name := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"} {
 		put(t, root, name, "Project instructions")

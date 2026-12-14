@@ -2,8 +2,8 @@ package codegraph
 
 import (
 	"encoding/json"
+	"io/fs"
 	"path"
-	"sort"
 	"strings"
 
 	shared "github.com/compforge/codegraph"
@@ -24,6 +24,7 @@ type resolver struct {
 	gitlinks           map[string]bool
 	resources          map[string][]byte
 	files              map[string][]byte
+	goFiles            map[string][]string
 	modules            map[string]string
 	packages           map[string]manifest
 	python             map[string][]string
@@ -31,12 +32,9 @@ type resolver struct {
 	configDependencies map[string][]string
 }
 
-func newResolver(files map[string][]byte, modules map[string]string, resources map[string][]byte, gitlinks map[string]bool, manifests *shared.Graph) *resolver {
-	r := &resolver{files: files, resources: resources, gitlinks: gitlinks, modules: modules, packages: map[string]manifest{}, python: map[string][]string{}, configDependencies: map[string][]string{}}
+func newResolver(files map[string][]byte, goFiles map[string][]string, modules map[string]string, resources map[string][]byte, gitlinks map[string]bool, manifests *shared.Graph) *resolver {
+	r := &resolver{files: files, resources: resources, gitlinks: gitlinks, goFiles: goFiles, modules: modules, packages: map[string]manifest{}, python: map[string][]string{}, configDependencies: map[string][]string{}}
 	for name, data := range files {
-		if ignoredDependency(name) {
-			continue
-		}
 		if path.Base(name) == "package.json" {
 			var m manifest
 			if err := json.Unmarshal(data, &m); err != nil {
@@ -75,21 +73,31 @@ func (r *resolver) resolve(name, language string, imp shared.FactImport) ([]stri
 }
 
 func (r *resolver) goImport(spec string) ([]string, *importGuess) {
-	var roots []string
-	for root, module := range r.modules {
+	root, best := "", ""
+	for candidate, module := range r.modules {
 		if spec == module || strings.HasPrefix(spec, module+"/") {
-			roots = append(roots, root)
+			if len(module) > len(best) || module == best && candidate < root {
+				root, best = candidate, module
+			}
 		}
 	}
-	if len(roots) == 0 {
-		return nil, nil // imports outside repository modules are external
+	if best == "" {
+		return nil, nil
 	}
-	sort.Slice(roots, func(i, j int) bool { return len(r.modules[roots[i]]) > len(r.modules[roots[j]]) })
-	root := roots[0]
-	suffix := strings.TrimPrefix(strings.TrimPrefix(spec, r.modules[root]), "/")
+	suffix := strings.TrimPrefix(strings.TrimPrefix(spec, best), "/")
+	if suffix != "" && !fs.ValidPath(suffix) {
+		return nil, nil
+	}
 	dir := path.Join(root, suffix)
-	for name := range r.files {
-		if path.Dir(name) == dir && Language(name) == "go" && !strings.HasSuffix(name, "_test.go") {
+	// Follow the target's module declaration, including repositories whose
+	// nested module uses a different import path from its enclosing module.
+	for owner := dir; owner != root && owner != "."; owner = path.Dir(owner) {
+		if _, nested := r.modules[owner]; nested {
+			return nil, nil
+		}
+	}
+	for _, name := range r.goFiles[dir] {
+		if !strings.HasSuffix(name, "_test.go") {
 			return []string{"package:" + dir}, nil
 		}
 	}

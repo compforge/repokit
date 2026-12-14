@@ -79,7 +79,7 @@ func (r *resolver) checkTSConfigs() {
 	}
 	var names []string
 	for name := range r.files {
-		if strings.HasPrefix(path.Base(name), "tsconfig") && strings.HasSuffix(name, ".json") && !ignoredDependency(name) {
+		if strings.HasPrefix(path.Base(name), "tsconfig") && strings.HasSuffix(name, ".json") {
 			names = append(names, name)
 		}
 	}

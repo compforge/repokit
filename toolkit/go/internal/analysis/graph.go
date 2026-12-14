@@ -45,7 +45,7 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int) (*Gra
 }
 
 // Graph builds from this retained capture without selecting or rereading repository contents.
-// +spec=Shared tooling tags exclude graph material before document budgets while the captured snapshot remains intact.
+// +spec=Shared tooling and dependency tags exclude graph material before document budgets while the captured snapshot remains intact.
 // +spec=Only source material is parsed for symbols; other documents remain context and recognized manifests supply metadata.
 // +link=repo://docs/view.md
 func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphSnapshot, error) {
@@ -117,7 +117,7 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 // BuildGraph exposes CodeGraph queries over the exact captured bytes.
 func (captured *CapturedSnapshot) BuildGraph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphResult, error) {
 	if opts.Admission == nil {
-		opts.Admission = &shared.AdmissionPolicy{ParseTags: []shared.Tag{shared.SourceTag}, ExcludedTags: []shared.Tag{shared.ToolingTag}}
+		opts.Admission = &shared.AdmissionPolicy{ParseTags: []shared.Tag{shared.SourceTag}, ExcludedTags: []shared.Tag{shared.ToolingTag, shared.DependencyTag}}
 	}
 	opts.MaxDocuments = maxDocuments
 	if opts.MaxDocumentBytes == 0 {

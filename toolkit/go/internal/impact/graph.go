@@ -2,7 +2,6 @@ package impact
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 )
@@ -31,16 +30,6 @@ func impactPaths(graphs []*codegraph.ImpactIndex, seeds []string, diagnostics bo
 		mergePaths(out, g.Reverse(seeds, kinds), version)
 	}
 	return out
-}
-
-func ignoredDependency(name string) bool {
-	for _, part := range strings.Split(name, "/") {
-		switch part {
-		case "node_modules", "vendor", ".venv", "venv", ".git":
-			return true
-		}
-	}
-	return false
 }
 
 func mergePaths(out map[string]impactPath, paths map[string]codegraph.Path, version string) {
