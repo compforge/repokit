@@ -34,7 +34,7 @@ func emptySelection() TestSelection {
 // +spec=Test recommendations use changed tests and direct use of changed declarations in a discovered test.
 // +why=A shortest impact path can be a module import even when a separate direct call exists.
 // +link=repo://docs/diff.md#test-discovery
-func recommendTests(ctx context.Context, req Request, changes []FileChange, graphs []*codegraph.Graph, tests []string) TestSelection {
+func recommendTests(ctx context.Context, req Request, changes []FileChange, graphs []*codegraph.ImpactIndex, tests []string) TestSelection {
 	selection := emptySelection()
 	candidates := make(map[string]bool, len(tests))
 	for _, test := range tests {
@@ -79,7 +79,7 @@ func recommendTests(ctx context.Context, req Request, changes []FileChange, grap
 	return selection
 }
 
-func directMatches(graph *codegraph.Graph, source, version string, symbols []codegraph.Symbol, candidates map[string]bool) []TestMatch {
+func directMatches(graph *codegraph.ImpactIndex, source, version string, symbols []codegraph.Symbol, candidates map[string]bool) []TestMatch {
 	var matches []TestMatch
 	for _, symbol := range symbols {
 		id := codegraph.SymbolID(source, symbol.QualifiedName)

@@ -46,6 +46,18 @@ Component 按最近父组件的根目录包含关系嵌套，缩进与连线表�
 每张卡片展示组件名称、语言、根目录、manifest、包工具及识别证据。目录归属决定这里的层级，
 组件之间的调用或依赖由 graph 表达。将 Component 独立成页，可以先读项目布局，避免组件卡片与代码节点争夺画布。
 
+### 选择观察层次
+
+Repository 页展示组件布局。选择 Explore component dependencies 查看[组件依赖](repository.md#component-graph)，
+也可以直接进入某个组件的目录范围。graph 页可独立选择 Components、Directories、Documents、Symbols 或 All facts。
+
+- Components 使用组件根目录作为端点，区分源码、清单和构建三类证据。目录详情会标出仓库根和组件根，两个角色可以重合。
+- Directories、Documents 使用同一快照的聚合依赖。选择边后可通过 View source evidence 回查原始操作。
+- Symbols 展示声明关系。All facts 还可查看使用位置、绑定和跨层结构，并按选中的节点类别聚合。
+
+从组件查看目录时，仅列出该组件拥有的目录。从目录查看文件时，范围覆盖其子树。从文件可直接查看其中的声明。
+点击范围标签可回到全仓同层视图。某一层查询超出预算时，Diagnostics 会记录缺口，其他可用层仍可浏览。
+
 ### graph：围绕画布组织阅读流程
 
 桌面布局如下；窄窗口下，详情区移动到图的下方，顶部工具栏允许换行。
@@ -95,10 +107,10 @@ Top 10 是独立的阅读视图。点击 Top 10 按钮进入，再次点击返�
 搜索在选中的 node kinds 内匹配名称与路径，更新左侧结果列表；选择结果后进入节点邻域。
 输入搜索词本身不裁剪画布。筛选决定候选图，改变关系类型或 confidence 会重算中心性。
 
-默认筛选为：
+All facts 使用以下默认筛选。单独选择某个层次时，默认启用该层的节点和关系类别。
 
 - Node kinds：Struct、Class、Interface；没有这些类型时选择 Function。
-- Relation kinds：calls、reads、writes、uses_type、captures、uses_resource、extends、implements。
+- Relation kinds：calls、reads、writes、uses_type、captures、uses_resource、extends、implements、overrides。
 - Evidence：所有 confidence 等级。
 - 材料范围：排除已标记的依赖、生成物、构建产物与测试夹具，以及 Go 测试文件和 test/tests/__tests__ 目录；可勾选包含这些材料。
 

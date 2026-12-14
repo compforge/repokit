@@ -13,13 +13,12 @@ import (
 // retains its test-selection and configuration-resolution policies.
 type sharedSourceResult struct {
 	Source
-	dependencies []Relation
-	parents      map[string]string
+	parents map[string]string
 }
 
 // projectSources visits the shared graph once, keeping source identities intact.
 // Repository imports remain consumer-owned; calls preserve both endpoint files.
-func projectSources(g *shared.Graph, report shared.BuildReport) map[string]sharedSourceResult {
+func projectSources(g *shared.Graph, index *ImpactIndex, enabled map[Kind]bool) map[string]sharedSourceResult {
 	results := map[string]sharedSourceResult{}
 	byID := map[string]shared.Node{}
 	nodes := g.Nodes()
@@ -35,6 +34,7 @@ func projectSources(g *shared.Graph, report shared.BuildReport) map[string]share
 		}
 		return nodes[i].ID < nodes[j].ID
 	})
+	report := g.Report()
 	for _, name := range report.Documents {
 		results[name] = sharedSourceResult{Source: Source{Language: Language(name), Symbols: []Symbol{}}, parents: map[string]string{}}
 	}
@@ -73,10 +73,10 @@ func projectSources(g *shared.Graph, report shared.BuildReport) map[string]share
 			}
 		}
 		// +spec=Projection preserves the semantic kind and proof of each dependency; occurrence bindings never become declaration dependencies.
-		if relation.Kind.IsDependency() {
+		if enabled[relation.Kind] && relation.Kind.IsDependency() {
 			fromID, toID := projectedEndpoint(from), projectedEndpoint(to)
 			if fromID != "" && toID != "" {
-				result.dependencies = append(result.dependencies, Relation{From: fromID, To: toID, Kind: relation.Kind,
+				index.AddRelation(Relation{From: fromID, To: toID, Kind: relation.Kind,
 					File: from.Location.Path, Line: relation.Location.Line, ID: relation.ID,
 					Location: relation.Location, Confidence: Confidence(relation.Confidence), Evidence: relation.Evidence})
 			}

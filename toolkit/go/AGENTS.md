@@ -38,7 +38,7 @@ internal/
 ├── diff/          # patch、变更行与 postimage
 ├── fragments/     # 源码片段拆分、分类和覆盖校验
 ├── impact/        # 影响策略、测试候选和缺口
-└── codegraph/     # 共享代码事实及仓库解析上下文
+└── codegraph/     # CodeGraph 构图上下文、分层查询和 Impact 反向索引
 ```
 
 ## 关键约定

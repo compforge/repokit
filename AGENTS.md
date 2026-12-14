@@ -30,6 +30,12 @@ PR、Comment 与本机分散位置的 clone、branch、worktree。RepoKit / repo
 
 ### 核心概念与职责
 
+RepoKit 从 **Repository、Component、Directory、Document、Symbol** 五个层次看待仓库。
+按任务选择从哪一层入手、需要查看哪些关系，以及何时切换到其他层次。
+CodeGraph 负责 Symbol、Document 和 Directory 三层的构图与查询。Repository 根和 Component 根是目录在当前快照中承担的工程角色，可以落在同一目录。
+RepoKit 根据仓库布局确定文件归属，聚合组件依赖，按 Component 组织构建和验证。module、package 的含义由各语言的声明和解析规则决定。
+详见[仓库的五个观察层次](docs/repository.md#仓库的五个观察层次)。
+
 | 概念或组件 | 身份、关系与职责 |
 |---|---|
 | Repository / Checkout | Repository 是 Forge 与仓库路径组成的稳定身份；Checkout 是本次读取或操作的本地工作区。同仓可以有多个 clone/worktree，目录位置不进入公共仓库身份；无法确定远端身份时保持未知。 |

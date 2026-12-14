@@ -94,7 +94,7 @@ func Analyze(ctx context.Context, req Request) (Result, error) {
 		r.Changes = append(r.Changes, FileChange{Change: c, Before: changedSymbols(before.Symbols, c.Hunks, true), After: changedSymbols(after.Symbols, c.Hunks, false)})
 	}
 	r.SourceFiles = unique(r.SourceFiles)
-	graphs := []*codegraph.Graph{builds[0].Graph, builds[1].Graph}
+	graphs := []*codegraph.ImpactIndex{builds[0].Index, builds[1].Index}
 	gaps := skippedGaps(req)
 	for _, c := range req.Changes {
 		oldName := c.Path
@@ -225,7 +225,7 @@ func ValidateDirs(dirs []string) ([]string, error) {
 
 // A supplied resource with a proven incoming reference has modeled dependents.
 // Unknown paths remain separate CodeGraph diagnostics; names alone prove nothing.
-func referencedResource(graphs []*codegraph.Graph, name string) bool {
+func referencedResource(graphs []*codegraph.ImpactIndex, name string) bool {
 	for _, g := range graphs {
 		for _, edge := range g.Incoming(name) {
 			if edge.Kind == codegraph.UsesResource {

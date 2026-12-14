@@ -24,8 +24,8 @@ func pythonGraph(t *testing.T, source string, extra map[string]string) BuildResu
 
 func pythonFileEdges(built BuildResult) []Relation {
 	var out []Relation
-	for _, edge := range built.Graph.Outgoing("entry.py") {
-		if built.Graph.Nodes[edge.To].Kind == "file" && strings.HasSuffix(edge.To, ".py") {
+	for _, edge := range built.Index.Outgoing("entry.py") {
+		if built.Index.Nodes[edge.To].Kind == "file" && strings.HasSuffix(edge.To, ".py") {
 			out = append(out, edge)
 		}
 	}
@@ -78,7 +78,7 @@ func TestPythonBranchesAndDeferredBodiesDoNotInventContext(t *testing.T) {
 				t.Fatalf("invented definite relation for %q: %+v", body, edge)
 			}
 		}
-		if _, ok := built.Graph.Reverse([]string{"one/dep.py"}, []Kind{Imports})["entry.py"]; !ok {
+		if _, ok := built.Index.Reverse([]string{"one/dep.py"}, []Kind{Imports})["entry.py"]; !ok {
 			t.Fatal("inferred route omitted from recommendation")
 		}
 	}
@@ -174,7 +174,7 @@ func TestPythonCacheDoesNotReuseAnotherFilesContext(t *testing.T) {
 			t.Fatal(err)
 		}
 		expected := strings.Replace(name, "entry", "dep", 1)
-		if _, ok := built.Graph.Reverse([]string{expected}, []Kind{Imports})[name]; !ok {
+		if _, ok := built.Index.Reverse([]string{expected}, []Kind{Imports})[name]; !ok {
 			t.Fatalf("wrong context: %+v", built)
 		}
 		if !slices.Contains(built.ParsedFiles, expected) || len(built.ParsedFiles) != 2 {

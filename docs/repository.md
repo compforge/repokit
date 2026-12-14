@@ -8,6 +8,45 @@ Forge、Repository、Component 和 Product 的身份复用 common；`ComponentBi
 与本次解析的目录、产品关联和工具证据，不另造同名身份类型。一个 Product 可以使用多个 Component，
 一个 Component 也可以服务多个 Product；RepoKit 不从本地布局推断这类关系。
 
+## 仓库的五个观察层次
+
+同一个仓库可以从 Repository、Component、Directory、Document 和 Symbol 五个层次观察。
+从哪一层开始、接下来查看什么，取决于要回答的问题。
+
+- 了解仓库的工程结构，可以先看 Repository 包含哪些 Component，再查看感兴趣的组件覆盖哪些目录。
+- 确定一个文件改动后要验证哪个组件，可以直接按 Document 的路径查找所属 Component。
+- 追踪函数调用，可以始终在 Symbol 层沿调用关系查询。要了解调用跨越了哪些文件或目录，再查看 Document 或 Directory 层的依赖。
+
+[CodeGraph](codegraph.md) 提供 Symbol、Document 和 Directory 三层图。一个源码文件对应一个 Document，Directory 按路径组织文件。
+RepoKit 根据同一版本的仓库布局识别 Component。文件归属路径匹配最深的 Component，未匹配的文件仍属于 Repository。
+
+例如，`repokit.SplitDiff` 调用 `analysis.SplitDiff`，从 `toolkit/go/fragments.go` 跨到
+`toolkit/go/internal/analysis/fragments.go`。这次调用跨文件、跨目录，两个文件都归属
+`toolkit/go`，因此在 Component 层只涉及一个构建和验证单元。
+
+### 目录的工程角色
+
+Repository 在当前快照中的根目录是 `.`，Component 的根目录由布局识别。根目录可以同时承担这两个角色。
+嵌套组件各自拥有文件，父子目录关系本身不能证明两个组件之间存在依赖。Repository 的远端身份仍由 Forge 与仓库路径确定。
+
+语言也会赋予目录特定含义。例如，Go 的 `go.mod` 声明 module 路径，同一目录中的源码通过 package 声明参与编译。
+Python 的包还受导入路径和命名空间规则影响。分析这类关系时，使用对应语言的语义和仓库解析上下文。
+
+### Component Graph
+
+Go API `repokit.Graph` 返回的 `GraphSnapshot.Components` 包含所有已识别组件，包括没有依赖的组件。
+`ComponentDependencies` 按使用方根目录、提供方根目录和关系类别聚合直接依赖。每条边的 `evidence` 保留两端文件路径和相应证据。
+
+| 类别 | 当前采用的证据 |
+|---|---|
+| `source` | CodeGraph 的 Document 依赖。分别查找两个文件的最深组件，保留原始关系 ID |
+| `manifest` | Go `require` 或 JavaScript `workspace:` 依赖的名称与同生态中唯一的组件声明匹配 |
+| `build` | Makefile 的 `build` 目标直接列出的、可定位到其他组件的字面量前置文件 |
+
+同组件和无归属的文件关系保留在细粒度视图。声明匹配说明存在工程依赖意图，实际构建选中的版本仍取决于工具链和环境。
+构建前置文件只读取已捕获的文本，动态变量、递归 make 与命令配方不参与推断。
+各类依赖受快照材料范围限制，查看缺口时结合 `Diagnostics`。组件图用于解释关系，Impact 仍按变更文件归属选择生产组件。
+
 ## 基础内容视图
 
 `repocli tree` / Go `Tree` / Python、TypeScript `tree` 返回目录、文件及已知文件角色。

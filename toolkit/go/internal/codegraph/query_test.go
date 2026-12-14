@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func mustQuery(t *testing.T, g *Graph, seeds, candidates []string, kinds []Kind) QueryResult {
+func mustQuery(t *testing.T, g *ImpactIndex, seeds, candidates []string, kinds []Kind) QueryResult {
 	t.Helper()
 	result, err := g.Query(context.Background(), seeds, candidates, kinds)
 	if err != nil {
@@ -33,7 +33,7 @@ func (c *cancelAfterChecks) Err() error {
 }
 
 func TestQueryCancelsDuringTraversal(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	for i := 0; i < 100; i++ {
 		g.AddRelation(Relation{From: fmt.Sprint(i + 1), To: fmt.Sprint(i), Kind: Imports})
 	}
@@ -47,7 +47,7 @@ func TestQueryCancelsDuringTraversal(t *testing.T) {
 }
 
 func TestQueryKnownTargetsAndConfidence(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Imports, Confidence: Weak, Basis: "catalog"})
 	g.AddRelation(Relation{From: "test", To: "bridge", Kind: Imports})
 	g.AddRelation(Relation{From: "bridge", To: "test", Kind: Imports}) // cycle
@@ -73,7 +73,7 @@ func TestQueryKnownTargetsAndConfidence(t *testing.T) {
 }
 
 func TestQueryDoesNotInferOwnership(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	seed := SymbolID("a.ts", "a")
 	caller := SymbolID("b.ts", "b")
 	g.AddRelation(Relation{From: caller, To: seed, Kind: Calls, Confidence: Strong})
@@ -91,10 +91,10 @@ func TestUnknownCallTargetsAreOmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(built.Diagnostics) != 0 || len(built.Graph.Outgoing(SymbolID("api.ts", "wrapper"))) != 0 {
+	if len(built.Diagnostics) != 0 || len(built.Index.Outgoing(SymbolID("api.ts", "wrapper"))) != 0 {
 		t.Fatal(built)
 	}
-	if _, ok := built.Graph.Nodes[SymbolID("api.ts", "target")]; !ok {
+	if _, ok := built.Index.Nodes[SymbolID("api.ts", "target")]; !ok {
 		t.Fatal("lost declaration")
 	}
 }
@@ -110,14 +110,14 @@ func TestAmbiguousTargetExpansionLimitIsReported(t *testing.T) {
 	if len(built.Diagnostics) == 0 || built.Diagnostics[0].Code != "expansion_limit" {
 		t.Fatal(built)
 	}
-	q := mustQuery(t, built.Graph, []string{"seed.ts"}, []string{"client.ts"}, []Kind{Imports})
+	q := mustQuery(t, built.Index, []string{"seed.ts"}, []string{"client.ts"}, []Kind{Imports})
 	if len(q.Paths) != 0 {
 		t.Fatal("invented unexpanded dependency", q)
 	}
 }
 
 func BenchmarkQueryLargeGraph(b *testing.B) {
-	g := New()
+	g := NewImpactIndex()
 	candidates := []string{}
 	for i := 0; i < 33559; i++ {
 		name := fmt.Sprint(i)
@@ -152,10 +152,10 @@ func TestConfigResourcesAreNotSourceCatalog(t *testing.T) {
 	if len(built.Diagnostics) != 0 || !slices.Equal(built.ParsedFiles, []string{"client.ts"}) {
 		t.Fatalf("%+v", built)
 	}
-	if _, ok := built.Graph.Nodes["child/hidden.ts"]; ok {
+	if _, ok := built.Index.Nodes["child/hidden.ts"]; ok {
 		t.Fatal("resource became source")
 	}
-	if len(built.Graph.Outgoing("tsconfig.json")) != 1 {
+	if len(built.Index.Outgoing("tsconfig.json")) != 1 {
 		t.Fatal("missing captured extends relation")
 	}
 	delete(req.Resources, "child/tsconfig.json")
@@ -182,7 +182,7 @@ func TestQueryMultipleSeedsAndStablePaths(t *testing.T) {
 		{From: "a", To: "seed-a", Kind: Imports, Confidence: Weak},
 		{From: "b", To: "seed-b", Kind: Imports},
 	}
-	a, b := New(), New()
+	a, b := NewImpactIndex(), NewImpactIndex()
 	for i, edge := range edges {
 		a.AddRelation(edge)
 		b.AddRelation(edges[len(edges)-1-i])
@@ -191,5 +191,36 @@ func TestQueryMultipleSeedsAndStablePaths(t *testing.T) {
 	y := mustQuery(t, b, []string{"seed-a", "seed-b"}, []string{"test"}, []Kind{Imports})
 	if !reflect.DeepEqual(x, y) || !slices.Equal(x.Paths["test"].Nodes, []string{"test", "b", "seed-b"}) {
 		t.Fatalf("%+v != %+v", x, y)
+	}
+}
+
+// +case:id=impact_mixed_seeds,expect=File dependencies never bridge unrelated declarations in a simultaneous symbol query.
+func TestMixedDocumentAndSymbolSeeds(t *testing.T) {
+	files := map[string][]byte{
+		"target.go":      []byte("package sample\nfunc Target(){}\nfunc Other(){}"),
+		"caller.go":      []byte("package sample\nfunc Caller(){Target()}"),
+		"independent.go": []byte("package sample\nfunc Independent(){}"),
+	}
+	kinds := []Kind{DependsOn, Calls, Contains}
+	built, err := Build(t.Context(), BuildRequest{BuildOptions: BuildOptions{Files: files, Kinds: kinds, MaxFiles: 3}, FilesToExpand: []string{"caller.go", "target.go", "independent.go"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := []string{"caller.go"}
+	whole, err := built.Query(t.Context(), []string{"target.go"}, candidates, kinds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := whole.Paths["caller.go"]
+	if len(path.Relations) != 1 || path.Relations[0].Kind != Calls || !slices.Contains(path.Relations[0].SourceRelationIDs, path.Relations[0].ID) {
+		t.Fatalf("file call evidence: %+v", path)
+	}
+	mixed, err := built.Query(t.Context(), []string{SymbolID("target.go", "Other"), "independent.go"}, candidates, kinds)
+	if err != nil || len(mixed.Paths) > 0 {
+		t.Fatalf("unrelated edits widened: %+v, %v", mixed, err)
+	}
+	fine, err := built.Query(t.Context(), []string{SymbolID("target.go", "Target")}, candidates, kinds)
+	if err != nil || len(fine.Paths["caller.go"].Relations) != 2 {
+		t.Fatalf("lost symbol chain: %+v, %v", fine, err)
 	}
 }

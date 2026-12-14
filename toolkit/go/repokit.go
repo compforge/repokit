@@ -73,6 +73,10 @@ type ImpactSummary = project.ImpactSummary
 // Its data is caller-owned and should be treated as read-only.
 type GraphSnapshot = analysis.GraphSnapshot
 
+// ComponentDependency joins two component roots in a GraphSnapshot.
+type ComponentDependency = analysis.ComponentDependency
+type ComponentEvidence = analysis.ComponentEvidence
+
 // Inspect reads the Git file catalog and organization metadata without capturing
 // source bytes, computing a digest or building a graph.
 func Inspect(ctx context.Context, req InputRequest) (InspectReport, error) {

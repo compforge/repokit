@@ -39,7 +39,7 @@ type Uncertainty struct {
 	TestFiles       []string                 `json:"-"`
 }
 
-func boundGap(graphs []*codegraph.Graph, issue gap, req Request, tests []string) Uncertainty {
+func boundGap(graphs []*codegraph.ImpactIndex, issue gap, req Request, tests []string) Uncertainty {
 	u := Uncertainty{Reason: issue.reason, Path: issue.path, Message: issue.message, Version: issue.version, Relation: issue.relation, Line: issue.line, Scope: "dependency", TestFiles: []string{}}
 	var seeds []string
 	if issue.path != "" {
@@ -85,7 +85,7 @@ func boundGap(graphs []*codegraph.Graph, issue gap, req Request, tests []string)
 	return u
 }
 
-func (r *Result) selectTests(ctx context.Context, graphs []*codegraph.Graph, builds []codegraph.BuildResult, req Request, tests []string, gaps []gap) error {
+func (r *Result) selectTests(ctx context.Context, graphs []*codegraph.ImpactIndex, builds []codegraph.BuildResult, req Request, tests []string, gaps []gap) error {
 	ref, _ := timeline.StageFromContext(ctx)
 	routes := map[string]impactPath{}
 	for index, built := range builds {
@@ -102,7 +102,7 @@ func (r *Result) selectTests(ctx context.Context, graphs []*codegraph.Graph, bui
 			}
 		}
 		candidates := []string{}
-		for id, node := range built.Graph.Nodes {
+		for id, node := range built.Index.Nodes {
 			if node.Kind == "file" {
 				if _, exists := req.After[id]; exists {
 					candidates = append(candidates, id)
@@ -113,7 +113,7 @@ func (r *Result) selectTests(ctx context.Context, graphs []*codegraph.Graph, bui
 		queryCtx, stage := observation.Begin(ctx, ref.TimelineID, "query."+version, timeline.WithParent(ref.StageID))
 		query, err := built.Query(queryCtx, seeds, candidates, impactKinds)
 		stage.End(err, timeline.WithEndAttributes(
-			timeline.Attribute{Key: "nodes", Value: len(built.Graph.Nodes)},
+			timeline.Attribute{Key: "nodes", Value: len(built.Index.Nodes)},
 			timeline.Attribute{Key: "diagnostics", Value: len(built.Diagnostics)},
 			timeline.Attribute{Key: "candidates", Value: len(candidates)}))
 		if err != nil {

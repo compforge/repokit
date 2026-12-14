@@ -78,7 +78,7 @@ func TestWorksetRetainsContextAndOnlyExpandsAllowedSources(t *testing.T) {
 			}
 			boundary = true
 		}
-		if !boundary || len(built.Graph.Outgoing("lib/tsconfig.json")) == 0 {
+		if !boundary || len(built.Index.Incoming("tsconfig.base.json")) == 0 {
 			t.Fatal("lost source boundary or inherited configuration")
 		}
 	}

@@ -13,11 +13,11 @@ type impactPath struct {
 	Seed    Seed
 }
 
-var impactKinds = []codegraph.Kind{codegraph.Imports, codegraph.Calls, codegraph.Reads, codegraph.Writes, codegraph.UsesType, codegraph.Captures, codegraph.UsesResource, codegraph.Aliases, codegraph.Extends, codegraph.Implements, codegraph.Reexports, codegraph.PackageMember, codegraph.ConfigExtends, codegraph.Contains}
+var impactKinds = []codegraph.Kind{codegraph.Imports, codegraph.Calls, codegraph.Reads, codegraph.Writes, codegraph.UsesType, codegraph.Captures, codegraph.UsesResource, codegraph.Aliases, codegraph.Extends, codegraph.Implements, codegraph.Overrides, codegraph.DependsOn, codegraph.Reexports, codegraph.PackageMember, codegraph.ConfigExtends, codegraph.Contains}
 
 // Each version is traversed independently. Unioning edges first could invent a
 // path whose first half existed only before and second half only after the diff.
-func impactPaths(graphs []*codegraph.Graph, seeds []string, diagnostics bool) map[string]impactPath {
+func impactPaths(graphs []*codegraph.ImpactIndex, seeds []string, diagnostics bool) map[string]impactPath {
 	kinds := slices.Clone(impactKinds)
 	if diagnostics {
 		kinds = append(kinds, codegraph.ConfigScope)

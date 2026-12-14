@@ -27,7 +27,7 @@ func TestResourceRootCompletesReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := b.Result()
-	if len(current.Graph.Incoming("page.html")) != 1 || len(old.Graph.Incoming("page.html")) != 0 {
+	if len(current.Index.Incoming("page.html")) != 1 || len(old.Index.Incoming("page.html")) != 0 {
 		t.Fatal("invalid publication")
 	}
 	if !slices.Equal(current.ParsedFiles, []string{"view.ts"}) {

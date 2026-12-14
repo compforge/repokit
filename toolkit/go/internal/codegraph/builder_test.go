@@ -16,7 +16,7 @@ func TestBuilderStartsEmptyAndAddsCandidateClosures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result := builder.Result(); len(result.Graph.Nodes) != 0 || len(result.ParsedFiles) != 0 {
+	if result := builder.Result(); len(result.Index.Nodes) != 0 || len(result.ParsedFiles) != 0 {
 		t.Fatal("construction parsed source")
 	}
 	if err := builder.Add(context.Background(), "test.ts"); err != nil {
@@ -88,10 +88,10 @@ func TestBuilderBatchPreservesCrossFileCallEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, exists := built.Graph.Nodes[SymbolID("b.go", "Target")]; exists {
+	if _, exists := built.Index.Nodes[SymbolID("b.go", "Target")]; exists {
 		t.Fatal("cross-file shared call created a false local declaration")
 	}
-	calls := built.Graph.Outgoing(SymbolID("b.go", "Caller"))
+	calls := built.Index.Outgoing(SymbolID("b.go", "Caller"))
 	if len(calls) != 1 || calls[0].To != SymbolID("a.go", "Target") || calls[0].ID == "" || calls[0].Confidence != Exact || len(calls[0].Evidence) == 0 {
 		t.Fatalf("lost cross-file call evidence: %+v", calls)
 	}

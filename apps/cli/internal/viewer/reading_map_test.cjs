@@ -51,3 +51,40 @@ test("semantic use kinds count neighbors while occurrence bindings do not", () =
   const navigation = build(nodes, [edge("use", "A", "occurs_in"), edge("use", "B", "binds_to")], kinds, () => true);
   assert.equal(navigation.metrics.get("A").neighbors.size, 0);
 });
+
+const project = runInNewContext(readFileSync(join(__dirname, "static/reading-map.js"), "utf8") + "\n graphAtLevel;");
+test("directory roles and level changes preserve the original proofs", () => {
+  const snapshot = {
+    nodes: [
+      {id:"root", kind:"Directory",path:"."}, {id:"child", kind:"Directory",path:"lib"},
+      {id:"a",kind:"Document",path:"a.ts"}, {id:"b",kind:"Document",path:"lib/b.ts"},
+      node("A","Function","a.ts"),node("B","Function","lib/b.ts"),
+    ],
+    components: [{root:"."},{root:"lib"},{root:"isolated"}],
+    symbolIds:["A","B"],
+    relations:[{...edge("A","B","calls"),id:"call"},edge("child","root","in_directory")],
+    documentDependencies:[{...edge("a","b","depends_on"),sourceRelationIds:["call"]}],
+    directoryDependencies:[{...edge("root","child","depends_on"),sourceRelationIds:["call"]}],
+    componentDependencies:[{source:".",target:"lib",kind:"source",evidence:[
+      {path:"a.ts",targetPath:"lib/b.ts",sourceRelationIds:["call"],confidence:"scoped"},
+    ]}],
+  };
+  const components = project(snapshot,"Component");
+  assert.equal(components.nodes.length,3);
+  assert.equal(components.relations[0].source,"root");
+  assert.equal(components.relations[0].confidence,"scoped");
+  assert.equal(components.relations[0].sourceRelationIds[0],"call");
+  const dirs = project(snapshot,"Directory");
+  assert.equal(dirs.relations.length,2);
+  assert.equal(project(snapshot,"Directory",components.nodes[0]).nodes.length,1);
+  const docs = project(snapshot,"Document",dirs.nodes[1]);
+  assert.equal(docs.nodes.length,1);
+  assert.equal(docs.nodes[0].id,"b");
+  assert.equal(docs.relations.length,0);
+  const symbols = project(snapshot,"Symbol",docs.nodes[0]);
+  assert.equal(symbols.nodes[0].id,"B");
+  assert.equal(project(snapshot,"Symbol").relations[0].kind,"calls");
+  const files = project(snapshot,"Document");
+  const map = build(files.nodes,files.relations,new Set(["Document"]),()=>true,false,false);
+  assert.equal(map.metrics.get("a").outgoing.size,1);
+});

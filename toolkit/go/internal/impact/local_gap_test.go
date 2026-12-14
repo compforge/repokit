@@ -31,12 +31,12 @@ func TestLocalDeclarationGapContract(t *testing.T) {
 			}
 		}
 	}
-	g := codegraph.New()
+	g := codegraph.NewImpactIndex()
 	g.AddRelation(codegraph.Relation{From: "tests/value.test.ts", To: "value.ts", Kind: codegraph.Imports})
 	r := Result{Scope: "focused", Seeds: []Seed{{ID: "value.ts", Path: "value.ts", Version: "before"}, {ID: "value.ts", Path: "value.ts", Version: "after"}}}
-	build := codegraph.BuildResult{Graph: g, Diagnostics: []codegraph.Diagnostic{diagnostic}}
+	build := codegraph.BuildResult{Index: g, Diagnostics: []codegraph.Diagnostic{diagnostic}}
 	req := Request{After: map[string][]byte{"value.ts": {}, "tests/value.test.ts": {}}, TestDirs: []string{"tests"}}
-	if err := r.selectTests(context.Background(), []*codegraph.Graph{g, g}, []codegraph.BuildResult{build, build}, req, []string{"tests/value.test.ts"}, nil); err != nil {
+	if err := r.selectTests(context.Background(), []*codegraph.ImpactIndex{g, g}, []codegraph.BuildResult{build, build}, req, []string{"tests/value.test.ts"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if r.Scope != "focused" || len(r.FallbackReasons) != 0 || len(r.Observations) != 2 || !slices.Equal(r.TestFiles, []string{"tests/value.test.ts"}) {
