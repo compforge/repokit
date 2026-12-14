@@ -14,11 +14,13 @@ import (
 	"time"
 )
 
+const maintenanceBudget = 5 * time.Second
+
 type EnsureOptions struct {
 	state.EnsureWorktreeOptions
 	Prepare bool
-	// Timeout bounds creation/preparation together, then each worktree's maintenance independently.
-	// Zero uses only the caller context.
+	// Timeout bounds creation/preparation together and each maintenance candidate.
+	// The automatic sweep also has a separate budget, even with a zero Timeout.
 	Timeout time.Duration
 	// ProtectedPaths includes the invoking checkout when it differs from repo.
 	ProtectedPaths []string
@@ -72,12 +74,14 @@ func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (repo
 			start := time.Now()
 			protected := append([]string{info.Root, report.Checkout}, options.ProtectedPaths...)
 			maintenance, maintenanceErr := state.CleanWorktrees(ctx, info.Root, state.WorktreeCleanOptions{
-				Home: options.Home, Timeout: options.Timeout, ProtectedPaths: protected, SkipBusy: true,
+				Home: options.Home, Timeout: options.Timeout, ProtectedPaths: protected, SkipBusy: true, AutomaticBudget: maintenanceBudget,
 			})
 			report.Maintenance = &maintenance
 			report.Phases = append(report.Phases, state.WorktreePhase{Name: "maintenance", DurationSeconds: time.Since(start).Seconds()})
 			warnings := append([]string{}, maintenance.Errors...)
-			if maintenanceErr != nil {
+			if errors.Is(maintenanceErr, context.DeadlineExceeded) && ctx.Err() == nil {
+				warnings = append(warnings, "automatic maintenance budget exhausted; run repocli worktree clean for remaining work")
+			} else if maintenanceErr != nil {
 				warnings = append(warnings, maintenanceErr.Error())
 			}
 			for _, message := range warnings {

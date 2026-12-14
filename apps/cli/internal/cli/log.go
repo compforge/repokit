@@ -127,6 +127,18 @@ func (run *commandLog) finish(result commandResult, code int, err error) {
 		for _, phase := range report.Phases {
 			fields = append(fields, phase.Name+"_seconds", phase.DurationSeconds)
 		}
+		if m := report.Maintenance; m != nil {
+			var removal, release float64
+			for _, action := range m.Actions {
+				switch action.Action {
+				case "remove_worktree":
+					removal += action.DurationSeconds
+				case "release_environment", "inspect_environment":
+					release += action.DurationSeconds
+				}
+			}
+			fields = append(fields, "remove_worktree_seconds", removal, "release_environment_seconds", release)
+		}
 	}
 	if report, ok := result.Data.(state.CleanReport); ok {
 		timings := slices.Clone(report.RepositoryTimings)

@@ -123,7 +123,10 @@ func EnsureWorktree(ctx context.Context, repo, path string, options EnsureWorktr
 		}
 	}
 	start = time.Now()
-	_, err = Observe(ctx, report.Checkout, options.Home, false)
+	// +why=Ensure changes one branch. Publishing unrelated observations rewrites every branch record under the topology lock.
+	if err = RecordAccess(ctx, report.Checkout, options.Home); err == nil {
+		_, err = observeBranch(ctx, report.Checkout, options.Home, false, &report.Branch)
+	}
 	report.measure("observe", start)
 	if err != nil {
 		report.warn("state.observation_unavailable", err)

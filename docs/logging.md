@@ -16,7 +16,10 @@ Readable `slog` records are prefixed with `[repocli]` and appended to
   operation `outcome`. A delivery failure can have a nonzero exit code after a successful operation.
 - For `worktree ensure`, the terminal record includes `worktree_action` and the elapsed
   seconds for each observed checkout phase, such as `lock_wait_seconds`, `base_seconds`
-  and `maintenance_seconds`. Reuse omits the maintenance phase.
+  and `maintenance_seconds`. When maintenance runs, `remove_worktree_seconds` and
+  `release_environment_seconds` sum the recorded action durations for each tier,
+  including eligibility checks and failed environment inspections. Inventory and
+  reconciliation also contribute to overall maintenance time. Reuse omits these fields.
 - The terminal record includes `error_code` for a structured error and at most one optional
   `hint`. The error hint takes precedence over the command result hint. Commands choose short
   hints that identify an observed limitation and a next step.

@@ -45,7 +45,7 @@ confirmed 后的创建时间记录或状态发布失败放在 diagnostics，不�
 `worktree.bin_not_ready`。命令记录可用的 error code、checkout 确认状态与依赖就绪状态；
 Bin 记录 manager、action、错误码、安装器退出码及可识别的原因。需要安装器原始输出时，传
 `--output <path>` 保存完整 JSON 结果，失败日志的 `result_path` 指向成功导出的文件。
-状态发布在释放 Git lease 后执行，避免与 cleanup 的锁顺序冲突。
+状态发布在释放 Git lease 后执行，避免与 cleanup 的锁顺序冲突。ensure 只刷新目标分支及其 checkout 的观测。
 
 `cost.phases` 报告 inspect、lock_wait、inventory、branch、base、create、verify、record、observe
 中实际发生的阶段。`ensure` 不隐式安装依赖；调用方决定是否继续运行 `depot prepare` 和验证。
@@ -198,12 +198,18 @@ and `resumed` (existing branch) add a checkout. After optional preparation, Go `
 synchronously applies the same clone-local retention tiers as explicit cleanup. `reused` skips
 maintenance even with `--prepare` and omits the maintenance report and timing. The source
 checkout, ensured checkout and invoking directory are protected, including their environments.
-Maintenance only affects the selected clone and reconciles removed checkout registrations.
+Maintenance only affects the selected clone. If all registered linked checkouts fit inside
+`max_prepared`, automatic maintenance returns after reading the Git inventory. Explicit cleanup
+still checks protections and stale registrations. Releasing only Bins leaves Git topology unchanged.
 
 Creation and preparation release their leases before maintenance acquires the topology lease.
 A busy lifecycle lock skips maintenance immediately. The command's `--timeout` bounds creation and
-preparation together, then applies independently to each worktree during maintenance. Caller
-cancellation still stops the operation. No background task or scheduling state is created.
+preparation together, then applies independently to each worktree during maintenance.
+Automatic maintenance has a separate five-second budget for the whole sweep. On expiry,
+the command warns and keeps confirmed actions. A Depot release interrupted between entries
+keeps its recovery journal. An already started Git removal retains its original timeout and
+can finish beyond the sweep budget. Caller cancellation still applies. Run
+`repocli worktree clean --repo <repository>` to continue. No background task is created.
 
 When maintenance runs, the ensure report includes `maintenance`, its actions and errors, plus a maintenance cost phase.
 Maintenance failure adds warning diagnostics without changing confirmed checkout or preparation

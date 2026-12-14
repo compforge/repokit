@@ -21,6 +21,8 @@ func newEnsureCommand(opts *cmdutil.Options) *cobra.Command {
 
 To limit disk use, adding a checkout (created or resumed) applies this clone's retention policy after optional preparation. Reusing an existing checkout skips maintenance. By creation time, the newest max_prepared worktrees (default 3) remain intact. Older worktrees through max_count (default 10) release their owned Depot dependencies. Eligible worktrees beyond max_count are removed.
 
+Automatic maintenance has a separate 5s budget. An in-flight Git removal can finish beyond it. Run worktree clean to continue incomplete cleanup.
+
 Removal includes uncommitted, untracked and ignored files. Local branches and commits remain. The invoking and ensured checkouts and explicitly locked worktrees are protected. Maintenance warnings leave the confirmed checkout in place.`, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		if !cmd.Flag("repo").Changed || opts.Repository == "" {
 			return errors.New("--repo is required")
