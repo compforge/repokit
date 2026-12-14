@@ -18,8 +18,8 @@ func TestValidationDefaultComponentInputs(t *testing.T) {
 	writeValidationFile(t, root, "go/go.mod", "module example.test/core\n\ngo 1.24\n")
 	writeValidationFile(t, root, "go/Makefile", "lint:\n\t@echo run >> runs.out\n")
 	writeValidationFile(t, root, "go/code.go", "package core\n")
-	writeValidationFile(t, root, "go-extra/nested/pyproject.toml", "[project]\nname='nested'\nversion='0.1.0'\n")
-	writeValidationFile(t, root, "go-extra/nested/code.py", "pass\n")
+	writeValidationFile(t, root, "go/nested/pyproject.toml", "[project]\nname='nested'\nversion='0.1.0'\n")
+	writeValidationFile(t, root, "go/nested/code.py", "pass\n")
 	writeValidationFile(t, root, "python/pyproject.toml", "[project]\nname='python'\nversion='0.1.0'\n")
 	writeValidationFile(t, root, "python/uv.lock", "")
 	writeValidationFile(t, root, "python/code.py", "pass\n")
@@ -38,11 +38,11 @@ func TestValidationDefaultComponentInputs(t *testing.T) {
 		return check
 	}
 	first := run(false)
-	if len(first.DepotWitnesses) != 0 || slices.Contains(first.InputFiles, "python/code.py") || slices.Contains(first.InputFiles, "go-extra/nested/code.py") {
+	if len(first.DepotWitnesses) != 0 || slices.Contains(first.InputFiles, "python/code.py") || slices.Contains(first.InputFiles, "go/nested/code.py") {
 		t.Fatalf("unrelated inputs: %+v", first)
 	}
 	writeValidationFile(t, root, "python/code.py", "# unrelated\n")
-	writeValidationFile(t, root, "go-extra/nested/code.py", "# independent nested Component\n")
+	writeValidationFile(t, root, "go/nested/code.py", "# independent nested Component\n")
 	writeValidationFile(t, root, "web/node_modules/installed", "present")
 	run(true)
 	if err := os.RemoveAll(filepath.Join(root, "web/node_modules")); err != nil {

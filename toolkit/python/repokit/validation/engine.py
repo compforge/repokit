@@ -251,20 +251,17 @@ def plan_validation(
                 contracts[component.root] = MakeContract()
         return contracts[component.root]
 
-    # Compute ancestors before filtering so an explicit parent cannot become a leaf.
-    parents = {p.as_posix() for name in known for p in Path(name).parents}
     for component in layout.components:
         if selected is not None and component.root not in selected:
             continue
         if files and component.root not in files_by_component:
             continue
-        non_leaf = component.root in parents
-        contract = MakeContract() if non_leaf else makefile(component)
+        contract = makefile(component)
         for check in names:
             candidates = tuple(files_by_component.get(component.root, ()))
             scope, reason = "full", "full Component check"
             incremental_test = False
-            if impact is not None and not non_leaf:
+            if impact is not None:
                 group = _impact_component(impact, component.root)
                 counts = group.get("affectedFileCounts")
                 if not isinstance(counts, dict) or any(
@@ -283,9 +280,12 @@ def plan_validation(
                 relevant = any(counts.get(tag, 0) > 0 for tag in tags)
                 if incremental_test and "test" in tags:
                     relevant = True
-                if not relevant or (incremental and not candidates):
+                no_changes = "changedFiles" in group and not _strings(group["changedFiles"])
+                if no_changes or not relevant or (incremental and not candidates):
                     reason = "no selected validation tags"
-                    if incremental and not candidates:
+                    if no_changes:
+                        reason = "Component has no direct changes"
+                    elif incremental and not candidates:
                         reason = (
                             "no directly matched test files"
                             if incremental_test
@@ -307,11 +307,7 @@ def plan_validation(
                     continue
                 reason = "affected Component; canonical full check"
             target = contract.target(check)
-            missing_reason = (
-                "non-leaf Component"
-                if non_leaf
-                else f"Makefile does not declare a supported {check} target"
-            )
+            missing_reason = f"Makefile does not declare a supported {check} target"
             if not target:
                 _append_check(
                     groups,

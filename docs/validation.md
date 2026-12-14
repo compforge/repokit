@@ -214,16 +214,17 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 无法安全读取或解析 Makefile 仍报告错误。没有检查需要比较时，省略基线查找、diff 和 impact，
 即使显式传入 `--base` 也不解析该 revision。
 
+增量验证按每个变更文件在对应版本的最深归属选取 Component（`changedFiles`）。[Component Graph](repository.md#component-graph) 的依赖、受影响文件和推荐测试可以解释影响范围，不能单独触发其他组件的 Makefile。检查在选中的组件内按各自的规则选择文件。
+
+例如，`app` 和 `app/tests/e2e` 都是组件。仅修改后者时只检查后者，缺少 Makefile 或 target 也不向上回退。同时修改 `app/main.go` 时两个组件分别检查。根组件直接拥有的文件有变更时，同样参与检查。
+
 - 增量 lint 只需要变更的源码和测试文件。没有显式指定 Component 的增量 build 按变更文件在前后版本的归属选择 Component，删除和重命名也参与选择。
 - 增量 test 需要推荐测试，增量 format 沿用受影响文件范围。这两类检查需要 impact，同轮的 lint 和 build 复用其中的变更信息。
 - 只有实际执行影响分析或调用方传入已有报告时，计划和结果才包含 `impact`。需要独立的完整分析可用 `repocli impact`。
 
-`repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。无法建立比较时，增量 lint/test 记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
+`repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。自动选择无法建立比较时，依赖 diff 的检查记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
 
 `validate --full` 显式选择全量。独立 format/lint/test 命令及未启用自动选择的 SDK 请求沿用原有全量默认。未指定 Component 时边界包含全部已发现 Component。
-
-只有叶子 Component 执行 Makefile 检查。根据当前 checkout 的完整布局判断，目录下存在其他 Component 的组件保留文件归属和影响分析，在计划和报告中标为 `skipped`（`non-leaf Component`）。即使子组件缺少 Makefile，父组件也跳过。单组件仓库的根本身是叶子。
-这条规则适用于增量、`--full`、显式选择和独立命令。指定父组件或它直接拥有的文件不会展开到子组件。需要运行聚合入口时直接调用项目的 Makefile。
 显式空 Component 列表表示不选任何 Component，未知 Component 是参数错误。
 
 非空 `files` 按当前布局的最具体归属选择 Component，并只向各组件传递属于它的候选文件。
@@ -231,7 +232,7 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 父组件不隐含包含嵌套组件。显式空边界与非空文件列表冲突；无法确定归属或路径不规范也在执行前报错。
 文件缺失但当前布局仍能确定归属时，只在该组件内回退全量，并在 reason 中说明缺失。
 
-每个叶子 Component 独立验证，Makefile 是唯一执行契约。按顺序选取当前组件内第一个存在的候选 target：
+每个 Component 独立验证，Makefile 是唯一执行契约。按顺序选取当前组件内第一个存在的候选 target：
 
 | 检查 | 候选顺序 |
 |---|---|
@@ -258,8 +259,8 @@ Go/CLI 默认规划 lint、test、build。项目通过 Component 自己的 `buil
 例如 CLI 或预编译 SDK。显式 `--check lint,test` 可限定本轮只做这两项。
 缺少 `build` 入口时显示 `Makefile has no build target`，不尝试语言工具或父目录入口。
 
-显式 `validate --component <root> --check build` 对选中的叶子 Component 执行完整构建；
-显式 `--file` 选择文件所属的 Component，项目消费 `BUILD_FILES` 时才缩小构建范围。显式指定的叶子 Component
+显式 `validate --component <root> --check build` 对整个 Component 执行构建；
+显式 `--file` 选择文件所属的 Component，项目消费 `BUILD_FILES` 时才缩小构建范围。显式指定的 Component
 即使只有 VERSION 变化也运行 build。组合 `--check format,lint,test,build` 在 format 后重新规划，
 lint、test、build 由 RepoKit 并行调度，默认最多同时运行 3 项检查。任一检查失败时，其余检查继续执行，整轮报告保留各项结果。
 检查共用格式化后的输入，执行结束后统一复核输入一致性。

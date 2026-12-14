@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 
 	"github.com/compforge/repokit/toolkit/go/internal/makefile"
@@ -51,20 +50,11 @@ type checkTarget struct {
 	component     project.Binding
 	contract      makefile.Contract
 	check, target string
-	nonLeaf       bool
 }
 
 // +spec=Only runnable local checks can request a comparison. A check with no Makefile entry has a final reason before any baseline lookup.
 // +link=component://docs/validation.md
 func discoverTargets(ctx context.Context, req ValidationRequest, layout project.Layout, checkout string, checks []string, files map[string][]string) ([]checkTarget, error) {
-	// +spec=Leaf status comes from the complete layout, before selection by Component, file or impact.
-	parents := make(map[string]bool)
-	for _, c := range layout.Components {
-		for dir := c.Root; dir != "."; {
-			dir = path.Dir(dir)
-			parents[dir] = true
-		}
-	}
 	selected := map[string]bool{}
 	for _, root := range req.Components {
 		selected[root] = false
@@ -80,18 +70,12 @@ func discoverTargets(ctx context.Context, req ValidationRequest, layout project.
 		if len(req.Files) > 0 && len(files[component.Root]) == 0 {
 			continue
 		}
-		if parents[component.Root] {
-			for _, check := range checks {
-				targets = append(targets, checkTarget{component: component, check: check, nonLeaf: true})
-			}
-			continue
-		}
 		contract, err := validationMakeContract(ctx, checkout, component.Root)
 		if err != nil {
 			return nil, err
 		}
 		for _, check := range checks {
-			targets = append(targets, checkTarget{component: component, contract: contract, check: check, target: validationTarget(contract, check)})
+			targets = append(targets, checkTarget{component, contract, check, validationTarget(contract, check)})
 		}
 	}
 	for root, found := range selected {
@@ -103,9 +87,6 @@ func discoverTargets(ctx context.Context, req ValidationRequest, layout project.
 }
 
 func (t checkTarget) missingReason() string {
-	if t.nonLeaf {
-		return "non-leaf Component"
-	}
 	if t.contract.Targets == nil {
 		return "Component has no Makefile"
 	}

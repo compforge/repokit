@@ -56,6 +56,7 @@ func TestValidationBuildCurrentArtifact(t *testing.T) {
 	ctx := context.Background()
 	root := validationRepo(t, ".PHONY: build\nbuild:\n\t@cat VERSION > artifact.out\n")
 	writeValidationFile(t, root, "VERSION", "1\n")
+	validationChild(t, root, "child", "build-all:\n\t@false\n")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "baseline"}} {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = root
@@ -86,10 +87,9 @@ func TestValidationBuildCurrentArtifact(t *testing.T) {
 	if err != nil || history.Total != 3 {
 		t.Fatal(history, err)
 	}
-	validationChild(t, root, "child", "build-all:\n\t@false\n")
 	req.Components = nil
 	plan, err := repokit.PlanValidation(ctx, req)
-	if err != nil || len(plan.Components) != 2 || plan.Components[0].Checks[0].Reason != "non-leaf Component" || plan.Components[1].Checks[0].Scope != "skipped" {
+	if err != nil || len(plan.Components) != 2 || plan.Components[0].Checks[0].Scope != "full" || plan.Components[1].Checks[0].Scope != "skipped" {
 		t.Fatal(plan, err)
 	}
 	req.Components = []string{"child"}
