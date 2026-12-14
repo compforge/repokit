@@ -23,6 +23,7 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	gitenv "github.com/compforge/repokit/toolkit/go/internal/git/env"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process"
+	"github.com/compforge/repokit/toolkit/go/internal/makefile"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 	"github.com/compforge/repokit/toolkit/go/state"
 )
@@ -218,10 +219,10 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			return ValidationPlan{}, errors.New("invalid execution environment")
 		}
 		switch key {
-		case "_", "SHLVL", "PWD", "OLDPWD", "MAKEFILES", "MAKEFLAGS", "MFLAGS", "MAKEOVERRIDES", "GNUMAKEFLAGS", "MAKELEVEL", "LINT_FILES", "TEST_FILES", "TEST_SYMBOLS", "FORMAT_FILES", "BUILD_FILES":
+		case "_", "SHLVL", "PWD", "OLDPWD", "LINT_FILES", "TEST_FILES", "TEST_SYMBOLS", "FORMAT_FILES", "BUILD_FILES":
 			continue
 		}
-		if req.Environment == nil && key == "CODEX_TOOL_CALL_ID" {
+		if makefile.IsControlVariable(key) || (req.Environment == nil && key == "CODEX_TOOL_CALL_ID") {
 			continue
 		}
 		envMap[key] = value
