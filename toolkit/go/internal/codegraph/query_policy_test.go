@@ -7,7 +7,7 @@ import (
 
 // +spec=`Impact paths prefer confidence before dependency distance`
 func TestQueryStrongestPathThenDistance(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	g.AddRelation(Relation{From: "join", To: "seed", Kind: Calls, Confidence: NameOnly, Basis: "name_candidate"})
 	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Calls, Confidence: Exact})
 	g.AddRelation(Relation{From: "join", To: "bridge", Kind: Calls, Confidence: Exact})
@@ -25,7 +25,7 @@ func TestQueryStrongestPathThenDistance(t *testing.T) {
 }
 
 func TestQueryOwnershipProjectsCallersWithoutSiblings(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	seed, caller, sibling := SymbolID("a.ts", "a"), SymbolID("b.ts", "b"), SymbolID("b.ts", "other")
 	for _, edge := range []Relation{
 		{From: "a.ts", To: seed, Kind: Contains}, {From: caller, To: seed, Kind: Calls, Confidence: Strong},
@@ -45,7 +45,7 @@ func TestQueryNativeEvidenceTiers(t *testing.T) {
 	for _, tc := range []struct{ native, path Confidence }{
 		{Exact, Exact}, {Scoped, Strong}, {NameOnly, Weak}, {Heuristic, Weak},
 	} {
-		g := New()
+		g := NewImpactIndex()
 		g.AddRelation(Relation{From: "caller", To: "seed", Kind: Calls, Confidence: tc.native})
 		q := mustQuery(t, g, []string{"seed"}, []string{"caller"}, []Kind{Calls})
 		p := q.Paths["caller"]
@@ -53,7 +53,7 @@ func TestQueryNativeEvidenceTiers(t *testing.T) {
 			t.Fatalf("native %s: %+v", tc.native, p)
 		}
 	}
-	g := New()
+	g := NewImpactIndex()
 	g.AddRelation(Relation{From: "caller", To: "seed", Kind: Calls, Confidence: NameOnly})
 	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Calls, Confidence: Scoped})
 	g.AddRelation(Relation{From: "caller", To: "bridge", Kind: Calls, Confidence: Exact})

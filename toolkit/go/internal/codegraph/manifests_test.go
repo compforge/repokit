@@ -80,7 +80,7 @@ func TestInvalidManifestDoesNotInventIdentity(t *testing.T) {
 }
 
 func TestSourceProjectionContainsDeclarationsNotUses(t *testing.T) {
-	source := sourceFacts(t, "app.ts", []byte("import {work} from './dep'; export function run(){work();}\n"))
+	source, _ := sourceFacts(t, "app.ts", []byte("import {work} from './dep'; export function run(){work();}\n"))
 	if len(source.Symbols) != 1 || source.Symbols[0].Name != "run" {
 		t.Fatalf("symbols: %+v", source.Symbols)
 	}

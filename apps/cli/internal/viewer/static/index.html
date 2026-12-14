@@ -31,6 +31,7 @@
     </nav>
     <section id="panel-components" class="page-panel" role="tabpanel" aria-labelledby="tab-components">
       <h1>Repository components</h1>
+      <button id="show-dependencies" type="button">Explore component dependencies</button>
       <p>Component roots, languages, manifests and package tools from this snapshot.</p>
       <ul id="component-list" class="component-list"><li>Loading components…</li></ul>
     </section>
@@ -51,6 +52,14 @@
       </aside>
       <section class="canvas">
         <div class="graph-controls" role="group" aria-label="Graph search and filters">
+          <select id="level" aria-label="Graph level">
+            <option value="Component">Components</option>
+            <option value="Directory">Directories</option>
+            <option value="Document">Documents</option>
+            <option value="Symbol">Symbols</option>
+            <option value="All" selected>All facts</option>
+          </select>
+          <button id="clear-scope" type="button" hidden></button>
           <label class="sr-only" for="search">Search nodes</label
           ><input
             id="search"

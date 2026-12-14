@@ -40,7 +40,8 @@ type BuildRequest struct {
 }
 
 type BuildResult struct {
-	Graph       *Graph
+	Graph       *shared.Graph
+	Index       *ImpactIndex
 	ParsedFiles []string
 	Diagnostics []Diagnostic
 	Sources     map[string]Source
@@ -68,7 +69,6 @@ type Builder struct {
 	sourceBuilder *shared.Builder
 	extractor     *shared.Extractor
 	resolution    shared.ResolutionContext
-	sources       map[string]sharedSourceResult
 }
 
 func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
@@ -129,25 +129,25 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 			return nil, err
 		}
 	}
-	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{Admission: req.Admission, MaxDocuments: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations, TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences()})
+	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{Admission: req.Admission, MaxDocuments: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations, MaxResultRows: req.MaxRelations, MaxResultBytes: 64 << 20, TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences()})
 	if err != nil {
 		return nil, err
 	}
-	return &Builder{req: req, result: BuildResult{Graph: New()}, enabled: enabled, resolver: resolver,
+	return &Builder{req: req, result: BuildResult{Index: NewImpactIndex()}, enabled: enabled, resolver: resolver,
 		goFiles: goFiles, configIssues: configIssues, depths: map[string]int{}, dependencies: map[string][]string{}, visited: map[string]bool{},
-		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, resolution: shared.ResolutionContext{GoModules: modules}, sources: map[string]sharedSourceResult{}}, nil
+		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, resolution: shared.ResolutionContext{GoModules: modules}}, nil
 }
 
 func (b *Builder) link(from, to string, kind Kind, file string, line int) {
 	if b.enabled[kind] {
-		b.result.Graph.AddRelation(Relation{From: from, To: to, Kind: kind, File: file, Line: line})
+		b.result.Index.AddRelation(Relation{From: from, To: to, Kind: kind, File: file, Line: line})
 	}
 }
 
 // Add is idempotent for parsed files. Shallower additions can complete a previous
 // depth-limited frontier without re-parsing already visited sources.
 func (b *Builder) Add(ctx context.Context, files ...string) error {
-	req, result, g := b.req, &b.result, b.result.Graph
+	req, result, g := b.req, &b.result, b.result.Index
 	resolver, enabled, goFiles := b.resolver, b.enabled, b.goFiles
 	visited, link := b.visited, b.link
 	var queue []frontier
@@ -415,12 +415,11 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 		if err := b.sourceBuilder.SetResolutionContext(b.resolution); err != nil {
 			return err
 		}
-		graph, report, err := b.sourceBuilder.Build(ctx)
+		graph, _, err := b.sourceBuilder.Build(ctx)
 		if err != nil {
 			return fmt.Errorf("build source workset: %w", err)
 		}
 		b.sourceGraph = graph
-		b.sources = projectSources(graph, report)
 	}
 	return nil
 }
@@ -455,6 +454,3 @@ func snapshotID(req BuildOptions) string {
 	}
 	return "repokit"
 }
-
-// SourceGraph exposes the immutable publication already built for this workset.
-func (b *Builder) SourceGraph() *shared.Graph { return b.sourceGraph }

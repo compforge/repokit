@@ -9,7 +9,7 @@ import (
 )
 
 func TestReverseEvidenceAndKinds(t *testing.T) {
-	g := New()
+	g := NewImpactIndex()
 	for _, edge := range []Relation{
 		{From: "a", To: "seed", Kind: Calls, File: "a.py", Line: 4},
 		{From: "b", To: "seed", Kind: Imports},
@@ -55,12 +55,12 @@ func TestBuildOnlyRequestedImportClosure(t *testing.T) {
 	if !slices.Equal(got.ParsedFiles, []string{"client.py", "src/api.py", "src/math.py"}) || len(got.Diagnostics) != 0 {
 		t.Fatalf("%+v", got)
 	}
-	if _, ok := got.Graph.Reverse([]string{SymbolID("src/math.py", "value")}, []Kind{Imports})["client.py"]; !ok {
+	if _, ok := got.Index.Reverse([]string{SymbolID("src/math.py", "value")}, []Kind{Imports})["client.py"]; !ok {
 		t.Fatal("missing indirect import")
 	}
-	for _, node := range got.Graph.Nodes {
-		for _, edge := range got.Graph.Outgoing(node.ID) {
-			if _, ok := got.Graph.Nodes[edge.To]; !ok {
+	for _, node := range got.Index.Nodes {
+		for _, edge := range got.Index.Outgoing(node.ID) {
+			if _, ok := got.Index.Nodes[edge.To]; !ok {
 				t.Fatalf("dangling edge: %+v", edge)
 			}
 		}
@@ -82,7 +82,7 @@ func TestBuildLimitsKeepKnownBoundary(t *testing.T) {
 		if !slices.Equal(got.ParsedFiles, []string{"a.py"}) || len(got.Diagnostics) != 1 || got.Diagnostics[0].Path != "b.py" {
 			t.Fatalf("%+v", got)
 		}
-		if _, ok := got.Graph.Reverse([]string{"b.py"}, []Kind{Imports})["a.py"]; !ok {
+		if _, ok := got.Index.Reverse([]string{"b.py"}, []Kind{Imports})["a.py"]; !ok {
 			t.Fatal("lost known boundary edge")
 		}
 	}
@@ -101,7 +101,7 @@ func TestAmbiguousImportKeepsWeakEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Diagnostics) != 0 || len(got.Graph.Outgoing("client.ts")) == 0 || len(got.ParsedFiles) != 3 {
+	if len(got.Diagnostics) != 0 || len(got.Index.Outgoing("client.ts")) == 0 || len(got.ParsedFiles) != 3 {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -116,10 +116,24 @@ func TestRelationScopeDoesNotExpandGoPackage(t *testing.T) {
 	if !slices.Equal(got.ParsedFiles, []string{"a.go"}) {
 		t.Fatal(got.ParsedFiles)
 	}
-	if len(got.Graph.Reverse([]string{"missing.go"}, []Kind{Imports})) != 0 {
+	if len(got.Index.Reverse([]string{"missing.go"}, []Kind{Imports})) != 0 {
 		t.Fatal("unknown node became a path")
 	}
-	if got.Graph.Nodes[SymbolID("a.go", "A")].StartLine != 2 {
+	if got.Index.Nodes[SymbolID("a.go", "A")].StartLine != 2 {
 		t.Fatal("lost declaration location")
 	}
+}
+
+// Forward lookup is only used in fixtures. Production traverses dependencies in reverse.
+func (g *ImpactIndex) Outgoing(id string) []Relation {
+	var out []Relation
+	for _, edges := range g.incoming {
+		for _, edge := range edges {
+			if edge.From == id {
+				out = append(out, cloneRelation(edge))
+			}
+		}
+	}
+	slices.SortFunc(out, compareRelations)
+	return out
 }

@@ -26,7 +26,7 @@ func TestSourceScopePreservesReferencesWithoutParsingTargets(t *testing.T) {
 				}
 			}
 			got := b.Result()
-			if !slices.Equal(got.ParsedFiles, []string{tc.root}) || len(got.Graph.Outgoing(tc.root)) == 0 {
+			if !slices.Equal(got.ParsedFiles, []string{tc.root}) || len(got.Index.Outgoing(tc.root)) == 0 {
 				t.Fatal(got)
 			}
 			if len(got.Diagnostics) != 1 || got.Diagnostics[0].Code != "source_scope" || got.Diagnostics[0].Path != tc.excluded {

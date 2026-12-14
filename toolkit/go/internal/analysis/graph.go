@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	shared "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/semantics/nodejs"
+	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
@@ -15,12 +17,16 @@ import (
 // +spec=`Graph nodes, relations and displayed source belong to one captured snapshot`
 type GraphSnapshot struct {
 	project.Layout
-	Snapshot    SnapshotReport      `json:"snapshot"`
-	Nodes       []shared.Node       `json:"nodes"`
-	Relations   []shared.Relation   `json:"relations"`
-	Diagnostics []shared.Diagnostic `json:"diagnostics"`
-	Documents   int                 `json:"documents"`
-	Sources     map[string][]byte   `json:"-"`
+	SymbolIDs             []string              `json:"symbolIds"`
+	DocumentDependencies  []shared.Relation     `json:"documentDependencies"`
+	DirectoryDependencies []shared.Relation     `json:"directoryDependencies"`
+	ComponentDependencies []ComponentDependency `json:"componentDependencies"`
+	Snapshot              SnapshotReport        `json:"snapshot"`
+	Nodes                 []shared.Node         `json:"nodes"`
+	Relations             []shared.Relation     `json:"relations"`
+	Diagnostics           []shared.Diagnostic   `json:"diagnostics"`
+	Documents             int                   `json:"documents"`
+	Sources               map[string][]byte     `json:"-"`
 }
 
 func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnapshot, error) {
@@ -53,6 +59,14 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 	if err != nil {
 		return nil, err
 	}
+	// The viewer requests all direct edges at each level, bounded by the
+	// publication budget. Keep explicit lower query limits from callers.
+	if opts.MaxResultRows == 0 {
+		opts.MaxResultRows = max(opts.MaxRelations, 100000)
+	}
+	if opts.MaxResultBytes == 0 {
+		opts.MaxResultBytes = 64 << 20
+	}
 	result, err := captured.BuildGraph(ctx, maxDocuments, opts)
 	if err != nil {
 		return nil, err
@@ -61,7 +75,43 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
-	return &GraphSnapshot{Layout: layout, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}, nil
+	s := &GraphSnapshot{Layout: layout, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
+	rows, err := result.Graph.Query(ctx, "MATCH (s) WHERE s.level = 'symbol' RETURN s.id AS id ORDER BY s.id", nil)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if !errors.Is(err, shared.ErrQueryBudget) && !errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("query symbol nodes: %w", err)
+		}
+		s.Diagnostics = append(s.Diagnostics, shared.Diagnostic{Code: "dependency_query_budget", Message: "symbol nodes: " + err.Error(), Subject: shared.DeclarationsSubject})
+	} else {
+		s.SymbolIDs = make([]string, 0, len(rows))
+		for _, row := range rows {
+			s.SymbolIDs = append(s.SymbolIDs, row["id"].(string))
+		}
+	}
+	for _, q := range []struct {
+		level  string
+		target *[]shared.Relation
+	}{{"document", &s.DocumentDependencies}, {"directory", &s.DirectoryDependencies}} {
+		edges, err := codegraph.Dependencies(ctx, result.Graph, q.level)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if !errors.Is(err, shared.ErrQueryBudget) && !errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			s.Diagnostics = append(s.Diagnostics, shared.Diagnostic{Code: "dependency_query_budget", Message: err.Error(), Subject: shared.RelationsSubject})
+			continue
+		}
+		*q.target = edges
+	}
+	if err := s.componentDependencies(ctx, result.Graph); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // BuildGraph exposes CodeGraph queries over the exact captured bytes.

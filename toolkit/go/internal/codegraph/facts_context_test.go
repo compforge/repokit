@@ -50,13 +50,12 @@ func TestFactsContextConfigChangeRebindsWithSharedExtractor(t *testing.T) {
 	// Result projects a relation map into adjacency slices. Compare all content
 	// in query order so map iteration cannot masquerade as a stale binding.
 	for _, result := range []BuildResult{afterResult, freshResult} {
-		for _, relations := range result.Graph.outgoing {
-			slices.SortFunc(relations, compareRelations)
-		}
-		for _, relations := range result.Graph.incoming {
+		for _, relations := range result.Index.incoming {
 			slices.SortFunc(relations, compareRelations)
 		}
 	}
+	// Compare the published facts below, excluding private query caches and locks.
+	afterResult.Graph, freshResult.Graph = nil, nil
 	if !reflect.DeepEqual(after.sourceGraph.Nodes(), fresh.sourceGraph.Nodes()) || !reflect.DeepEqual(after.sourceGraph.Relations(), fresh.sourceGraph.Relations()) || !reflect.DeepEqual(afterResult, freshResult) {
 		t.Fatal("cached config change differs from fresh analysis")
 	}

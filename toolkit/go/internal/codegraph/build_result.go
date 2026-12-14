@@ -2,7 +2,6 @@ package codegraph
 
 import (
 	"cmp"
-	"context"
 	"path"
 	"reflect"
 	"slices"
@@ -74,40 +73,38 @@ func (b *Builder) Result() BuildResult {
 	}
 	// Re-project onto a fresh repository overlay: extending the shared graph can
 	// revise resolution diagnostics, so old source facts must not accumulate.
-	result := BuildResult{Graph: New(), ParsedFiles: slices.Clone(b.result.ParsedFiles),
+	result := BuildResult{Graph: b.sourceGraph, Index: NewImpactIndex(), ParsedFiles: slices.Clone(b.result.ParsedFiles),
 		Diagnostics: append(slices.Clone(b.result.Diagnostics), issues...), Sources: map[string]Source{}}
-	for _, node := range b.result.Graph.Nodes {
-		result.Graph.AddNode(node)
+	for _, node := range b.result.Index.Nodes {
+		result.Index.AddNode(node)
 	}
-	for _, relation := range b.result.Graph.seen {
-		result.Graph.AddRelation(relation)
+	for _, edges := range b.result.Index.incoming {
+		for _, edge := range edges {
+			result.Index.AddRelation(edge)
+		}
 	}
+	sources := projectSources(b.sourceGraph, result.Index, b.enabled)
 	var documents []string
 	for name := range b.workset {
 		documents = append(documents, name)
 	}
 	for _, name := range unique(documents) {
-		source := b.sources[name]
+		source := sources[name]
 		result.Sources[name] = source.Source
 		for _, s := range source.Symbols {
 			id := SymbolID(name, s.QualifiedName)
-			result.Graph.AddNode(Node{ID: id, Kind: "symbol", File: name, Name: s.QualifiedName, StartLine: s.StartLine, EndLine: s.EndLine})
+			result.Index.AddNode(Node{ID: id, Kind: "symbol", File: name, Name: s.QualifiedName, StartLine: s.StartLine, EndLine: s.EndLine})
 			parent := name
 			if owner := source.parents[s.QualifiedName]; owner != "" {
 				parent = SymbolID(name, owner)
 			}
 			if b.enabled[Contains] {
-				result.Graph.AddRelation(Relation{From: parent, To: id, Kind: Contains, File: name, Line: s.StartLine})
+				result.Index.AddRelation(Relation{From: parent, To: id, Kind: Contains, File: name, Line: s.StartLine})
 			}
 		}
 		for _, issue := range source.Diagnostics {
 			if issue.Kind == "" || b.enabled[issue.Kind] {
 				result.Diagnostics = append(result.Diagnostics, issue)
-			}
-		}
-		for _, dependency := range source.dependencies {
-			if b.enabled[dependency.Kind] {
-				result.Graph.AddRelation(dependency)
 			}
 		}
 	}
@@ -128,10 +125,4 @@ func (b *Builder) Result() BuildResult {
 	result.Diagnostics = slices.CompactFunc(result.Diagnostics, func(a, b Diagnostic) bool { return reflect.DeepEqual(a, b) })
 	result.ParsedFiles = unique(result.ParsedFiles)
 	return result
-}
-
-// Query evaluates best-effort reachability over this build's graph.
-// It does not parse additional source or apply a test-selection policy.
-func (r BuildResult) Query(ctx context.Context, entries, candidates []string, kinds []Kind) (QueryResult, error) {
-	return r.Graph.Query(ctx, entries, candidates, kinds)
 }

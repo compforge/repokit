@@ -65,10 +65,10 @@ func TestWorksetsRebindUnchangedCallerWhenTargetChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	caller := codegraph.SymbolID("caller.go", "Caller")
+	target := codegraph.SymbolID("target.go", "Target")
 	calls := func(b codegraph.BuildResult) []codegraph.Relation {
 		var out []codegraph.Relation
-		for _, r := range b.Graph.Outgoing(caller) {
+		for _, r := range b.Index.Incoming(target) {
 			if r.Kind == codegraph.Calls {
 				out = append(out, r)
 			}
@@ -85,7 +85,7 @@ func TestWorksetsRebindUnchangedCallerWhenTargetChanges(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(builds[i].Sources, fresh.Sources) || !reflect.DeepEqual(builds[i].Diagnostics, fresh.Diagnostics) || !reflect.DeepEqual(builds[i].Graph.Nodes, fresh.Graph.Nodes) || !reflect.DeepEqual(calls(builds[i]), calls(fresh)) {
+		if !reflect.DeepEqual(builds[i].Sources, fresh.Sources) || !reflect.DeepEqual(builds[i].Diagnostics, fresh.Diagnostics) || !reflect.DeepEqual(builds[i].Index.Nodes, fresh.Index.Nodes) || !reflect.DeepEqual(calls(builds[i]), calls(fresh)) {
 			t.Fatalf("cached side %d differs from independent construction", i)
 		}
 	}

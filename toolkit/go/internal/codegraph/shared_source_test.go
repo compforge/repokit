@@ -21,7 +21,7 @@ func TestLanguageRequiresDeclarationCapability(t *testing.T) {
 }
 
 func TestSharedSourceExposesOutlineLanguagesAsPartial(t *testing.T) {
-	source := sourceFacts(t, "Main.java", []byte("class Main { void run() {} }")).Source
+	source, _ := sourceFacts(t, "Main.java", []byte("class Main { void run() {} }"))
 	if source.Language != "java" || len(source.Symbols) != 2 || source.Symbols[0].Kind != "class" || source.Symbols[1].Kind != "method" {
 		t.Fatalf("source = %+v", source)
 	}
@@ -36,7 +36,7 @@ type Box struct { Value int }
 func (b Box) Run() { Work() }
 func Work() {}
 `)
-	facts := sourceFacts(t, "sample.go", source)
+	facts, index := sourceFacts(t, "sample.go", source)
 	wantSymbols := []Symbol{
 		{QualifiedName: "Box", Name: "Box", Kind: "struct", StartLine: 2, EndLine: 2},
 		{QualifiedName: "Box.Value", Name: "Value", Kind: "field", StartLine: 2, EndLine: 2},
@@ -49,7 +49,7 @@ func Work() {}
 	if facts.parents["Box.Value"] != "Box" || facts.parents["Box.Run"] != "Box" {
 		t.Fatalf("parents = %+v", facts.parents)
 	}
-	calls := slices.DeleteFunc(slices.Clone(facts.dependencies), func(r Relation) bool { return r.Kind != Calls })
+	calls := slices.DeleteFunc(index.Outgoing(SymbolID("sample.go", "Box.Run")), func(r Relation) bool { return r.Kind != Calls })
 	if len(calls) != 1 || calls[0].From != SymbolID("sample.go", "Box.Run") || calls[0].To != SymbolID("sample.go", "Work") || calls[0].Line != 3 || calls[0].Confidence != Exact || calls[0].ID == "" || calls[0].Location.Path != "sample.go" {
 		t.Fatalf("calls = %+v", calls)
 	}
@@ -77,18 +77,19 @@ func TestSharedSourceKeepsConsumerImportsAndFiltersResolverDiagnostics(t *testin
 
 func TestSharedSourceKeepsScopedCallConfidence(t *testing.T) {
 	source := []byte("def work():\n    pass\ndef work():\n    pass\ndef entry():\n    work()\n")
-	sharedFacts := sourceFacts(t, "app.py", source)
-	if len(sharedFacts.dependencies) == 0 || len(sharedFacts.Diagnostics) != 0 {
+	sharedFacts, index := sourceFacts(t, "app.py", source)
+	calls := index.Outgoing(SymbolID("app.py", "entry"))
+	if len(calls) == 0 || len(sharedFacts.Diagnostics) != 0 {
 		t.Fatalf("shared facts = %+v", sharedFacts)
 	}
-	for _, call := range sharedFacts.dependencies {
+	for _, call := range calls {
 		if call.Confidence != Scoped {
 			t.Fatalf("candidate became exact: %+v", call)
 		}
 	}
 }
 
-func sourceFacts(t *testing.T, name string, data []byte) sharedSourceResult {
+func sourceFacts(t *testing.T, name string, data []byte) (sharedSourceResult, *ImpactIndex) {
 	t.Helper()
 	builder, err := NewBuilder(context.Background(), BuildOptions{Files: map[string][]byte{name: data},
 		Kinds: []Kind{Contains, Calls}, MaxFiles: 10, MaxDepth: 1})
@@ -98,5 +99,6 @@ func sourceFacts(t *testing.T, name string, data []byte) sharedSourceResult {
 	if err := builder.Add(context.Background(), name); err != nil {
 		t.Fatal(err)
 	}
-	return builder.sources[name]
+	index := NewImpactIndex()
+	return projectSources(builder.sourceGraph, index, builder.enabled)[name], index
 }

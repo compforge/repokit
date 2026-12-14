@@ -6,7 +6,7 @@ const make = (tag, text, cls) => {
   if (cls) e.className = cls;
   return e;
 };
-let model,
+let model, currentGraph, proofs,
   nodes = new Map(),
   sourceContributions = new Map(),
   mode = { type: "overview" },
@@ -14,11 +14,12 @@ let model,
   cy,
   detailEpoch = 0;
 const relationGroups = [
+  { label: "Dependencies", kinds: ["depends_on", "source", "manifest", "build"], color: "#157b70" },
   { label: "Calls", kinds: ["calls"], color: "#3569c8" },
   { label: "Data", kinds: ["reads", "writes", "captures"], color: "#ba7925" },
   { label: "Resources", kinds: ["uses_resource"], color: "#9a694a" },
   { label: "Bindings", kinds: ["aliases", "decorates", "binds_to"], color: "#b65c86" },
-  { label: "Types", kinds: ["uses_type", "extends", "implements"], color: "#8556b8" },
+  { label: "Types", kinds: ["uses_type", "extends", "implements", "overrides"], color: "#8556b8" },
   { label: "Modules", kinds: ["imports", "exports"], color: "#258476" },
   { label: "Structure", kinds: ["contains", "encloses", "declares", "occurs_in", "in_directory", "in_namespace"], color: "#b65c86" },
   { label: "Other", kinds: [], color: "#788494" },
@@ -53,7 +54,7 @@ function sourcePaths(n) {
   return [...(sourceContributions.get(n.id) || [])];
 }
 function sourceLabel(n) {
-  if (n.kind === "Directory") return n.path;
+  if (n.kind === "Directory" || n.kind === "Component") return n.path === "." ? "Repository root" : n.path;
   return n.location ? `${n.location.path}:${n.location.line || 1}` : "Multiple source contributions";
 }
 function button(text, action) {
@@ -63,7 +64,7 @@ function button(text, action) {
 }
 function setModel(data) {
   model = data;
-  nodes = new Map(data.nodes.map((n) => [n.id, n]));
+  proofs = new Map(data.relations.map(r => [r.id, r]));
   // Index once per snapshot: document aggregation visits every relationship.
   sourceContributions = new Map();
   for (const r of data.relations) {
@@ -80,11 +81,38 @@ function setModel(data) {
   $("snapshot").textContent =
     `Working tree snapshot\n${data.snapshot.snapshot}`;
   $("diagnostic-count").textContent = data.diagnostics.length + data.snapshot.diagnostics.length;
+  renderComponents();
+  renderDiagnostics();
+  selectLevel($("level").value);
+  if (!data.snapshot.complete)
+    notice("Snapshot has capture gaps. Open Diagnostics for details.");
+  else if (data.diagnostics.some(d => d.code === "dependency_query_budget"))
+    notice("Some graph levels exceeded the query budget. See Diagnostics.");
+  else if (data.diagnostics.some(d => d.code === "document_limit"))
+    notice("Graph scope is limited by --max-documents. Open Diagnostics for omitted counts.");
+}
+
+function explore(level, scope) {
+  selectLevel(level, scope);
+  if (activeTab !== "graph") activateTab("graph");
+}
+
+function selectLevel(level, scope) {
+  $("level").value = level;
+  $("confidence").value = "all";
+  $("search").value = "";
+  $("clear-scope").hidden = !scope;
+  $("clear-scope").textContent = scope ? scope.path + " ×" : "";
+  $("clear-scope").title = "Show the entire repository";
+  const data = graphAtLevel(model, level, scope);
+  currentGraph = data;
+  nodes = new Map(model.nodes.map(n => [n.id, n]));
+  for (const n of data.nodes) nodes.set(n.id, n);
   const kinds = [...new Set(data.relations.map((r) => r.kind))].sort();
   enabledKinds.clear();
   $("kinds").replaceChildren();
   for (const kind of kinds) {
-    if (["calls", "reads", "writes", "uses_type", "captures", "uses_resource", "extends", "implements"].includes(kind)) enabledKinds.add(kind);
+    if (level !== "All" || ["calls", "reads", "writes", "uses_type", "captures", "uses_resource", "extends", "implements", "overrides"].includes(kind)) enabledKinds.add(kind);
     const row = make("label"),
       input = make("input");
     input.type = "checkbox";
@@ -100,7 +128,7 @@ function setModel(data) {
   const nodeKinds = [...new Set(data.nodes.map((n) => n.kind))].sort();
   enabledNodeKinds.clear();
   $("node-kinds").replaceChildren();
-  const defaults = nodeKinds.some((kind) => ["Struct", "Class", "Interface"].includes(kind))
+  const defaults = level !== "All" ? nodeKinds : nodeKinds.some((kind) => ["Struct", "Class", "Interface"].includes(kind))
     ? ["Struct", "Class", "Interface"] : ["Function"];
   for (const kind of nodeKinds) {
     const row = make("label"), input = make("input");
@@ -127,20 +155,12 @@ function setModel(data) {
   );
   cy?.destroy();
   cy = undefined;
-  renderComponents();
-  renderDiagnostics();
   updateReadingMap();
   activateTab(activeTab);
-  if (!data.snapshot.complete)
-    notice("Snapshot has capture gaps. Open Diagnostics for details.");
-  else if (data.diagnostics.some((d) => d.code === "document_limit"))
-    notice(
-      "Graph scope is limited by --max-documents. Open Diagnostics for omitted counts.",
-    );
 }
 function updateReadingMap() {
   if (!model) return;
-  readingMap = buildReadingMap(model.nodes, model.relations, enabledNodeKinds, accepted, $("include-supporting").checked);
+  readingMap = buildReadingMap(currentGraph.nodes, currentGraph.relations, enabledNodeKinds, accepted, $("include-supporting").checked, $("level").value === "All");
   if (mode.id && !readingMap.metrics.has(mode.id)) mode = { type: "overview" };
   renderResults();
   renderGraph();
@@ -221,7 +241,7 @@ function renderGraph() {
       ...visible.map((n) => ({
         data: {
           id: n.id,
-          label: n.kind === "Document" ? n.location.path : `${n.name}\n${(n.location?.path || "").split("/").slice(-2).join("/")}`,
+          label: n.path ? n.path : `${n.name}\n${(n.location?.path || "").split("/").slice(-2).join("/")}`,
           kind: n.kind,
           size: 28 + 10 * Math.log2(1 + (readingMap.metrics.get(n.id)?.neighbors.size || 0)),
         },
@@ -344,17 +364,6 @@ function renderGraph() {
   });
   cy.on("mouseout", "node", () => cy.elements().removeClass("dimmed"));
 }
-function componentFor(path) {
-  return model.components.reduce((owner, component) => {
-    const root = component.root;
-    const contains =
-      root === "." || path === root || path.startsWith(root + "/");
-    return contains &&
-      (!owner || owner.root === "." || root.length > owner.root.length)
-      ? component
-      : owner;
-  }, undefined);
-}
 // +spec=`Component, graph and diagnostics have separate panels sharing one snapshot`
 function activateTab(name) {
   activeTab = name;
@@ -418,7 +427,8 @@ function renderComponents() {
         depot.append(make("p", `${bin.path} · ${bin.kind}`, "meta"));
       metadata.append(depot);
     }
-    item.append(metadata);
+    item.append(metadata, button("Explore directories", () =>
+      explore("Directory", {kind: "Component", path: component.root})));
     const children = make("ul", undefined, "component-children");
     children.hidden = true;
     row.append(item, children);
@@ -445,7 +455,16 @@ function showNode(n) {
     make("p", sourceLabel(n), "meta"),
   );
   const path = n.path || n.location?.path;
-  const component = path ? componentFor(path) : undefined;
+  const component = path ? ownerOf(model.components, path) : undefined;
+  if (n.path === ".") panel.append(make("span", "Repository root", "badge"));
+  if (n.kind === "Directory" && component?.root === path) {
+    panel.append(make("span", "Component root", "badge"));
+    panel.append(button("View component dependencies", () => {
+      explore("Component");
+      const root = currentGraph.nodes.find(c => c.path === path);
+      if (root) focusNode(root);
+    }));
+  }
   if (n.tags?.length) panel.append(make("p", `Tags: ${n.tags.join(", ")}`, "meta"));
   panel.append(
     make(
@@ -465,8 +484,15 @@ function showNode(n) {
     panel.append(make("p", doc.text));
   for (const marker of n.markers || [])
     panel.append(make("div", `${marker.kind}: ${marker.text}`, "item"));
-  const incoming = model.relations.filter((r) => r.target === n.id),
-    outgoing = model.relations.filter((r) => r.source === n.id);
+  if (n.kind === "Component") {
+    panel.append(button("Explore directories", () => explore("Directory", n)));
+  } else if (n.kind === "Directory") {
+    panel.append(button("Explore documents", () => explore("Document", n)));
+  } else if (n.kind === "Document") {
+    panel.append(button("Explore symbols", () => explore("Symbol", n)));
+  }
+  const incoming = currentGraph.relations.filter((r) => r.target === n.id),
+    outgoing = currentGraph.relations.filter((r) => r.source === n.id);
   panel.append(
     make("h3", `${incoming.length} incoming · ${outgoing.length} outgoing`),
   );
@@ -475,6 +501,7 @@ function showNode(n) {
       showRelations([...incoming, ...outgoing]),
     ),
   );
+  if (n.kind === "Component") return;
   if (n.kind === "Directory") {
     panel.append(make("h3", "Captured children"));
     for (const r of incoming.filter((r) => r.kind === "in_directory")) {
@@ -557,13 +584,27 @@ function showRelations(relations) {
     );
     for (const [index, id] of [r.source, r.target].entries()) {
       const n = nodes.get(id);
-      if (n) item.append(button(label(n), () => showNode(n)));
+      if (n) item.append(button(label(n), () => {
+        if (!currentGraph.nodes.includes(n)) selectLevel("All");
+        showNode(n);
+      }));
       if (index === 0) item.append(make("span", " → "));
     }
-    item.append(
-      make("p", r.location.path ? `${r.location.path}:${r.location.line}` : "Path structure", "meta"),
-    );
-    for (const proof of r.evidence) {
+    if (r.targetPath) item.append(make("p", r.location.path + " → " + r.targetPath, "meta"));
+    else if (r.location?.path) item.append(make("p", r.location.path + ":" + r.location.line, "meta"));
+    if (r.declaration) item.append(make("p", r.declaration));
+    if (r.sourceRelationIds?.length) {
+      const originals = r.sourceRelationIds.map(id => proofs.get(id)).filter(Boolean);
+      item.append(button("View source evidence (" + originals.length + ")", () => showRelations(originals)));
+    }
+    if (r.targetPath) {
+      const doc = model.nodes.find(n => n.kind === "Document" && n.path === r.location.path);
+      if (doc) item.append(button("Open " + doc.path, () => {
+        selectLevel("Document");
+        showNode(doc);
+      }));
+    }
+    for (const proof of r.evidence || []) {
       const support = proof.location ? ` · ${proof.location.path}:${proof.location.line}` : "";
       item.append(make("p", `${proof.basis} · ${proof.confidence}${support}`, "meta"));
     }
@@ -618,6 +659,9 @@ function renderDiagnostics() {
       ),
     );
 }
+$("level").addEventListener("change", () => model && explore($("level").value));
+$("clear-scope").addEventListener("click", () => explore($("level").value));
+$("show-dependencies").addEventListener("click", () => model && explore("Component"));
 $("search").addEventListener("input", renderResults);
 $("confidence").addEventListener("change", updateReadingMap);
 $("include-supporting").addEventListener("change", updateReadingMap);
@@ -631,6 +675,7 @@ $("reset-graph").addEventListener("click", () => {
   $("search").value = "";
   $("confidence").value = "all";
   $("include-supporting").checked = false;
+  $("level").value = "All";
   for (const filter of document.querySelectorAll(".graph-controls details")) filter.open = false;
   setModel(model);
 });

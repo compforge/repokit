@@ -55,9 +55,11 @@ Whole-module imports retain a module seed alongside declaration seeds. Added, re
 or changed test files also use file seeds. Each seed reports its granularity and basis. Go uses
 package granularity because its imports do not name individual declarations.
 
-Reverse queries use each version's changed
-symbols or files. Deleted imports retain their old evidence. Once a dependent file is reached,
-transitive propagation uses file granularity. Queries prefer stronger evidence, then shorter dependency distance, and terminate
+Each version has its own reverse impact index. Deleted imports retain their old evidence.
+File and Go package seeds can follow Document dependencies. The selected operation retains its
+location and confidence, and `sourceRelationIds` points to the original evidence behind the file edge.
+Declaration and module seeds run separately so a mixed diff cannot turn a file path into a call chain.
+The two searches compete on path quality after traversal. Queries prefer stronger evidence, then shorter dependency distance, and terminate
 across cycles. Path confidence is the weakest edge tier: exact, strong, then weak
 (scoped maps to strong; name_only and heuristic map to weak). Ownership, package membership and export alias
 steps have zero distance; imports, calls and config inheritance count as one.

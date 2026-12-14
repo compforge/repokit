@@ -4,12 +4,17 @@
 [Code 分析](code.md)、Repository / Component 识别、Diff / Impact 与 View。
 工程 Component 的识别与质量规则由 RepoKit 结合仓库上下文判断，不进入共享图内核。
 
-本文描述 diff 消费的仓库关系投影。view 直接展示共享 CodeGraph 的完整事实，见 [代码图浏览](view.md)。
+同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。RepoKit 通过 Cypher 选择层级与关系，
+用文件两端各自的归属构建 [Component Graph](repository.md#component-graph)。[代码图浏览](view.md) 可在这些视角间切换。
+
+Impact 为每个版本保留一个反向索引 `ImpactIndex`，将声明证据与仓库解析出的导入、包成员和配置规则一起用于路径排序。
+文件种子可以经过 Document 层的 `depends_on`，再按原始关系 ID 取回操作种类、位置和置信度。
+声明种子独立查询，避免同次变更中的文件种子扩大声明的影响范围。Directory 的 `in_directory` 只描述路径归属。
 
 CodeGraph 构建并查询带证据的局部代码关系图。RepoKit 负责仓库定位、内容捕获、材料准入与仓库上下文；
 共享 CodeGraph 负责语法、声明与语言绑定事实，RepoKit 不根据名称或结构边重新推导语言规则。
 每张图属于一个内容版本；图、关系位置和显示源码使用同一份捕获内容。前后版本分别构图和查询，
-不能把两侧的边拼成一条证据路径。关系聚合、距离排序、测试推荐及 Web 布局由消费者决定。
+不能把两侧的边拼成一条证据路径。CodeGraph 聚合文件和目录依赖，消费者决定工程归属、路径排序、测试推荐及 Web 布局。
 
 RepoKit 通过共享 [`compforge/codegraph`](https://github.com/compforge/codegraph) 获取跨语言声明类别、
 源码范围、细分语义依赖。公开值模型来自 `codegraph/pkg`，影响查询保留原始 relation kind 与证据，仅投影仓库查询所需的节点身份。仓库级模块解析通过 ResolutionContext 提供给构图；import 的探索与影响关系、配置继承、
@@ -53,7 +58,8 @@ Evidence 记录各自的 basis、confidence 和可选支撑位置；仓库解析
 | `calls` | 共享 CodeGraph 支持的静态调用 | 是 |
 | `reads`、`writes`、`uses_type`、`captures` | 值读取、写入、类型使用、闭包捕获 | 是 |
 | `uses_resource` | 静态资源依赖 | 是；只有此类关系证明资源影响已建模 |
-| `aliases`、`extends`、`implements` | 别名、继承、接口实现 | 是 |
+| `aliases`、`extends`、`implements`、`overrides` | 别名、继承、接口实现、方法覆写 | 是 |
+| `depends_on` | 文件或目录之间的聚合依赖 | 文件种子可沿文件依赖传播，路径保留原始操作证据 |
 | `binds_to` | 源码发生点到目标的绑定 | 否；调用方可用它定位触及改动行的依赖证据 |
 | `package_member` | Go 编译单元的隐式依赖 | 是，按 package 粒度 |
 | `config_extends` | 显式配置继承 | 是 |
@@ -74,7 +80,7 @@ Evidence 记录各自的 basis、confidence 和可选支撑位置；仓库解析
   → 按需展开确定目标、有限歧义候选和 Go package 成员，继续提交新发现的文件
   → 将 Facts 与有路径或配置依据的 ResolutionContext 交给共享 Builder，统一构图
   → 从共享图取得声明和静态调用，组合仓库上下文关系
-  → 返回局部 Graph、实际解析文件及 Diagnostic
+  → 返回共享 Graph、ImpactIndex、实际解析文件及 Diagnostic
   → 沿有目标的关系反向查询，返回候选节点的稳定置信度优先 Path
 ```
 
@@ -86,7 +92,7 @@ Go 的 `_test.go` 分组属于语言编译语义，与调用方是否将它作�
 
 Facts 保存完整单文件材料，探索过程中不构图。before / after 共享有界 Extractor，
 各自的 Builder 依据该版本的材料与上下文重新绑定，目标删除或配置变化不会复用旧关系。
-类型化访问直接读取 Graph，diff 无需创建 Cypher 索引。
+声明及原始关系直接取自共享 Graph。文件级影响分析按需通过 Cypher 查询 Document 依赖，同一快照复用查询索引。
 
 Go 模块根和有路径、配置依据的 Python / JS / TS 模块目标进入 ResolutionContext；
 Python 祖先初始化文件仍是加载依赖，只有模块目标参与符号绑定。

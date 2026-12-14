@@ -28,11 +28,13 @@ func TestSemanticDependencyProjection(t *testing.T) {
 		native[e.ID] = e
 	}
 	counts := map[Kind]int{}
-	for _, e := range result.Graph.seen {
-		counts[e.Kind]++
-		original, ok := native[e.ID]
-		if !ok || e.Kind != original.Kind || e.Location != original.Location || string(e.Confidence) != string(original.Confidence) || !reflect.DeepEqual(e.Evidence, original.Evidence) {
-			t.Fatalf("projection lost native fact: %+v original=%+v", e, original)
+	for _, edges := range result.Index.incoming {
+		for _, e := range edges {
+			counts[e.Kind]++
+			original, ok := native[e.ID]
+			if !ok || e.Kind != original.Kind || e.Location != original.Location || string(e.Confidence) != string(original.Confidence) || !reflect.DeepEqual(e.Evidence, original.Evidence) {
+				t.Fatalf("projection lost native fact: %+v original=%+v", e, original)
+			}
 		}
 	}
 	for _, kind := range kinds {
@@ -44,12 +46,14 @@ func TestSemanticDependencyProjection(t *testing.T) {
 	// same compound assignment must not bypass the consumer's query contract.
 	b.enabled = map[Kind]bool{Writes: true}
 	filtered := b.Result()
-	if len(filtered.Graph.seen) == 0 {
+	if len(filtered.Index.seen) == 0 {
 		t.Fatal("missing write dependency")
 	}
-	for _, e := range filtered.Graph.seen {
-		if e.Kind != Writes {
-			t.Fatalf("unexpected relation: %+v", e)
+	for _, edges := range filtered.Index.incoming {
+		for _, e := range edges {
+			if e.Kind != Writes {
+				t.Fatalf("unexpected relation: %+v", e)
+			}
 		}
 	}
 }

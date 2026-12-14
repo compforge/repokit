@@ -1,4 +1,4 @@
-// Package codegraph builds and queries caller-scoped source graphs.
+// Package codegraph supplies repository context to CodeGraph and ranks impact evidence.
 // It has no dependency on diff, test discovery, Git, or execution policy.
 package codegraph
 
@@ -14,6 +14,8 @@ import (
 type Kind = shared.RelationKind
 
 const (
+	DependsOn     Kind = shared.DependsOn
+	Overrides     Kind = shared.Overrides
 	Contains      Kind = shared.Contains
 	Imports       Kind = shared.Imports
 	Calls         Kind = shared.Calls
@@ -53,16 +55,17 @@ const (
 )
 
 type Relation struct {
-	ID         string            `json:"id,omitempty"`
-	Location   shared.Location   `json:"location,omitzero"`
-	Basis      string            `json:"basis,omitempty"`    // Repository-owned inference rule.
-	Evidence   []shared.Evidence `json:"evidence,omitempty"` // Native source proofs, without flattening.
-	Confidence Confidence        `json:"confidence,omitempty"`
-	From       string            `json:"from"`
-	To         string            `json:"to"`
-	Kind       Kind              `json:"kind"`
-	File       string            `json:"file,omitempty"`
-	Line       int               `json:"line,omitempty"`
+	ID                string            `json:"id,omitempty"`
+	Location          shared.Location   `json:"location,omitzero"`
+	Basis             string            `json:"basis,omitempty"` // Repository-owned inference rule.
+	SourceRelationIDs []string          `json:"sourceRelationIds,omitempty"`
+	Evidence          []shared.Evidence `json:"evidence,omitempty"` // Native source proofs, without flattening.
+	Confidence        Confidence        `json:"confidence,omitempty"`
+	From              string            `json:"from"`
+	To                string            `json:"to"`
+	Kind              Kind              `json:"kind"`
+	File              string            `json:"file,omitempty"`
+	Line              int               `json:"line,omitempty"`
 }
 
 type Path struct {
@@ -72,25 +75,25 @@ type Path struct {
 	Distance   int
 }
 
-// Graph owns facts from one supplied version. Query relation kinds explicitly:
+// ImpactIndex is a reverse index for ranked impact routes over one snapshot.
+// Only repository rules and selected proofs enter this index. Query relation kinds explicitly:
 // ownership and configuration applicability are not dependency assertions.
 // +spec=`Traversal never infers a relation from node names or file ownership`
-type Graph struct {
+type ImpactIndex struct {
 	Nodes    map[string]Node
-	outgoing map[string][]Relation
 	incoming map[string][]Relation
-	seen     map[relationKey]Relation
+	seen     map[relationKey]bool
 }
 
-func New() *Graph {
-	return &Graph{Nodes: map[string]Node{}, outgoing: map[string][]Relation{}, incoming: map[string][]Relation{}, seen: map[relationKey]Relation{}}
+func NewImpactIndex() *ImpactIndex {
+	return &ImpactIndex{Nodes: map[string]Node{}, incoming: map[string][]Relation{}, seen: map[relationKey]bool{}}
 }
 
 func SymbolID(file, name string) string { return "symbol:" + file + "#" + name }
 func ModuleID(file string) string       { return "any-symbol:" + file }
 
-func (g *Graph) AddNode(n Node) { g.Nodes[n.ID] = n }
-func (g *Graph) AddRelation(r Relation) {
+func (g *ImpactIndex) AddNode(n Node) { g.Nodes[n.ID] = n }
+func (g *ImpactIndex) AddRelation(r Relation) {
 	key := relationKey{r.ID, r.From, r.To, r.Kind, r.File, r.Line, r.Location, r.Basis, r.Confidence}
 	if _, exists := g.seen[key]; r.From == r.To || exists {
 		return
@@ -98,16 +101,14 @@ func (g *Graph) AddRelation(r Relation) {
 	g.ensureEndpoint(r.From)
 	g.ensureEndpoint(r.To)
 	r = cloneRelation(r)
-	g.seen[key] = r
-	g.outgoing[r.From] = append(g.outgoing[r.From], r)
+	g.seen[key] = true
 	g.incoming[r.To] = append(g.incoming[r.To], r)
 }
 
-func (g *Graph) Incoming(id string) []Relation { return cloneRelations(g.incoming[id]) }
-func (g *Graph) Outgoing(id string) []Relation { return cloneRelations(g.outgoing[id]) }
+func (g *ImpactIndex) Incoming(id string) []Relation { return cloneRelations(g.incoming[id]) }
 
 // Reverse returns stable confidence-ranked paths, retaining native edge evidence.
-func (g *Graph) Reverse(seeds []string, kinds []Kind) map[string]Path {
+func (g *ImpactIndex) Reverse(seeds []string, kinds []Kind) map[string]Path {
 	result, _ := g.Query(context.Background(), seeds, nil, kinds)
 	return result.Paths
 }
@@ -130,7 +131,7 @@ func ignoredDependency(name string) bool {
 
 // An explicit import names a binding even if its declaration is outside the
 // expansion boundary. Preserve that reference without claiming a definition.
-func (g *Graph) ensureEndpoint(id string) {
+func (g *ImpactIndex) ensureEndpoint(id string) {
 	if _, ok := g.Nodes[id]; ok {
 		return
 	}
@@ -163,6 +164,7 @@ type relationKey struct {
 }
 
 func cloneRelation(r Relation) Relation {
+	r.SourceRelationIDs = slices.Clone(r.SourceRelationIDs)
 	r.Evidence = slices.Clone(r.Evidence)
 	for i := range r.Evidence {
 		if r.Evidence[i].Location != nil {

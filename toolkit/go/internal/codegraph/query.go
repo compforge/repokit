@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"container/heap"
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -85,7 +86,11 @@ func (q *routeQueue) Pop() any     { old := *q; x := old[len(old)-1]; *q = old[:
 // that becomes preferable after a later weak edge. Zero-cost ownership edges
 // project callers to files without treating their siblings as called symbols.
 // +spec=`Uncertain relations remain evidence; missing paths do not prove independence`
-func (g *Graph) Query(ctx context.Context, seeds, candidates []string, kinds []Kind) (QueryResult, error) {
+func (g *ImpactIndex) Query(ctx context.Context, seeds, candidates []string, kinds []Kind) (QueryResult, error) {
+	return g.rank(ctx, seeds, candidates, kinds, nil)
+}
+
+func (g *ImpactIndex) rank(ctx context.Context, seeds, candidates []string, kinds []Kind, documents map[string][]Relation) (QueryResult, error) {
 	allowed := map[Kind]bool{}
 	for _, kind := range kinds {
 		allowed[kind] = true
@@ -120,7 +125,7 @@ func (g *Graph) Query(ctx context.Context, seeds, candidates []string, kinds []K
 			if distances[current.node] != current {
 				continue
 			}
-			edges := g.Incoming(current.node)
+			edges := append(slices.Clone(g.incoming[current.node]), documents[current.node]...)
 			slices.SortFunc(edges, compareRelations)
 			for _, edge := range edges {
 				if err := ctx.Err(); err != nil {
@@ -173,7 +178,7 @@ func (g *Graph) Query(ctx context.Context, seeds, candidates []string, kinds []K
 						route.Confidence = Weak
 					}
 				}
-				route.Relations = append(route.Relations, edge)
+				route.Relations = append(route.Relations, cloneRelation(edge))
 				node = edge.To
 			}
 			result.Paths[target] = route
@@ -206,4 +211,85 @@ func compareRelations(a, b Relation) int {
 		cmp.Compare(a.Location.StartByte, b.Location.StartByte), cmp.Compare(a.Location.EndByte, b.Location.EndByte),
 		cmp.Compare(a.Location.Line, b.Location.Line), cmp.Compare(a.Location.Column, b.Location.Column),
 		cmp.Compare(a.Location.EndLine, b.Location.EndLine), cmp.Compare(a.Location.EndColumn, b.Location.EndColumn))
+}
+
+// +spec=Document paths can widen file seeds only. A symbol seed must retain its declaration chain even in a mixed diff.
+// +link=repo://docs/diff.md
+// Query selects evidence at the granularity of the changed entity.
+// It does not parse additional source or apply a test-selection policy.
+func (r BuildResult) Query(ctx context.Context, entries, candidates []string, kinds []Kind) (QueryResult, error) {
+	if r.Graph == nil || !slices.Contains(kinds, DependsOn) {
+		return r.Index.Query(ctx, entries, candidates, kinds)
+	}
+	var files, symbols []string
+	for _, id := range entries {
+		if r.Index.Nodes[id].Kind == "file" {
+			files = append(files, id)
+		} else {
+			symbols = append(symbols, id)
+		}
+	}
+	if len(files) == 0 {
+		return r.Index.Query(ctx, entries, candidates, kinds)
+	}
+	deps, err := Dependencies(ctx, r.Graph, "document")
+	if err != nil {
+		return QueryResult{}, err
+	}
+	// Rank by the original operation and confidence. A projected edge can
+	// have several proofs with different kinds and evidence strengths.
+	proofs := map[string]*Relation{}
+	for _, edges := range r.Index.incoming {
+		for i := range edges {
+			if edges[i].ID != "" {
+				proofs[edges[i].ID] = &edges[i]
+			}
+		}
+	}
+	incoming := map[string][]Relation{}
+	for _, d := range deps {
+		if err := ctx.Err(); err != nil {
+			return QueryResult{}, err
+		}
+		a, _ := r.Graph.Node(d.Source)
+		b, _ := r.Graph.Node(d.Target)
+		for _, id := range d.SourceRelationIDs {
+			proof, ok := proofs[id]
+			if !ok {
+				continue
+			}
+			edge := *proof
+			edge.From, edge.To = a.Path, b.Path
+			edge.SourceRelationIDs = d.SourceRelationIDs
+			incoming[b.Path] = append(incoming[b.Path], edge)
+		}
+	}
+	routes, err := r.Index.rank(ctx, files, candidates, kinds, incoming)
+	if err != nil || len(symbols) == 0 {
+		return routes, err
+	}
+	fine, err := r.Index.Query(ctx, symbols, candidates, kinds)
+	if err != nil {
+		return QueryResult{}, err
+	}
+	for id, path := range fine.Paths {
+		if old, ok := routes.Paths[id]; !ok || ComparePaths(path, old) < 0 {
+			routes.Paths[id] = path
+		}
+	}
+	return routes, nil
+}
+
+// Dependencies reads a single level from the published snapshot. The original
+// proof IDs distinguish a projected edge from a new language assertion.
+func Dependencies(ctx context.Context, g *shared.Graph, level string) ([]shared.Relation, error) {
+	rows, err := g.Query(ctx, `MATCH ()-[r:depends_on]->() WHERE r.level = $level RETURN r ORDER BY r.id`, map[string]any{"level": level})
+	if err != nil {
+		return nil, fmt.Errorf("query %s dependencies in %s: %w", level, g.Snapshot(), err)
+	}
+	edges := make([]shared.Relation, 0, len(rows))
+	for _, row := range rows {
+		edges = append(edges, row["r"].(shared.Relation))
+	}
+	return edges, nil
 }

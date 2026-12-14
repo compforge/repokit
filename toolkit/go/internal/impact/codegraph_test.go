@@ -34,10 +34,10 @@ func TestHelperChangeReachesImportedCaller(t *testing.T) {
 }
 
 func TestComparisonDoesNotInventCrossVersionPath(t *testing.T) {
-	before, after := codegraph.New(), codegraph.New()
+	before, after := codegraph.NewImpactIndex(), codegraph.NewImpactIndex()
 	before.AddRelation(codegraph.Relation{From: "bridge", To: "seed", Kind: codegraph.Imports})
 	after.AddRelation(codegraph.Relation{From: "candidate", To: "bridge", Kind: codegraph.Imports})
-	paths := impactPaths([]*codegraph.Graph{before, after}, []string{"seed"}, false)
+	paths := impactPaths([]*codegraph.ImpactIndex{before, after}, []string{"seed"}, false)
 	if _, ok := paths["candidate"]; ok {
 		t.Fatal("joined edges from incompatible versions")
 	}

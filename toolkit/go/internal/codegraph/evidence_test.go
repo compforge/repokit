@@ -15,7 +15,7 @@ func TestNativeEvidenceDetachedAndSerialized(t *testing.T) {
 			{Basis: "method_name", Confidence: shared.NameOnly},
 			{Basis: "receiver_type", Confidence: shared.Scoped, Location: &support},
 		}}
-	g := New()
+	g := NewImpactIndex()
 	g.AddRelation(edge)
 	g.AddRelation(edge)
 	edge.Evidence[0].Basis = "mutated"
@@ -51,16 +51,16 @@ func TestSharedNamespaceProjectionPreservesDeclarations(t *testing.T) {
 	if err := b.Add(context.Background(), "a.go", "b.go"); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := b.sources[""]; ok {
+	got := b.Result()
+	if _, ok := got.Sources[""]; ok {
 		t.Fatal("organization became empty-path source")
 	}
-	got := b.Result()
-	for _, n := range got.Graph.Nodes {
+	for _, n := range got.Index.Nodes {
 		if n.File == "" {
 			t.Fatal(n)
 		}
 	}
-	calls := got.Graph.Outgoing(SymbolID("b.go", "Caller"))
+	calls := got.Index.Outgoing(SymbolID("b.go", "Caller"))
 	if len(calls) != 1 || calls[0].To != SymbolID("a.go", "Target") || calls[0].Confidence != Exact || len(calls[0].Evidence) == 0 {
 		t.Fatal(calls)
 	}

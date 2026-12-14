@@ -2,11 +2,11 @@
 
 // +spec=`Reading rank counts distinct semantic neighbors, not reference occurrences or ownership edges`
 // +why=`Centrality provides an explainable reading order, not a claim of business importance`
-function buildReadingMap(allNodes, relations, selectedKinds, acceptRelation, includeSupporting = false) {
+function buildReadingMap(allNodes, relations, selectedKinds, acceptRelation, includeSupporting = false, aggregate = true) {
   const byID = new Map(allNodes.map((n) => [n.id, n]));
   const documentTags = new Map(allNodes.filter((n) => n.kind === "Document").map((n) => [n.location?.path, n.tags || []]));
   function excluded(n) {
-    if (includeSupporting) return false;
+    if (includeSupporting || n?.kind === "Component") return false;
     const path = n?.location?.path || n?.path || "";
     return /_test\.go$|(^|\/)(tests?|__tests__)\//.test(path) ||
       (documentTags.get(path) || []).some((tag) => ["dependency", "generated", "test_fixture", "build_output"].includes(tag));
@@ -40,10 +40,12 @@ function buildReadingMap(allNodes, relations, selectedKinds, acceptRelation, inc
     neighbors: new Set(), incoming: new Set(), outgoing: new Set(),
   }]));
   const groups = new Map();
-  const semantic = new Set(["calls", "reads", "writes", "uses_type", "captures", "uses_resource", "extends", "implements", "aliases", "imports", "exports", "decorates"]);
+  const semantic = new Set(["depends_on", "source", "manifest", "build", "overrides", "calls", "reads", "writes", "uses_type", "captures", "uses_resource", "extends", "implements", "aliases", "imports", "exports", "decorates"]);
   for (const r of relations) {
     if (!acceptRelation(r) || excluded(byID.get(r.source)) || excluded(byID.get(r.target))) continue;
-    const source = owner(r.source), target = owner(r.target);
+    const source = aggregate ? owner(r.source) : r.source;
+    const target = aggregate ? owner(r.target) : r.target;
+    if (!selected.has(source) || !selected.has(target)) continue;
     if (!source || !target || source === target) continue;
     if (semantic.has(r.kind)) {
       metrics.get(source).neighbors.add(target);
@@ -59,4 +61,65 @@ function buildReadingMap(allNodes, relations, selectedKinds, acceptRelation, inc
     metrics.get(b.id).neighbors.size - metrics.get(a.id).neighbors.size ||
     `${a.location?.path || a.path}:${a.name}`.localeCompare(`${b.location?.path || b.path}:${b.name}`));
   return { ranked, metrics, links: [...groups.values()] };
+}
+
+// Select the presentation grain independently of the path the reader took.
+// Component roots are directory roles. Their paths refer to the same layout
+// even if the graph's document budget excluded all files under a root.
+function graphAtLevel(snapshot, level, scope) {
+  const { components, nodes, relations } = snapshot;
+  const dirs = new Map(nodes.filter(n => n.kind === "Directory").map(n => [n.path, n]));
+  const symbols = new Set(snapshot.symbolIds);
+  function within(n) {
+    if (!scope) return true;
+    const path = n.path || n.location?.path;
+    if (!path) return false;
+    if (scope.kind === "Component") return ownerOf(components, path)?.root === scope.path;
+    if (scope.kind === "Document") return path === scope.path;
+    return scope.path === "." || path === scope.path || path.startsWith(scope.path + "/");
+  }
+  if (level === "Component") {
+    const roots = components.map(c => ({
+      id: dirs.get(c.root)?.id || "component:" + c.root,
+      kind: "Component", path: c.root, name: c.root,
+    }));
+    const ids = new Map(roots.map(n => [n.path, n.id]));
+    const links = [];
+    for (const dep of snapshot.componentDependencies || []) {
+      for (const proof of dep.evidence) {
+        links.push({
+          source: ids.get(dep.source), target: ids.get(dep.target), kind: dep.kind,
+          location: {path: proof.path}, targetPath: proof.targetPath,
+          declaration: proof.declaration, sourceRelationIds: proof.sourceRelationIds,
+          confidence: proof.confidence || "exact",
+        });
+      }
+    }
+    return {nodes: roots, relations: links};
+  }
+  if (level === "All") return {nodes, relations};
+  const selected = nodes.filter(n => within(n) && (level === "Symbol" ? symbols.has(n.id) : n.kind === level));
+  const ids = new Set(selected.map(n => n.id));
+  let links;
+  if (level === "Document") {
+    links = [...(snapshot.documentDependencies || []), ...relations.filter(r => r.kind === "links_to")];
+  } else if (level === "Directory") {
+    links = [...(snapshot.directoryDependencies || []), ...relations.filter(r => r.kind === "in_directory")];
+  } else {
+    const kinds = new Set(["calls", "reads", "writes", "uses_type", "captures", "extends", "implements", "overrides", "contains", "encloses"]);
+    links = relations.filter(r => kinds.has(r.kind));
+  }
+  return {
+    nodes: selected,
+    relations: links.filter(r => ids.has(r.source) && ids.has(r.target)),
+  };
+}
+
+function ownerOf(components, path) {
+  return components.reduce((owner, component) => {
+    const root = component.root;
+    const contains = root === "." || path === root || path.startsWith(root + "/");
+    return contains && (!owner || owner.root === "." || root.length > owner.root.length)
+      ? component : owner;
+  }, undefined);
 }
