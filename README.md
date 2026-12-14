@@ -26,7 +26,7 @@ The `repocli` application exposes repository queries and explicit validation:
 | `tree` | List directories, files and known roles without requiring components |
 | `inspect` | Discover components, languages and package-tool evidence |
 | `snapshot` | Identify repository contents and capture completeness |
-| `diff` | Capture changes and group related fragments into units |
+| `diff` | Capture changes and split edits by source ownership |
 | `impact` | Explain possible file and test impact |
 | `format` / `lint` / `test` / `validate` | Plan and execute Component Makefile targets |
 | `view` | Browse the code graph and its captured source |
@@ -145,7 +145,7 @@ retain snapshot identity, graph diagnostics and risks. See [rules and limitation
 
 ## Usage
 
-`diff` reports captured paths, patches and before/after source. Add `--units` to form related Units.
+`diff` reports captured paths, patches and before/after source. Use `--fragments` to locate edits in declarations.
 `impact` reports changed declarations, potentially affected files and component context.
 Declaration discovery follows CodeGraph language capabilities;
 dependency-aware test selection supports Go, Python, JavaScript, and TypeScript.
@@ -253,10 +253,10 @@ GitHub/GitLab 的 PR/MR 操作；调用方直接导入库，组织自己的开�
 
 详见 [Git 操作](docs/git.md)与[PR 契约](docs/pr.md)。
 
-### Inspect change units
+### Inspect change fragments
 
-`repocli diff --units --max-units 8` shows how a diff becomes source fragments and related units.
-Use `--json` for structured output. The Go library exposes the same analysis; see [Fragment and Unit](docs/units.md).
+`repocli diff --fragments` shows how a diff becomes source fragments.
+Use `--json` for structured output. The Go library exposes the same analysis; see [Fragments](docs/fragments.md).
 
 ## Inactive cleanup
 

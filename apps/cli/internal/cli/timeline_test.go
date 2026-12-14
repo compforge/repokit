@@ -9,7 +9,7 @@ import (
 )
 
 func TestDiffPathsFinishAndExportTimeline(t *testing.T) {
-	for _, flags := range [][]string{{}, {"--units"}, {"--base", "missing-ref"}} {
+	for _, flags := range [][]string{{}, {"--fragments"}, {"--base", "missing-ref"}} {
 		t.Run(fmt.Sprint(flags), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)

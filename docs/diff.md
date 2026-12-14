@@ -9,8 +9,8 @@ optional test recommendations. Repository identity and ownership follow
 
 Comparison pairs before/after versions, file statuses, patches and captured source.
 `Diff` provides these facts independently of layout or syntax analysis.
-`DiffReport.Inspect` derives layout from those captured versions; `FormUnits` forms
-[Fragments and Units](units.md), while `AnalyzeImpact` explicitly requests impact analysis.
+`DiffReport.Inspect` derives layout from those captured versions; `SplitDiff` forms
+[Fragments](fragments.md), while `AnalyzeImpact` explicitly requests impact analysis.
 An input patch reconstructs the target in memory from the matching base. Deleted
 and renamed files retain their respective version's paths, contents and configuration.
 

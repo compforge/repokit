@@ -35,7 +35,7 @@ PR、Comment 与本机分散位置的 clone、branch、worktree。RepoKit / repo
 | Repository / Checkout | Repository 是 Forge 与仓库路径组成的稳定身份；Checkout 是本次读取或操作的本地工作区。同仓可以有多个 clone/worktree，目录位置不进入公共仓库身份；无法确定远端身份时保持未知。 |
 | Component / Product | Component 属于 Repository，是 lint、test、打包等工程操作的粒度；优先依据 manifest、其次 Makefile 识别。文件归最深组件，workspace 声明另行决定安装根。Product 与 Component 可以多对多，RepoKit 不从目录推断产品关系。 |
 | Snapshot / Comparison | Snapshot 标识捕获内容并报告缺口；Comparison 配对前后版本、文件变化及源码。布局、图、位置和显示源码必须属于相同版本，前后版本的证据路径不能混用。 |
-| Fragment / Unit | Fragment 表达同一对象上的实际编辑，Unit 按关系强度聚合相关 Fragment；容量和数量约束由工具包负责，评审与验证决策归调用方。 |
+| Fragment | Fragment 记录编辑和两侧源码归属。调用方决定如何组合这些片段。 |
 | CodeGraph | 共享 CodeGraph 提供语言声明、成员、命名空间、绑定关系与证据，是 Code 分析、Repository / Component 识别、Diff / Impact、View 等上层能力可复用的底层能力。RepoKit 拥有工程语义和分析策略；Component、Changeset、Testset、Workset 不进入通用图模型。 |
 | Code | 结合仓库上下文、代码事实与项目规则分析代码质量，拥有各子能力的范围、判定、诊断与版本比较。现有子能力包括调用导航、类型层级与 deadcode；规模、耦合与架构约束是后续方向，详见 [Code](docs/code.md)。 |
 | Configuration | 用户级访问配置，按 Forge 实例解析 provider、API host 与凭据；与可回收的 repository 状态分开，契约见 Home 的配置小节。 |
@@ -59,7 +59,7 @@ Component 在自己的 Makefile 中声明 `depot`、`format`、`lint`、`test`�
 | 入口 | 必要工作与输出边界 |
 |---|---|
 | tree / inspect | tree 查询同版本路径、类型与已知角色；inspect 读取必要配置，解释 Repository、Component、语言与工具证据。不依赖构图，也不执行项目代码。 |
-| snapshot / diff | snapshot 捕获内容身份与完整性；diff 独立捕获前后内容、文件状态与 patch，按需派生同版本布局或形成 Unit。 |
+| snapshot / diff | snapshot 捕获内容身份与完整性；diff 独立捕获前后内容、文件状态与 patch，按需派生同版本布局或拆分 Fragment。 |
 | impact | 从前后布局确定变更归属，独立发现 Testset；按版本建立有界 Workset 和 CodeGraph，再查询影响、投影测试候选并保留证据与缺口。 |
 | code dead | 完整快照图提供引用证据；全仓或文件范围筛选候选，diff 前后节点作为入口追踪用途变化，区分本次变化和相关历史候选。分析规则与公开边界由消费者声明，结果不授权删除。 |
 | view | 捕获内容和布局，构建共享代码图；图、结构上下文和源码作为一个版本展示与刷新，不经过 impact 的候选裁剪。 |
@@ -82,7 +82,7 @@ repokit/
 ├── toolkit/
 │   ├── go/                   # 独立 Go module；公共 API 与分析实现
 │   │   ├── repokit.go        # Tree / Inspect / Snapshot / Diff / AnalyzeImpact / Graph
-│   │   ├── units.go          # Fragment / Unit 公共 API
+│   │   ├── fragments.go      # Fragment 公共 API
 │   │   ├── validation.go     # 验证公共入口；实现归 internal/validation
 │   │   ├── depot/            # Bin 运行态观察、依赖准备与回执
 │   │   ├── worktree/         # checkout 生命周期与 Depot 的应用层组合
@@ -100,7 +100,7 @@ repokit/
 │   │       │   └── worktree/ # checkout 拓扑与 worktree 操作
 │   │       ├── project/      # 结构识别、组件归属与工具证据
 │   │       ├── diff/         # patch 与变更行
-│   │       ├── units/        # Fragment / Unit 形成与聚合
+│   │       ├── fragments/    # 源码归属、片段拆分和编辑覆盖
 │   │       ├── impact/       # 变更起点、测试候选与影响结果
 │   │       ├── codegraph/    # 共享 CodeGraph 适配、仓库解析与查询
 │   │       └── validation/   # Makefile 规划、执行、输入身份、历史与复用
@@ -156,7 +156,7 @@ HTTP 展示、CLI 日志或调用方门禁；viewer 只展示分析结果与捕�
 - [Code](docs/code.md)：代码分析领域、共享事实边界与子能力组织。
 - [Deadcode](docs/code/dead.md)：全仓、文件范围与 diff 依赖入口，候选变化、可达性及风险。
 - [Impact](docs/diff.md) / [使用方式](docs/diff-usage.md)：影响范围、测试候选、缺口与 CLI 参数。
-- [Fragment 与 Unit](docs/units.md)：变更形成、关系优先级、聚合及预算。
+- [Fragment](docs/fragments.md)：源码归属、变更拆分及覆盖校验。
 - [代码图浏览](docs/view.md)：viewer 的版本、展示与刷新契约。
 - [Depot](docs/depot.md) / [Makefile 验证](docs/validation.md)：依赖准备、检查规划、执行与结果复用。
 - [验证历史查询](docs/validation.md#验证历史查询)：保留 Run 的列表、单次证据、缺口与历史成本。

@@ -1,8 +1,9 @@
-package units
+package fragments
 
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -45,32 +46,43 @@ func TestSplitWithoutGraphClassifiesSource(t *testing.T) {
 	}
 }
 
-func TestUnknownFragmentsCoalesceOnlyWithinFile(t *testing.T) {
-	fs := []Fragment{
-		{Path: "a.txt", Diff: "@@ -1 +1 @@\n-a\n+b\n"},
-		{Path: "a.txt", Diff: "@@ -9 +9 @@\n-c\n+d\n"},
-		{Path: "b.txt", Diff: "@@ -1 +1 @@\n-e\n+f\n"},
-	}
-	r, err := Group(context.Background(), fs, nil, nil, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(r.Units) != 2 {
-		t.Fatalf("unknown groups=%+v", r.Units)
-	}
-	for _, u := range r.Units {
-		if len(u.Paths) != 1 {
-			t.Fatal(u)
-		}
-		if u.Paths[0] == "a.txt" && len(u.FragmentIDs) != 2 {
-			t.Fatal(u)
-		}
-	}
-}
-
 func TestMetadataOnlyIsUnknownAndPreservesStatus(t *testing.T) {
 	fs, err := Split(context.Background(), Change{OldPath: "a", NewPath: "b", IsRenamed: true, OldContentKnown: true})
 	if err != nil || len(fs) != 1 || !fs[0].Counts().Only(Unknown) || fs[0].Status != "renamed" {
 		t.Fatal(fs, err)
+	}
+}
+
+func added(path, source string) Change {
+	lines := strings.Split(strings.TrimSuffix(source, "\n"), "\n")
+	return Change{NewPath: path, IsNew: true, NewFileContent: source, Diff: fmt.Sprintf("@@ -0,0 +1,%d @@\n+%s\n", len(lines), strings.Join(lines, "\n+")), Insertions: int64(len(lines))}
+}
+
+func TestCountsPreserveReplacementDeletionAndSharedElements(t *testing.T) {
+	f := Fragment{Before: []Element{{Kind: Class}}, After: []Element{{Kind: Interface}}}
+	c := f.Counts()
+	if c.Before[Class] != 1 || c.After[Interface] != 1 || c.After[Class] != 0 || c.Only(Import) {
+		t.Fatal(c)
+	}
+	f.After = nil
+	if !f.Counts().Only(Class) {
+		t.Fatal(f.Counts())
+	}
+	f = Fragment{Diff: "@@ -0,0 +1 @@\n+do_unknown()\n"}
+	if !f.Counts().Only(Unknown) {
+		t.Fatal(f.Counts())
+	}
+	b, err := json.Marshal(f)
+	if err != nil || !strings.Contains(string(b), `"counts":{"before":{},"after":{"unknown":1}}`) {
+		t.Fatal(string(b), err)
+	}
+	imp := Fragment{Path: "app.py", After: []Element{{Path: "app.py", Kind: Import, Span: Span{1, 1}}}, Diff: "@@ -0,0 +1 @@\n+import json\n"}
+	imp.After = append(imp.After, imp.After[0])
+	counts := imp.Counts()
+	if counts.After[Import] != 1 || !counts.Only(Import) {
+		t.Fatal(counts)
+	}
+	if (ElementCounts{}).Only(Import) {
+		t.Fatal("empty counts classified as import-only")
 	}
 }

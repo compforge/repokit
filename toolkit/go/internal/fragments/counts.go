@@ -1,6 +1,9 @@
-package units
+package fragments
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ElementCounts describes changed source elements, separately for each version.
 // Missing map entries read as zero; an element changed on both sides is not
@@ -35,38 +38,32 @@ func (c ElementCounts) Only(kinds ...Kind) bool {
 	return found
 }
 
-// Counts returns the same element-count model used by Unit.Counts.
-func (f Fragment) Counts() ElementCounts { return countElements([]Fragment{f}) }
-
-func countElements(fs []Fragment) ElementCounts {
+// Counts classifies the edited elements on both sides of this fragment.
+func (f Fragment) Counts() ElementCounts {
 	c := ElementCounts{Before: map[Kind]int{}, After: map[Kind]int{}}
-	for side, counts := range []map[Kind]int{c.Before, c.After} {
+	for side, elements := range [][]Element{f.Before, f.After} {
+		counts := c.After
+		if side == 0 {
+			counts = c.Before
+		}
 		seen := map[string]bool{}
-		seenFragments := map[string]bool{}
-		for _, f := range fs {
-			id := FragmentID(f)
-			if seenFragments[id] {
-				continue
+		for _, e := range elements {
+			key := elementID(e)
+			if !seen[key] {
+				counts[e.Kind]++
+				seen[key] = true
 			}
-			seenFragments[id] = true
-			es := f.After
-			if side == 0 {
-				es = f.Before
+		}
+		if len(elements) > 0 {
+			continue
+		}
+		metadata := side == 1 && len(f.Before) == 0 && len(ParseHunks(f.Diff)) == 0
+		if metadata || len(f.ChangedSpans(side == 0)) > 0 {
+			kind := Unknown
+			if blankOnly(f) {
+				kind = Whitespace
 			}
-			for _, e := range es {
-				key := elementID(e)
-				if !seen[key] {
-					counts[e.Kind]++
-					seen[key] = true
-				}
-			}
-			if len(es) == 0 && (len(f.ChangedSpans(side == 0)) > 0 || len(f.Before) == 0 && len(f.After) == 0 && side == 1 && len(ParseHunks(f.Diff)) == 0) {
-				kind := Unknown
-				if blankOnly(f) {
-					kind = Whitespace
-				}
-				counts[kind]++
-			}
+			counts[kind]++
 		}
 	}
 	return c
@@ -78,4 +75,20 @@ func (f Fragment) MarshalJSON() ([]byte, error) {
 		fields
 		Counts ElementCounts `json:"counts"`
 	}{fields(f), f.Counts()})
+}
+
+func blankOnly(f Fragment) bool {
+	changed := false
+	for _, h := range ParseHunks(f.Diff) {
+		for _, l := range h.Lines {
+			if l.Type == HunkContext {
+				continue
+			}
+			changed = true
+			if strings.TrimSpace(l.Content) != "" {
+				return false
+			}
+		}
+	}
+	return changed
 }

@@ -31,7 +31,7 @@ func TestLibraryContributesToCallerTimeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := repokit.FormUnits(ctx, captured, repokit.UnitOptions{FileOnly: true}); err != nil {
+	if _, err := repokit.SplitDiff(ctx, captured); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := timeline.Read(context.Background(), id, false)

@@ -22,7 +22,7 @@ type comparison struct {
 	gitlinks                map[string]bool
 }
 
-// captureComparison is shared by impact and Unit analysis so input selection,
+// captureComparison is shared by impact and diff capture so input selection,
 // patch reconstruction and mutable-snapshot checks cannot diverge.
 func captureComparison(ctx context.Context, req Request) (*comparison, error) {
 	if err := req.Validate(); err != nil {

@@ -26,7 +26,7 @@ RepoKit [Home](docs/home.md) 将远端 Repository、PR 与本地 clone、branch�
 | `tree` | 查询目录、文件和已知角色，不依赖组件识别 |
 | `inspect` | 查询组件目录、语言和包工具证据 |
 | `snapshot` | 判断仓库内容身份及捕获完整性 |
-| `diff` | 捕获改动，并将相关 Fragment 组装为 Unit |
+| `diff` | 捕获改动，按源码归属拆分 Fragment |
 | `impact` | 分析可能受影响的文件与测试 |
 | `format` / `lint` / `test` / `validate` | 规划并执行 Component 的 Makefile 目标 |
 | `view` | 交互浏览代码图和对应源码 |
@@ -88,7 +88,7 @@ if !report.Complete {
 component := report.Owner("server/main.go") // 无所属组件时返回 nil
 ```
 
-`Inspect` 提供仓库组织，`Snapshot` 提供内容身份，`Diff` 提供变更，`FormUnits` 组装 Unit，`AnalyzeImpact` 提供影响证据，`Graph` 提供节点、
+`Inspect` 提供仓库组织，`Snapshot` 提供内容身份，`Diff` 提供变更，`SplitDiff` 拆分 Fragment，`AnalyzeImpact` 提供影响证据，`Graph` 提供节点、
 关系和对应版本的源码。调用方通过 context 设置超时与取消，并决定如何处理不完整结果。
 库可以调用 Git，但不会启动 repocli 进程、执行目标项目命令或写入 CLI 日志与历史。
 边界见 [工具包职责与边界](AGENTS.md)。
@@ -98,7 +98,7 @@ Go 工具包位于 `toolkit/go`，CLI 是 `apps/cli` 下的独立 module；仓�
 
 ## 使用
 
-`diff` 输出捕获的路径、patch 与前后源码；增加 `--units` 可查看 Unit 组装。
+`diff` 输出捕获的路径、patch 与前后源码；增加 `--fragments` 可查看 片段归属。
 `impact` 输出改动声明、可能受影响的文件及组件上下文。声明发现遵循 CodeGraph
 的语言能力；依赖感知的测试选择支持 Go、Python、JavaScript 和 TypeScript。
 
@@ -179,7 +179,7 @@ const component = owner(report, "server/main.go");
 snapshot 与 Git 查询，Python 提供 Git/Forge 操作。CLI 按需求暴露能力，详见
 [仓库模型](docs/repository.md)与[Git 操作](docs/git.md)与[PR 契约](docs/pr.md)。
 
-### 查看变更单元
+### 查看变更片段
 
-`repocli diff --units --max-units 8` 展示 diff 如何拆为 Fragment，再按关系形成 Unit；
-加 `--json` 输出结构化结果。Go 工具包提供同一能力，详见 [Fragment 与 Unit](docs/units.md)。
+`repocli diff --fragments` 展示 diff 如何拆为 Fragment；
+加 `--json` 输出结构化结果。Go 工具包提供同一能力，详见 [Fragment](docs/fragments.md)。

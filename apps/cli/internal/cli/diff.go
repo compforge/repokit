@@ -15,34 +15,22 @@ func newImpactCommand(opts *cmdutil.Options) *cobra.Command { return newComparis
 
 func newComparisonCommand(opts *cmdutil.Options, impact bool) *cobra.Command {
 	var base, head, patchFile string
-	var staged, showUnits bool
+	var staged, showFragments bool
 	var maxFiles, maxNodes, maxRelations int
 	var maxSnapshotBytes int64
-	var unitOptions repokit.UnitOptions
 	var testDirs, changedFiles []string
 	command := &cobra.Command{
 		Use:   "diff",
-		Short: "Show captured changes, optionally forming Units",
+		Short: "Show captured changes, optionally splitting edits into fragments",
 		Long: `Capture an exact Git comparison without graph or impact analysis.
 The target is the working tree (including untracked files), index, commit, or an
-in-memory patch postimage. Add --units to form Units from the captured diff.`,
+in-memory patch postimage. Add --fragments to extract source fragments from the captured diff.`,
 		Example: `  repocli diff --repo /path/to/repo --base main --json
-  repocli diff --base main --units --max-units 8`,
+  repocli diff --base main --fragments`,
 		Args: cobra.NoArgs,
-		PreRunE: func(cmd *cobra.Command, _ []string) error {
-			for _, flag := range []string{"unit-files-only", "max-units", "unit-max-files", "unit-max-lines", "unit-max-bytes"} {
-				if cmd.Flags().Changed(flag) && !showUnits {
-					return fmt.Errorf("--%s requires --units", flag)
-				}
-			}
+		PreRunE: func(_ *cobra.Command, _ []string) error {
 			if opts.Timeout <= 0 {
 				return fmt.Errorf("--timeout must be positive")
-			}
-			if showUnits && len(testDirs) > 0 {
-				return fmt.Errorf("--units and --test-dir cannot be combined")
-			}
-			if unitOptions.MaxUnits < 0 || unitOptions.MaxDiffSize < 0 || unitOptions.MaxChangedLines < 0 || unitOptions.MaxFiles < 0 {
-				return fmt.Errorf("unit limits must not be negative")
 			}
 			return (repokit.DiffRequest{TestDirs: testDirs, MaxFiles: maxFiles, MaxNodes: maxNodes, MaxRelations: maxRelations, MaxSnapshotBytes: maxSnapshotBytes}).Validate()
 		},
@@ -69,10 +57,10 @@ in-memory patch postimage. Add --units to form Units from the captured diff.`,
 				captured, err := repokit.Diff(ctx, request)
 				analysisErr = err
 				record = diffRecord{Checkout: captured.Checkout, From: captured.Base, To: captured.Head, Input: captured.Input, Snapshot: captured.AfterSnapshot}
-				if err == nil && showUnits {
-					units, err := repokit.FormUnits(ctx, captured, unitOptions)
+				if err == nil && showFragments {
+					fragments, err := repokit.SplitDiff(ctx, captured)
 					analysisErr = err
-					output = func() error { return writeUnits(command.OutOrStdout(), units, opts.JSON) }
+					output = func() error { return writeFragments(command.OutOrStdout(), fragments, opts.JSON) }
 				} else {
 					output = func() error { return writeRawDiff(command.OutOrStdout(), captured, opts.JSON) }
 				}
@@ -98,12 +86,7 @@ in-memory patch postimage. Add --units to form Units from the captured diff.`,
 	}
 	flags := command.Flags()
 	if !impact {
-		flags.BoolVar(&showUnits, "units", false, "show diff -> Fragment -> Unit formation")
-		flags.BoolVar(&unitOptions.FileOnly, "unit-files-only", false, "keep file groups without dependency grouping (with --units)")
-		flags.IntVar(&unitOptions.MaxUnits, "max-units", 0, "soft Unit count ceiling; 0 groups only evidenced relations (with --units)")
-		flags.IntVar(&unitOptions.MaxFiles, "unit-max-files", 5, "maximum files in a merged Unit (with --units)")
-		flags.Int64Var(&unitOptions.MaxChangedLines, "unit-max-lines", 300, "maximum changed lines in a merged Unit (with --units)")
-		flags.IntVar(&unitOptions.MaxDiffSize, "unit-max-bytes", 32000, "maximum diff bytes in a merged Unit (with --units)")
+		flags.BoolVar(&showFragments, "fragments", false, "split captured changes into source fragments")
 	}
 	flags.StringVar(&base, "base", "HEAD", "exact base commit/ref")
 	flags.StringVar(&head, "head", "", "compare against this commit/ref instead of the working tree")

@@ -106,13 +106,10 @@ func describeResult(r *commandResult, data any) {
 		for i, d := range v.Diagnostics {
 			r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "diff", Path: d.Path, Version: d.Snapshot, Message: d.Message, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
 		}
-	case repokit.UnitReport:
-		r.Summary = fmt.Sprintf("%d fragments, %d units; complete=%t; limitExceeded=%t", len(v.Fragments), len(v.Units), v.Complete, v.LimitExceeded)
+	case repokit.FragmentReport:
+		r.Summary = fmt.Sprintf("%d fragments, complete=%t", len(v.Fragments), v.Complete)
 		for i, d := range v.Diagnostics {
-			r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "units", Path: d.Path, Version: d.Snapshot, Message: d.Message, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
-		}
-		if v.LimitExceeded {
-			r.Diagnostics = append(r.Diagnostics, diagnostic{Code: "units.limit_exceeded", Severity: "warning", Phase: "units", Message: "Unit count exceeds the soft limit; all formed units are retained", Evidence: "/data/limit_exceeded"})
+			r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "fragments", Path: d.Path, Version: d.Snapshot, Message: d.Message, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
 		}
 	case repokit.CallersReport:
 		r.Summary = "Caller lookup"

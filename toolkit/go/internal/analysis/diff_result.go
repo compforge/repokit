@@ -4,41 +4,39 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
-	"slices"
 	"sort"
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/go-stdx/timeline"
 	"github.com/compforge/repokit/toolkit/go/internal/diff"
+	"github.com/compforge/repokit/toolkit/go/internal/fragments"
 	"github.com/compforge/repokit/toolkit/go/internal/observation"
-	"github.com/compforge/repokit/toolkit/go/internal/units"
 )
+
+type DiffDiagnostic struct {
+	Code     string `json:"code"`
+	Path     string `json:"path,omitempty"`
+	Snapshot string `json:"snapshot,omitempty"`
+	Message  string `json:"message"`
+}
 
 // DiffReport exposes captured changes and document tags without syntax, graph or impact analysis.
 // Keep the result in memory when composing analyses: JSON is a display report,
 // not a replacement for its retained repository snapshots. Changes may be filtered;
 // their patch, source and version fields describe the captured input and are immutable.
 type DiffReport struct {
-	Schema                  int                `json:"schema"`
-	Checkout                string             `json:"checkout"`
-	Base                    string             `json:"base"`
-	Head                    string             `json:"head,omitempty"`
-	Input                   string             `json:"input"`
-	BeforeSnapshot          string             `json:"before_snapshot"`
-	AfterSnapshot           string             `json:"after_snapshot"`
-	Changes                 []units.Change     `json:"changes"`
-	Complete                bool               `json:"complete"`
-	Diagnostics             []units.Diagnostic `json:"diagnostics"`
-	tagRules                []cg.TagRule
-	captured                *comparison
-	beforeGraph, afterGraph *cg.Graph
-}
+	Schema         int                `json:"schema"`
+	Checkout       string             `json:"checkout"`
+	Base           string             `json:"base"`
+	Head           string             `json:"head,omitempty"`
+	Input          string             `json:"input"`
+	BeforeSnapshot string             `json:"before_snapshot"`
+	AfterSnapshot  string             `json:"after_snapshot"`
+	Changes        []fragments.Change `json:"changes"`
+	Complete       bool               `json:"complete"`
+	Diagnostics    []DiffDiagnostic   `json:"diagnostics"`
 
-// WithGraphs reuses caller-owned graphs for these exact versions. FormUnits
-// validates fragment/graph version identity before using their relations.
-func (d DiffReport) WithGraphs(before, after *cg.Graph) DiffReport {
-	d.beforeGraph, d.afterGraph = before, after
-	return d
+	captured *comparison
 }
 
 // Select retains matching new or old paths while sharing the captured source.
@@ -48,7 +46,7 @@ func (d DiffReport) Select(paths ...string) DiffReport {
 	for _, p := range paths {
 		selected[p] = true
 	}
-	changes := []units.Change{}
+	changes := []fragments.Change{}
 	for _, ch := range d.Changes {
 		if selected[ch.Path()] || selected[ch.OldPath] {
 			changes = append(changes, ch)
@@ -119,8 +117,8 @@ func CaptureDiff(ctx context.Context, req Request) (report DiffReport, err error
 	if err != nil {
 		return report, err
 	}
-	report = DiffReport{Schema: 1, Checkout: c.repo.Root, Base: c.base, Head: c.head, Input: c.input, BeforeSnapshot: c.before.Digest(), AfterSnapshot: c.after.Digest(), Changes: []units.Change{}, Diagnostics: []units.Diagnostic{}, captured: c}
-	report.tagRules = slices.Clone(req.TagRules)
+	report = DiffReport{Schema: 1, Checkout: c.repo.Root, Base: c.base, Head: c.head, Input: c.input, BeforeSnapshot: c.before.Digest(), AfterSnapshot: c.after.Digest(), Changes: []fragments.Change{}, Diagnostics: []DiffDiagnostic{}, captured: c}
+
 	for _, d := range c.changes {
 		oldPath := d.OldPath
 		if oldPath == "" {
@@ -134,7 +132,7 @@ func CaptureDiff(ctx context.Context, req Request) (report DiffReport, err error
 		if target, ok := c.after.Links[d.Path]; ok {
 			next, exists = []byte(target), true
 		}
-		ch := units.Change{OldPath: oldPath, NewPath: d.Path, Diff: d.Text(next), OldFileContent: string(old), OldContentKnown: known, NewFileContent: string(next), NewContentMissing: !exists && d.Status != "deleted", BeforeRef: report.BeforeSnapshot, AfterRef: report.AfterSnapshot, IsNew: d.Status == "added", IsDeleted: d.Status == "deleted", IsRenamed: d.Status == "renamed", IsBinary: d.Binary}
+		ch := fragments.Change{OldPath: oldPath, NewPath: d.Path, Diff: d.Text(next), OldFileContent: string(old), OldContentKnown: known, NewFileContent: string(next), NewContentMissing: !exists && d.Status != "deleted", BeforeRef: report.BeforeSnapshot, AfterRef: report.AfterSnapshot, IsNew: d.Status == "added", IsDeleted: d.Status == "deleted", IsRenamed: d.Status == "renamed", IsBinary: d.Binary}
 		if ch.IsDeleted {
 			ch.NewPath = "/dev/null"
 		}
@@ -154,11 +152,11 @@ func CaptureDiff(ctx context.Context, req Request) (report DiffReport, err error
 	}
 
 	for _, issue := range c.issues {
-		report.Diagnostics = append(report.Diagnostics, units.Diagnostic{Code: "snapshot_incomplete", Message: issue})
+		report.Diagnostics = append(report.Diagnostics, DiffDiagnostic{Code: "snapshot_incomplete", Message: issue})
 	}
 	for _, ch := range report.Changes {
 		if _, oldOpaque := c.before.Opaque[ch.OldPath]; oldOpaque || c.after.Opaque[ch.NewPath] != "" {
-			report.Diagnostics = append(report.Diagnostics, units.Diagnostic{Code: "source_unavailable", Path: ch.Path(), Message: "source exceeds capture limits"})
+			report.Diagnostics = append(report.Diagnostics, DiffDiagnostic{Code: "source_unavailable", Path: ch.Path(), Message: "source exceeds capture limits"})
 		}
 	}
 	changed, err := c.changed(ctx, req)
@@ -166,7 +164,7 @@ func CaptureDiff(ctx context.Context, req Request) (report DiffReport, err error
 		return report, err
 	}
 	if changed {
-		report.Diagnostics = append(report.Diagnostics, units.Diagnostic{Code: "snapshot_changed", Message: "repository contents changed during capture"})
+		report.Diagnostics = append(report.Diagnostics, DiffDiagnostic{Code: "snapshot_changed", Message: "repository contents changed during capture"})
 	}
 	report.Complete = len(report.Diagnostics) == 0
 	return report, nil

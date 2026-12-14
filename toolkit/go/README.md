@@ -21,18 +21,18 @@ Within this repository, `go.work` selects the local toolkit and CLI modules. Run
 `make test` and `make build` here for this component. Contract tests use the shared repository
 fixtures; the library itself can be built independently with `GOWORK=off go build ./...`.
 
-## Diff and Unit composition
+## Diff and fragment extraction
 
 ```go
 diff, err := repokit.Diff(ctx, repokit.DiffRequest{Repository: repoPath, Base: "main"})
 if err != nil { return err }
-// Inspect diff.Changes directly, or select paths before forming related units.
+// Inspect diff.Changes directly, or select paths before splitting edits.
 selected := diff.Select("src/main.go")
-units, err := repokit.FormUnits(ctx, selected, repokit.UnitOptions{MaxUnits: 8})
+report, err := repokit.SplitDiff(ctx, selected)
 ```
 
 `Diff` captures patches and before/after source without parsing code or component configuration.
-`FormUnits` uses the retained snapshots; `WithGraphs` can reuse graphs for those exact versions.
+`SplitDiff` uses the retained source and returns fragments, changes and diagnostics.
 `ReadSource` and `SourceFiles` expose the same captured source to other consumers. Keep this result
 in memory: its JSON is a display report and does not serialize the retained repository snapshots.
 For static impact and test candidates, call `AnalyzeImpact` explicitly. Review state, test execution
