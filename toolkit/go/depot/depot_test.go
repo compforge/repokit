@@ -383,7 +383,10 @@ func TestComponentDepotPreservesReceiptBeforeStart(t *testing.T) {
 	}
 }
 
+// +case=Preparing a component inside another Make invocation executes its recipe even when the parent requests a dry run.
 func TestComponentDepotWithoutBins(t *testing.T) {
+	t.Setenv("MAKELEVEL", "2")
+	t.Setenv("MAKEFLAGS", "nw")
 	root := t.TempDir()
 	if out, err := exec.Command("git", "init", "-q", root).CombinedOutput(); err != nil {
 		t.Fatal(string(out), err)

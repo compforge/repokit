@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/compforge/repokit/toolkit/go/internal/git/env"
+	"github.com/compforge/repokit/toolkit/go/internal/makefile"
 )
 
 type output struct {
@@ -48,13 +49,15 @@ func run(ctx context.Context, root string, args []string, manager string) execut
 	cmd.WaitDelay = time.Second
 	cmd.Env = env.ForCheckout(os.Environ())
 	if manager == "uv" || manager == "make" {
-		env := []string{}
-		for _, v := range cmd.Env {
-			if !strings.HasPrefix(v, "VIRTUAL_ENV=") && !strings.HasPrefix(v, "UV_PROJECT_ENVIRONMENT=") {
-				env = append(env, v)
+		filtered := cmd.Env[:0]
+		for _, entry := range cmd.Env {
+			key, _, _ := strings.Cut(entry, "=")
+			if key == "VIRTUAL_ENV" || key == "UV_PROJECT_ENVIRONMENT" || (manager == "make" && makefile.IsControlVariable(key)) {
+				continue
 			}
+			filtered = append(filtered, entry)
 		}
-		cmd.Env = env
+		cmd.Env = filtered
 	}
 	cleanup, err := processGroup(cmd)
 	if err != nil {

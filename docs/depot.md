@@ -48,7 +48,8 @@ repocli depot prepare --repo . --component apps/web --timeout 10m --json
 
 每个选中 Component 独立选择安装方式。其 Makefile 显式声明字面量 `depot` target 时，
 在该组件目录执行一次 `make -f Makefile depot`；否则走默认的锁文件安装流程。项目 recipe
-直接运行原生准备命令，可按需初始化 submodule。两个入口 `depot prepare` 和
+直接运行原生准备命令，可按需初始化 submodule。
+每次调用独立执行，清除外层 Make 传入的 `MAKEFLAGS`、`MAKELEVEL` 等控制变量。两个入口 `depot prepare` 和
 `worktree ensure --prepare` 使用同一规则。失败保留本次输出与退出码，结束本轮安装。
 
 `--component web` 只准备 web。整仓执行时，web 与 server 的 Makefile 分别决定各自的安装方式。
