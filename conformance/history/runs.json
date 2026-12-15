@@ -10,6 +10,7 @@
       "inputs": "INPUT",
       "check": {
         "runID": "AAA",
+        "fingerprint": "abababababababababababababababababababababababababababababababab",
         "check": "test",
         "scope": "full",
         "status": "running",
@@ -42,6 +43,7 @@
       "inputs": "INPUT",
       "check": {
         "runID": "AAA",
+        "fingerprint": "abababababababababababababababababababababababababababababababab",
         "check": "test",
         "scope": "full",
         "status": "passed",
@@ -95,6 +97,7 @@
       "inputs": "INPUT",
       "check": {
         "runID": "AAA",
+        "fingerprint": "abababababababababababababababababababababababababababababababab",
         "check": "test",
         "scope": "full",
         "status": "passed",

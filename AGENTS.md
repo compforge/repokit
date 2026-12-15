@@ -90,6 +90,7 @@ repokit/
 │   │   ├── repokit.go        # Tree / Inspect / Snapshot / Diff / AnalyzeImpact / Graph
 │   │   ├── fragments.go      # Fragment 公共 API
 │   │   ├── validation.go     # 验证公共入口；实现归 internal/validation
+│   │   ├── fingerprint/      # 通用输入指纹接口与确定性摘要
 │   │   ├── depot/            # Bin 运行态观察、依赖准备与回执
 │   │   ├── worktree/         # checkout 生命周期与 Depot 的应用层组合
 │   │   ├── state/            # 仓库状态业务、checkout 生命周期与共享存储

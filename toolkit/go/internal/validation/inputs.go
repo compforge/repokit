@@ -4,24 +4,20 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/repokit/toolkit/go/fingerprint"
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
-// inputEntry records content, not source text. Version entries remain in the
-// complete manifest and are ignored only when comparing reusable evidence.
-type inputEntry struct {
-	Kind    string `json:"kind"`
-	Digest  string `json:"digest"`
-	Version bool   `json:"version,omitempty"`
-}
+type inputEntry = action.Material
+
 type inputManifest struct {
 	linkInputs    map[string][]string   // Derived from the live capture; history stores the selected paths and their digests.
 	SchemaVersion int                   `json:"schemaVersion"`
@@ -37,7 +33,7 @@ func captureInputs(captured *analysis.CapturedSnapshot) inputManifest {
 	put := func(path, kind string, data []byte) {
 		document := cg.Document{Path: path, Gitlink: captured.Contents.Modules[path], Symlink: captured.Contents.Links[path]}
 		version := (kind == "file" || kind == "opaque") && slices.Contains(project.FileTags(document), cg.VersionTag)
-		m.Files[path] = inputEntry{Kind: kind, Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Version: version}
+		m.Files[path] = inputEntry{Kind: kind, Digest: string(fingerprint.Bytes(data)), Version: version}
 	}
 	for path, data := range captured.Contents.Files {
 		put(path, "file", data)
@@ -140,27 +136,6 @@ func explicitVersions(m inputManifest, layout project.Layout, spec CheckSpec) []
 		}
 	}
 	return names
-}
-
-// Compare both path sets so additions, removals and scope changes invalidate runs.
-// +spec=Unreferenced VersionTag files may change between rounds; link payloads and linked content always participate in reuse identity.
-func sameInputs(before inputManifest, previous []string, after inputManifest, current, explicitVersions []string) bool {
-	entries := func(m inputManifest, paths []string) (map[string]inputEntry, bool) {
-		result := map[string]inputEntry{}
-		for _, path := range paths {
-			e, ok := m.Files[path]
-			if !ok {
-				return nil, false
-			}
-			if !e.Version || slices.Contains(explicitVersions, path) {
-				result[path] = e
-			}
-		}
-		return result, true
-	}
-	a, okA := entries(before, previous)
-	b, okB := entries(after, current)
-	return okA && okB && maps.Equal(a, b)
 }
 
 func validationWitness(path string) (string, error) {

@@ -27,7 +27,7 @@ type actionPlanner struct {
 func (p actionPlanner) plan(ctx context.Context, t checkTarget, files []string) (CheckSpec, error) {
 	selection := p.selection
 	root := t.component.Root
-	spec := CheckSpec{InputVersion: 4, Check: t.check, RequestedComponents: []string{root}, Command: []string{}, Files: []string{}}
+	spec := CheckSpec{InputVersion: 5, Check: t.check, RequestedComponents: []string{root}, Command: []string{}, Files: []string{}}
 	omit := func(decision, reason string) (CheckSpec, error) {
 		spec.Decision, spec.Reason = decision, reason
 		slog.DebugContext(ctx, "Component Action omitted", "component", root, "action", t.check, "decision", decision, "reason", reason)

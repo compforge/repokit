@@ -2,12 +2,10 @@ package validation_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -35,9 +33,8 @@ func TestValidationHistoryOwnsReuseAndStatistics(t *testing.T) {
 	if c := second.History.Checks[". lint"]; c.Executions != 1 || c.Reuses != 1 || c.ExecutionSeconds != a.DurationSeconds {
 		t.Fatalf("%+v", c)
 	}
-	data, _ := json.Marshal(second)
-	if strings.Contains(string(data), "fingerprint") {
-		t.Fatal("per-check fingerprint survived")
+	if a.Fingerprint == "" || a.Fingerprint != b.Fingerprint {
+		t.Fatal(a.Fingerprint, b.Fingerprint)
 	}
 	req.Force = true
 	forced, err := repokit.Validate(context.Background(), req)
@@ -456,5 +453,45 @@ func TestOverlappingValidation(t *testing.T) {
 				t.Fatalf("actual executions: %q %v", runs, err)
 			}
 		})
+	}
+}
+
+// +case=Identical patches against different dependency contents must run again. Equal inputs can reuse across selection modes.
+// +link=repo://docs/validation.md
+func TestValidationFingerprintUsesCurrentMaterials(t *testing.T) {
+	root := validationRepo(t, "lint:\n\t@echo $(LINT_FILES) && cat dependency.py\n")
+	req := repokit.ValidationRequest{Repository: root, HistoryDir: t.TempDir(), Base: "HEAD", Checks: []string{"lint"}}
+	run := func() repokit.CheckResult {
+		t.Helper()
+		report, err := repokit.Validate(t.Context(), req)
+		if err != nil || !report.Passed || !report.InputsConsistent {
+			t.Fatal(report, err)
+		}
+		check := report.Components[0].Checks[0]
+		if check.Scope != "focused" || check.Fingerprint == "" {
+			t.Fatal(check)
+		}
+		return check
+	}
+	apply := func(dependency string) repokit.CheckResult {
+		t.Helper()
+		writeValidationFile(t, root, "dependency.py", dependency)
+		writeValidationFile(t, root, "selected.py", "pass\n")
+		for _, args := range [][]string{{"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline"}} {
+			if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v", out, err)
+			}
+		}
+		writeValidationFile(t, root, "selected.py", "value = 2\n")
+		return run()
+	}
+	first := apply("version = 1\n")
+	next := apply("version = 2\n")
+	if first.Fingerprint == next.Fingerprint || next.Reused || next.Stdout != "selected.py\nversion = 2\n" {
+		t.Fatal(first, next)
+	}
+	req.Base, req.Files = "", []string{"selected.py"}
+	if hit := run(); !hit.Reused || hit.RunID != next.RunID || hit.Fingerprint != next.Fingerprint {
+		t.Fatal(hit)
 	}
 }

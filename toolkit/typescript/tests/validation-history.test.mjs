@@ -33,6 +33,7 @@ for (const row of corpus.cases) test(row.name, async t => {
   const passed = report.runs.find(run=>run.runID==="AAA");
   if (passed) {
     assert.equal(passed.reuseCount,1);
+    assert.equal(passed.fingerprint,"ab".repeat(32));
     assert.deepEqual(passed.inputVerification,{state:"consistent",phase:"inputs.after"});
   }
   const unfinished = report.runs.find(run=>run.runID==="CCC");
@@ -146,4 +147,11 @@ test("input summaries have bounded evidence IO", async t => {
       join(directory,"history","00000000000000000001"), join(directory,"inputs","INPUT.json")
     ]);
   } finally { fs.readFile=original; syncBuiltinESMExports(); }
+});
+
+test("a completion cannot replace the started fingerprint", async t => {
+  const events = structuredClone(corpus.events);
+  events[2].check.fingerprint = "cd".repeat(32);
+  const {query} = await fixture(t,events);
+  await assert.rejects(listValidationRuns(query), {code:"validation.history_failed"});
 });

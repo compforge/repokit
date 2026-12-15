@@ -43,7 +43,7 @@ func TestValidationRunsExecutionReuseAndEvidence(t *testing.T) {
 	}
 	q.Offset = 1
 	next, err := repokit.ListValidationRuns(ctx, q)
-	if err != nil || next.HasMore || len(next.Runs) != 1 || next.Runs[0].RunID != original.RunID || next.Runs[0].ReuseCount != 1 || next.Runs[0].LastReusedAt == nil {
+	if err != nil || next.HasMore || len(next.Runs) != 1 || original.Fingerprint == "" || next.Runs[0].Fingerprint != original.Fingerprint || next.Runs[0].RunID != original.RunID || next.Runs[0].ReuseCount != 1 || next.Runs[0].LastReusedAt == nil {
 		t.Fatal(next, err)
 	}
 	q.Offset, q.Check, q.Status, q.Component, q.Checkout = 0, "lint", "passed", ".", root
@@ -72,6 +72,13 @@ func TestValidationRunsExecutionReuseAndEvidence(t *testing.T) {
 	}
 	if err := os.Remove(filepath.Join(store, "inputs", detail.Run.InputID+".json")); err != nil {
 		t.Fatal(err)
+	}
+	// The key and verdict live in the WAL. A missing diagnostic manifest
+	// should not cause a scan or disqualify an otherwise reusable Run.
+	req.Checks = []string{"lint"}
+	reused, err := repokit.Validate(ctx, req)
+	if err != nil || !reused.Passed || !reused.Components[0].Checks[0].Reused || reused.Components[0].Checks[0].RunID != original.RunID {
+		t.Fatal(reused, err)
 	}
 	if err := os.RemoveAll(filepath.Join(store, "logs")); err != nil {
 		t.Fatal(err)

@@ -3,30 +3,75 @@
 package action
 
 import (
+	"context"
 	"time"
 
+	"github.com/compforge/repokit/toolkit/go/fingerprint"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
+
+// Action receives frozen parameters and the current materials, independent of how they were selected.
+type Action interface {
+	Run(context.Context, Input) Result
+}
+
+// ReusableAction opts into history by defining equivalence of its current dependencies.
+type ReusableAction interface {
+	Action
+	fingerprint.Fingerprinter[Input]
+}
+
+type Material struct {
+	Kind    string `json:"kind"`
+	Digest  string `json:"digest"`
+	Version bool   `json:"version,omitempty"`
+}
+
+type Input struct {
+	Spec        CheckSpec
+	Materials   map[string]Material // shared read-only snapshot, scoped by Spec.InputFiles
+	Checkout    string
+	Component   string
+	Environment []string
+	onStart     func() string
+}
+
+type command struct{}
+type reusableCommand struct {
+	command
+	DocumentFingerprinter
+}
+
+// Resolve selects the implementation and its optional material policy.
+func Resolve(check string) Action {
+	switch check {
+	case "lint", "test":
+		return reusableCommand{}
+	default:
+		return command{}
+	}
+}
 
 // CheckSpec freezes one Component Action invocation. Decision controls execution.
 // Scope is full or focused only when selected. The executor does not rediscover targets or select files.
 type CheckSpec struct {
-	ExplicitVersions    []string          `json:"explicitVersions,omitempty"`
-	InputVersion        int               `json:"inputVersion"`
-	DepotWitnesses      map[string]string `json:"depotWitnesses,omitempty"`
-	Check               string            `json:"check"`
-	RequestedComponents []string          `json:"requestedComponents"`
-	Decision            string            `json:"decision"`
-	Symbols             []string          `json:"symbols,omitempty"`
-	Scope               string            `json:"scope"`
-	Command             []string          `json:"command"`
-	Files               []string          `json:"files"`
-	Reason              string            `json:"reason"`
-	InputFiles          []string          `json:"inputFiles"`
-	InputReason         string            `json:"inputReason"`
-	Inputs              InputDeclaration  `json:"inputs"`
-	Witnesses           map[string]string `json:"witnesses"`
-	Environment         string            `json:"environment"` // digest only; values can contain secrets.
+	Fingerprint         fingerprint.Fingerprint `json:"fingerprint,omitempty"`
+	ExplicitVersions    []string                `json:"explicitVersions,omitempty"`
+	InputVersion        int                     `json:"inputVersion"`
+	DepotWitnesses      map[string]string       `json:"depotWitnesses,omitempty"`
+	Check               string                  `json:"check"`
+	RequestedComponents []string                `json:"requestedComponents"`
+	Decision            string                  `json:"decision"`
+	Symbols             []string                `json:"symbols,omitempty"`
+	Scope               string                  `json:"scope"`
+	Command             []string                `json:"command"`
+	Files               []string                `json:"files"`
+	Reason              string                  `json:"reason"`
+	InputFiles          []string                `json:"inputFiles"`
+	InputReason         string                  `json:"inputReason"`
+	Inputs              InputDeclaration        `json:"inputs"`
+	Witnesses           map[string]string       `json:"witnesses"`
+	Environment         string                  `json:"environment"` // digest only; values can contain secrets.
 }
 
 type ComponentPlan struct {

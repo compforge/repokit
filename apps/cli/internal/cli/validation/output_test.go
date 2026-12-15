@@ -64,3 +64,11 @@ func TestInterruptedValidationEvidence(t *testing.T) {
 		t.Fatal(report)
 	}
 }
+
+func TestActionFingerprintInHistory(t *testing.T) {
+	var out bytes.Buffer
+	writeRunDetailText(&out, repokit.ValidationRunDetail{Run: repokit.ValidationRun{Fingerprint: "digest"}})
+	if !strings.Contains(out.String(), "Action fingerprint: digest") {
+		t.Fatal(out.String())
+	}
+}

@@ -165,7 +165,7 @@ func executeValidation(ctx context.Context, plan ValidationPlan) (report Validat
 	history := beginHistory(ctx, plan)
 	phases.start("checks")
 	report.Components = action.Run(ctx, plan.Components, plan.Concurrency, func(root string, spec CheckSpec) CheckResult {
-		return runValidationCheck(ctx, plan, history, root, spec)
+		return action.Execute(ctx, plan.actionInput(root, spec), history)
 	})
 	report.Complete, report.Passed = action.Outcome(report.Components)
 	phases.start("inputs.after")
@@ -177,30 +177,6 @@ func executeValidation(ctx context.Context, plan ValidationPlan) (report Validat
 	defer cancel()
 	history.finish(historyCtx, &report)
 	return report, nil
-}
-
-func runValidationCheck(ctx context.Context, plan ValidationPlan, history *historySession, root string, spec CheckSpec) CheckResult {
-	var result CheckResult
-	requested := time.Now().UTC()
-	lookup := time.Now()
-	previous, reason := history.reuse(ctx, root, spec)
-	lookupSeconds := time.Since(lookup).Seconds()
-	if previous != nil {
-		result = *previous
-		result.CheckSpec = spec
-		result.Reused = true
-		result.ReuseReason = reason
-		slog.InfoContext(ctx, "validation check reused", "component", root, "check", spec.Check, "run", result.RunID)
-	} else {
-		slog.DebugContext(ctx, "validation check reuse missed", "checkout", plan.Checkout, "component", root, "check", spec.Check, "reason", reason)
-		started := time.Now()
-		result = action.Execute(ctx, filepath.Join(plan.Checkout, root), spec, plan.environment, func() string { return history.started(ctx, root, spec) })
-		result.DurationSeconds = time.Since(started).Seconds()
-		result.CheckedAt = time.Now().UTC()
-		result.ReuseReason = reason
-	}
-	result.RequestedAt, result.LookupSeconds = requested, lookupSeconds
-	return result
 }
 
 // Validate plans and executes the requested Component checks. Lint and Test use the same planner and executor.

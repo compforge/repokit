@@ -18,10 +18,10 @@ build:
 test:
 	$(GO_TEST)
 lint:
-	@test -z "$$(gofmt -l *.go internal forge state errs config git depot worktree)" || (gofmt -l *.go internal forge state errs config git depot worktree; exit 1)
+	@test -z "$$(gofmt -l *.go internal forge state errs config git depot worktree fingerprint)" || (gofmt -l *.go internal forge state errs config git depot worktree fingerprint; exit 1)
 	go vet ./...
 lint-ci: lint
 format:
-	gofmt -w *.go internal forge state errs config git depot worktree
+	gofmt -w *.go internal forge state errs config git depot worktree fingerprint
 generate-languages:
 	go test ./internal/project -run TestLanguageCatalog -update-language-catalog

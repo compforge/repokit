@@ -4,9 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
-	"time"
 
 	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
@@ -54,9 +52,7 @@ func formatValidation(ctx context.Context, req ValidationRequest) (report Valida
 	child, stop := context.WithCancel(ctx)
 	defer stop()
 	report.Preparation = action.Run(child, plan.Components, 1, func(root string, spec CheckSpec) CheckResult {
-		started := time.Now()
-		result := action.Execute(child, filepath.Join(plan.Checkout, root), spec, plan.environment, nil)
-		result.CheckedAt, result.DurationSeconds = time.Now().UTC(), time.Since(started).Seconds()
+		result := action.Execute(child, plan.actionInput(root, spec), nil)
 		if result.Status == "uncertain" {
 			stop()
 		}

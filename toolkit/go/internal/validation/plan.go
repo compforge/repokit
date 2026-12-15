@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	gitenv "github.com/compforge/repokit/toolkit/go/internal/git/env"
 	"github.com/compforge/repokit/toolkit/go/internal/makefile"
@@ -198,18 +199,28 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			declaration := req.Inputs[group.Component.Root][spec.Check]
 			spec.Inputs = declaration
 			spec.Witnesses, err = validateDeclaration(plan.Checkout, layout.Layout, group.Component.Root, declaration)
-			spec.InputFiles, spec.InputReason = selectInputs(plan.manifest, layout.Layout, group.Component.Root, declaration)
-			spec.ExplicitVersions = explicitVersions(plan.manifest, layout.Layout, *spec)
 			if err != nil {
 				return ValidationPlan{}, fmt.Errorf("%s %s inputs: %w", group.Component.Root, spec.Check, err)
 			}
+			spec.InputFiles, spec.InputReason = selectInputs(plan.manifest, layout.Layout, group.Component.Root, declaration)
 			if err := attachDepotInputs(plan.Checkout, layout.Layout, group.Component.Root, spec, captured.Contents.Files); err != nil {
 				return ValidationPlan{}, err
 			}
+			spec.ExplicitVersions = explicitVersions(plan.manifest, layout.Layout, *spec)
+			fp, fpErr := action.Identify(action.Resolve(spec.Check), plan.actionInput(group.Component.Root, *spec))
+			if fpErr != nil {
+				slog.WarnContext(ctx, "Action fingerprint unavailable", "component", group.Component.Root, "action", spec.Check, "error", fpErr)
+				spec.InputReason += "; fingerprint unavailable: " + fpErr.Error()
+			}
+			spec.Fingerprint = fp
 		}
 	}
 	plan.seal = planSeal(plan)
 	return plan, nil
+}
+
+func (plan *ValidationPlan) actionInput(root string, spec CheckSpec) action.Input {
+	return action.Input{Checkout: plan.Checkout, Component: root, Spec: spec, Materials: plan.manifest.Files, Environment: plan.environment}
 }
 
 func validationFiles(root, component string, layout project.Layout, candidates []string) ([]string, string) {

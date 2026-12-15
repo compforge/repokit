@@ -31,6 +31,9 @@ func writePlanText(w io.Writer, plan repokit.ValidationPlan) error {
 	for _, group := range plan.Components {
 		for _, check := range group.Checks {
 			fmt.Fprintf(&b, "%s %s: %s — %s\n", group.Component.Root, check.Check, check.DisplayScope(), check.Reason)
+			if check.Fingerprint != "" {
+				fmt.Fprintln(&b, "  Action fingerprint:", check.Fingerprint)
+			}
 			if len(check.Command) > 0 {
 				fmt.Fprintf(&b, "  Command argv: %q\n", check.Command)
 			}

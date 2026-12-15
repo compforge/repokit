@@ -15,6 +15,7 @@ export interface ValidationRunQuery extends ValidationHistoryOptions {
 }
 interface InputVerification { readonly state: "consistent" | "changed" | "unknown"; readonly phase: string; readonly reason?: string }
 export interface ValidationRun {
+  readonly fingerprint?: string;
   readonly inputVerification?: InputVerification;
   readonly runID: string; readonly checkout: string; readonly component: string; readonly check: string;
   readonly scope: string; readonly status: string; readonly startedAt: string; readonly finishedAt?: string;
@@ -66,6 +67,8 @@ function replay(events: readonly Row[]): Map<string, Run> {
     if (check.checkedAt != null) time(check.checkedAt);
     if (event.schemaVersion !== 2 || !text(event.checkout) || !id || at.startsWith("0001-01-01T00:00:00") || !["lint", "test", "build"].includes(name)) fail("Invalid validation history event");
     const run = runs.get(id);
+    const fingerprint = text(check.fingerprint);
+    if (run && text(object(run.start.check).fingerprint) !== fingerprint) fail("Fingerprint mismatch for run " + id);
     if (event.type === "started") {
       if (run) fail(`Duplicate run ${id}`);
       runs.set(id, { start: event, check: name, consistent: false, reuseCount: 0 });
@@ -97,6 +100,7 @@ function result(run: Run): Row {
 function summary(run: Run): ValidationRun {
   const check = result(run);
   return { runID: text(run.start.run), checkout: text(run.start.checkout), component: text(run.start.component), check: run.check,
+    ...(check.fingerprint ? {fingerprint: text(check.fingerprint)} : {}),
     scope: text(check.scope), status: text(check.status), startedAt: text(run.start.at), durationSeconds: number(check.durationSeconds),
     inputsConsistent: run.result ? run.consistent : null, inputID: text(run.start.inputs), reuseCount: run.reuseCount,
     ...(run.verification ? {inputVerification: run.verification} : {}), ...(run.finishedAt ? {finishedAt: run.finishedAt} : {}), ...(run.lastReusedAt ? {lastReusedAt: run.lastReusedAt} : {}) };

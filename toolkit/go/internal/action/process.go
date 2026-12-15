@@ -31,8 +31,9 @@ func (b *checkOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// Execute runs one frozen command in the selected Component.
-func Execute(ctx context.Context, cwd string, spec CheckSpec, environment []string, onStart func() string) Result {
+// Run executes one frozen command in the selected Component.
+func (command) Run(ctx context.Context, in Input) Result {
+	cwd, spec, environment, onStart := filepath.Join(in.Checkout, in.Component), in.Spec, in.Environment, in.onStart
 	result := Result{CheckSpec: spec, Status: "unavailable"}
 	if err := ctx.Err(); err != nil {
 		result.Status = "cancelled"

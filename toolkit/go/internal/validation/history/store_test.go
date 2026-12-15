@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -453,14 +452,48 @@ func TestHistoryCompletionOrder(t *testing.T) {
 	ctx := context.Background()
 	h := newStore(t.TempDir(), "fixture", "/fixture")
 	failure, success := testEvents(time.Now()), testEvents(time.Now())
-	failure[1].Check = json.RawMessage(`{"check":"lint","status":"failed"}`)
+	for _, pair := range [][]Event{failure, success} {
+		for i := range pair {
+			pair[i].Check = json.RawMessage(`{"check":"lint","fingerprint":"same","status":"passed"}`)
+		}
+	}
+	failure[1].Check = json.RawMessage(`{"check":"lint","fingerprint":"same","status":"failed"}`)
 	reuse := success[1]
 	reuse.Type = "reused"
 	if err := h.Append(ctx, []Event{failure[0], success[0], success[1], failure[1], reuse}); err != nil {
 		t.Fatal(err)
 	}
 	state, err := h.Read(ctx)
-	if err != nil || !slices.Equal(state.Order, []string{success[0].Run, failure[0].Run}) {
+	if err != nil {
+		t.Fatal(err)
+	}
+	exact, recent := state.Lookup("/fixture", ".", "lint", "same")
+	if exact == nil || exact != recent || exact.Start.Run != failure[0].Run {
 		t.Fatalf("%+v %v", state, err)
+	}
+}
+
+// +case=Unkeyed and unfinished runs cannot authorize reuse. A mismatched completion is corrupt.
+func TestHistoryFingerprintIndex(t *testing.T) {
+	state := newState("fixture")
+	events := testEvents(time.Now())
+	for _, e := range events {
+		if err := state.apply(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if exact, last := state.Lookup("/fixture", ".", "lint", ""); exact != nil || last == nil {
+		t.Fatal("empty fingerprint matched")
+	}
+	newer := testEvents(time.Now())
+	newer[0].Check = json.RawMessage(`{"check":"lint","fingerprint":"other"}`)
+	if err := state.apply(newer[0]); err != nil {
+		t.Fatal(err)
+	}
+	if exact, last := state.Lookup("/fixture", ".", "lint", "other"); exact != nil || last.Start.Run != events[0].Run {
+		t.Fatal("unfinished run matched")
+	}
+	if err := state.apply(newer[1]); err == nil {
+		t.Fatal("mismatched completion accepted")
 	}
 }

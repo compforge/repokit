@@ -286,12 +286,28 @@ lint、test、build 由 RepoKit 并行调度，默认最多同时运行 3 项检
 
 Check 是验证请求中的一项 Action。Run 表达一次真实执行。Reuse 表达本次请求采用某个成功 Run，复用不会创建新 Run。每次请求捕获一份完整输入清单，
 每个文件只计算一次内容摘要，各 Check 默认记录自身 Component 的输入路径集合，独立嵌套组件的文件不纳入。
-不再生成每个 Check 的总 fingerprint；原 Previous API、fingerprint 字段和 `--reuse` 参数移除，旧报告不能
-提供复用证据。完整 snapshot 仍用于规划和执行前后的一致性核对。
+
+### Action 指纹
+
+Diff 用于选择组件并准备参数。Action 的指纹描述当前依赖材料。例如，`a.go` 的补丁相同，
+基线中的 `b.go` 却发生了变化。如果 lint 依赖这两个文件，两次 lint 的指纹就不同。
+反过来，`repocli lint` 和 `repocli validate` 如果选中了相同的 lint 命令、参数和当前输入，可以共享 Run。
+
+Go 的 `fingerprint.Fingerprinter[T]` 定义输入等价性。`internal/action.ReusableAction` 嵌入
+`Action` 和 `Fingerprinter[Input]`。规划在确定命令和依赖凭据后，按以下顺序生成并封存 `CheckSpec.fingerprint`。
+
+1. lint 和 test 共用 `DocumentFingerprinter`，按路径、文件类型和已有内容摘要计算当前材料的指纹。
+   默认范围是当前组件及显式扩展输入。即使只运行一个测试，组件内未改动的依赖也参与计算。
+2. `action.Identify` 将材料指纹与输入契约版本、Action 名、命令、范围、文件、符号提示、输入声明、
+   环境摘要及依赖凭据组合为最终指纹。该值不包含 Git 基线、整仓快照、调用时间或 Run ID。
+3. 历史按 checkout、Component、Action 和最终指纹查找。未实现指纹的 format、build 始终真实执行。
+   计算指纹失败时记录原因并执行。Depot 继续按安装根和回执独立核实可用性。
+
+`--plan` 和 `validate history show` 展示已生成的指纹。完整 snapshot 仍用于执行前后核对输入。
 
 默认复用忽略 CodeGraph 分类为 VersionTag 且未被文件软链接引用的普通文件。通过 `paths` 或 `components` 显式声明的版本文件参与该项 Action 的输入比较。
 链接 payload 与被链接内容始终参与比较，不受路径上的 version 标签影响。
-新增、删除和内容变化均按两轮路径集合比较；执行范围仍由 affected 规则决定，未命中历史不会扩大 scope。
+文件新增、删除、重命名或内容变化都会改变相应材料的指纹。未命中历史时仍按原计划执行。
 版本文件在规划后或执行期间变化仍使本轮输入一致性失效。
 
 `--inputs` 接受按 Component/check 组织的 JSON，例如：
@@ -320,11 +336,10 @@ witnesses 是显式给出的依赖回执文件，报告只保存路径和摘要�
 gitlink 继续仅以子仓库 OID 表达身份，不展开子仓库文件，也不把 symlink 目标当作 gitlink。
 声明不自动证明依赖闭包，外部服务结果不在摘要中。
 
-CheckSpec 的 inputVersion 标识输入契约，当前为 4；不同契约的历史检查不参与复用。
-完整 snapshot 继续用于整轮执行前后的一致性核对，Component 复用范围不改变这项约束。
+`CheckSpec.inputVersion` 标识输入契约，当前为 5。旧契约的 Run 可供查询，无法匹配新指纹。
 
-验证器先匹配同一输入契约版本、checkout、Component/check、命令、scope、文件集合、输入声明、逐文件内容、
-实际执行环境和依赖凭据，再取最近完成的相同 Run；先后以 finished 事件的写入顺序为准，复用事件不改变顺序。
+历史回放时，每个 `finished` 事件按完成顺序更新内存索引，失败结果也会覆盖同一指纹的较早成功记录。
+`started` 和 `reused` 不更新索引。索引建立后，每次候选查询只需一次精确匹配，无需逐条读取旧输入清单。
 该 Run 成功且输入一致才可复用，否则重新执行，不跳过同一输入下的新失败去找旧成功。
 不相同的 Run 不影响彼此的复用资格，例如 A 成功、B 失败之后，检查 A 仍可复用，检查 B 必须执行。
 未完成的 Run 不提供复用证据；没有相同记录或证据不可用时重新执行。
@@ -346,8 +361,8 @@ CheckSpec 的 inputVersion 标识输入契约，当前为 4；不同契约的历
 [`validate history list/show`](#验证历史查询) 查询；汇总统计入口保持独立。
 
 代码按职责拆分：`internal/validation/history/` 拥有事件记录、WAL 存储、重放统计、保留期清理和文件锁；
-父包的 `reuse.go` 解释检查结果及输入清单，判断本轮是否可复用，并衔接执行。依赖方向仅为 validation → history。
-history 原样保存检查载荷，仅解析统计和事件一致性所需字段，不依赖父包的 CheckResult、输入类型或规划策略。
+父包的 `reuse.go` 核对复用资格并加载输出。`internal/action` 通过 `History` 接口查询可复用结果，未命中时执行原计划。
+history 原样保存检查载荷，仅解析索引、统计和事件一致性所需字段，不依赖父包的 CheckResult、输入类型或规划策略。
 
 CLI 默认历史位于 Home 的 repositories/<repo-key>/validation 目录，身份编码与根目录覆盖见 [Home](home.md#目录与身份)。
 同仓多个 clone/worktree 共用一个历史库和锁；checkout 路径记录在事件和输入中，不创建 checkout 子目录。
@@ -368,7 +383,7 @@ macOS/Linux 通过 OS 文件锁保护 Open → 读写 → Close，锁等待最�
 检查执行期间不持锁；并发请求可以分别执行，不实现执行合并。追加前在同一写锁内重放当前历史并
 校验整批事件，避免旧会话状态写入无效引用。若 Run 已被其他会话清理，跳过其迟到的 finished/reused 事件并
 告警，不影响本次检查结果或同批其他记录；这些事件不进入保留期统计，也不会恢复已过期的 Run。wal 保持默认同步写入。
-历史损坏、缺失输入/输出或写入失败明确进入 diagnostics，不自动修复，也不以不完整历史授予复用；
+WAL 损坏、命中 Run 的输出缺失或历史写入失败时报告诊断。历史输入清单仅供诊断，缺失时详情标记证据不完整，已记录的指纹仍可用于复用。
 真实检查可以继续，结果通过与历史持久化分别报告。
 
 默认同时保留最新 1000 个 Run 的软窗口（Home / repository cleanup.validation.max_count 可覆盖）；未完成 Run 可暂留额外 WAL 前缀，不挤掉较新 Run。
@@ -410,7 +425,7 @@ passed/failed/cancelled/uncertain/unfinished。空筛选表示不限。
 
 详情返回 Run、原始 CheckResult、输入 manifest 和证据缺口：
 
-- Run 含 checkout、Component、check、scope、开始/完成事件时间、实际执行耗时和输入一致性。
+- Run 含 checkout、Component、check、scope、可选的 `fingerprint`、开始/完成事件时间、实际执行耗时和输入一致性。
   `finishedAt` 是整轮输入复核后写入完成事件的时间；实际检查耗时使用 `durationSeconds`，
   不用两个事件时间相减推算。
   没有 finished 事件的记录标为 `unfinished`，`inputsConsistent` 为 null；不能据此断言进程仍在运行。

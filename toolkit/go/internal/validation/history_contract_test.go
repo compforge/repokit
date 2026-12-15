@@ -75,7 +75,7 @@ func TestSharedHistoryQueries(t *testing.T) {
 			ids := []string{}
 			for _, run := range got.Runs {
 				ids = append(ids, run.RunID)
-				if run.RunID == "AAA" && (run.ReuseCount != 1 || run.Verification == nil || run.Verification.State != "consistent") {
+				if run.RunID == "AAA" && (run.Fingerprint != "abababababababababababababababababababababababababababababababab" || run.ReuseCount != 1 || run.Verification == nil || run.Verification.State != "consistent") {
 					t.Fatal(run)
 				}
 			}
