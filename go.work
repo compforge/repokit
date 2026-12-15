@@ -5,4 +5,4 @@ use (
 	./toolkit/go
 )
 
-replace github.com/compforge/repokit/toolkit/go v0.116.2 => ./toolkit/go
+replace github.com/compforge/repokit/toolkit/go v0.116.3 => ./toolkit/go

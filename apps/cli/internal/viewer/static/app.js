@@ -6,7 +6,7 @@ const make = (tag, text, cls) => {
   if (cls) e.className = cls;
   return e;
 };
-let model, currentGraph, proofs,
+let model, currentGraph, proofs, dynamicCount,
   nodes = new Map(),
   sourceContributions = new Map(),
   mode = { type: "overview" },
@@ -64,6 +64,7 @@ function button(text, action) {
 }
 function setModel(data) {
   model = data;
+  dynamicCount = data.diagnostics.filter(isDynamicCall).length;
   proofs = new Map(data.relations.map(r => [r.id, r]));
   // Index once per snapshot: document aggregation visits every relationship.
   sourceContributions = new Map();
@@ -80,7 +81,6 @@ function setModel(data) {
   $("component-count").textContent = data.components.length;
   $("snapshot").textContent =
     `Working tree snapshot\n${data.snapshot.snapshot}`;
-  $("diagnostic-count").textContent = data.diagnostics.length + data.snapshot.diagnostics.length;
   renderComponents();
   renderDiagnostics();
   selectLevel($("level").value);
@@ -371,7 +371,7 @@ function activateTab(name) {
     $("stats").textContent = name === "components"
       ? `${model.components.length} components`
       : name === "diagnostics"
-        ? `${model.snapshot.diagnostics.length} capture gaps · ${model.diagnostics.length} graph diagnostics`
+        ? diagnosticStats()
         : `${model.documents} documents · ${model.nodes.length} nodes · ${model.relations.length} relations`;
   }
   for (const tab of document.querySelectorAll('[role="tab"]')) {
@@ -521,12 +521,11 @@ function showNode(n) {
   const issues = model.diagnostics.filter(
     (d) => d.location.path === n.location.path,
   );
-  if (issues.length)
-    panel.append(
-      button(`${issues.length} document diagnostics`, () =>
-        showDiagnostics(n.location.path),
-      ),
-    );
+  const dynamic = issues.filter(isDynamicCall).length;
+  if (issues.length > dynamic)
+    panel.append(button((issues.length - dynamic) + " document diagnostics", () => showDiagnostics(n.location.path)));
+  if (dynamic)
+    panel.append(button("Include " + dynamic + " dynamic calls", () => showDiagnostics(n.location.path, true)));
   panel.append(make("h3", "Captured source"));
   const pre = make("pre", "Loading…", "source");
   panel.append(pre);
@@ -618,7 +617,13 @@ function showRelations(relations) {
       ),
     );
 }
-function showDiagnostics(path = "") {
+const isDynamicCall = (d) => d.code === "dynamic_call";
+function diagnosticStats() {
+  return model.snapshot.diagnostics.length + " capture gaps · " +
+    (model.diagnostics.length - dynamicCount) + " graph diagnostics · " + dynamicCount + " dynamic calls";
+}
+function showDiagnostics(path = "", includeDynamic = false) {
+  $("include-dynamic").checked = includeDynamic;
   $("diagnostic-search").value = path;
   renderDiagnostics();
   activateTab("diagnostics");
@@ -628,9 +633,24 @@ function renderDiagnostics() {
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();
-  const issues = [...model.snapshot.diagnostics, ...model.diagnostics].filter(
-    (d) => `${d.location?.path || ""} ${d.code} ${d.message}`.toLowerCase().includes(query),
-  );
+  // +spec=Only graph dynamic calls are opt-in. Capture gaps always stay visible.
+  // +link=repo://docs/view.md
+  const includeDynamic = $("include-dynamic").checked;
+  $("diagnostic-count").textContent = model.diagnostics.length + model.snapshot.diagnostics.length - (includeDynamic ? 0 : dynamicCount);
+  if (activeTab === "diagnostics") $("stats").textContent = diagnosticStats();
+  const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.message}`.toLowerCase().includes(query);
+  const issues = model.snapshot.diagnostics.filter(matches);
+  let dynamic = 0;
+  for (const d of model.diagnostics) {
+    if (!matches(d)) continue;
+    if (isDynamicCall(d)) {
+      dynamic++;
+      if (!includeDynamic) continue;
+    }
+    issues.push(d);
+  }
+  $("dynamic-coverage").hidden = !dynamic && !includeDynamic;
+  $("dynamic-count").textContent = dynamic;
   panel.append(
     make(
       "p",
@@ -680,6 +700,7 @@ $("reset-graph").addEventListener("click", () => {
   setModel(model);
 });
 $("diagnostic-search").addEventListener("input", renderDiagnostics);
+$("include-dynamic").addEventListener("change", renderDiagnostics);
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 for (const [index, tab] of tabs.entries()) {
   tab.addEventListener("click", () => activateTab(tab.id.slice(4)));
