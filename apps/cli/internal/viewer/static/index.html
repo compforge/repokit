@@ -39,6 +39,10 @@
       <h1>Analysis diagnostics</h1>
       <label for="diagnostic-search">Search diagnostics</label>
       <input id="diagnostic-search" type="search" placeholder="Filter by path, code or message…" />
+      <label id="dynamic-coverage" hidden>
+        <input id="include-dynamic" type="checkbox" />
+        Include <span id="dynamic-count"></span> dynamic calls with no static target
+      </label>
       <div id="diagnostic-list"><p>Loading diagnostics…</p></div>
     </section>
     <main id="panel-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>

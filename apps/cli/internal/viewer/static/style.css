@@ -520,6 +520,15 @@ footer {
   max-width: 600px;
   margin: 8px 0 20px;
 }
+#dynamic-coverage:not([hidden]) {
+  display: block;
+  color: var(--muted);
+  margin-bottom: 16px;
+}
+#dynamic-coverage input {
+  vertical-align: middle;
+  margin: 0 4px 0 0;
+}
 #diagnostic-list .item {
   background: white;
   padding: 16px 20px;
