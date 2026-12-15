@@ -152,7 +152,7 @@ All facts 使用以下默认筛选。单独选择某个层次时，默认启用�
 | 结构归属 | contains、encloses、declares、occurs_in、in_directory、in_namespace | 玫红 |
 | 其他 | 未归入以上类别的 relation kinds | 灰 |
 
-线型独立表达静态证据强度：exact 用实线，scoped、name_only、heuristic 等非 exact 等级用虚线。
+线型独立表达静态证据强度：exact 用实线，constrained 和 speculative用虚线。
 聚合边只要包含非 exact 关系就使用虚线，完整依据保留在详情中。颜色回答“是什么关系”，线型回答
 “证据确定到什么程度”，两者可以同时读取。图上分别提供节点形状、关系颜色和线型图例。
 

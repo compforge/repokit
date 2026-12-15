@@ -187,7 +187,7 @@ func outlineChildren(ctx context.Context, graph *cg.Graph, target OutlineTarget)
 				lexical[edge.Target] = edge.Source
 			}
 		case cg.Contains:
-			if !edge.Confidence.AtLeast(cg.Scoped) {
+			if !edge.Confidence.AtLeast(cg.Constrained) {
 				continue
 			}
 			owner, ok := graph.Node(edge.Source)

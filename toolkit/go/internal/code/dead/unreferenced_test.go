@@ -28,7 +28,7 @@ func TestDeadcodeIncomingUsageRule(t *testing.T) {
 		cg.Relation{Source: "reference", Target: "unused", Kind: cg.OccursIn},
 		cg.Relation{Source: "caller", Target: "called", Kind: cg.Calls},
 		cg.Relation{Source: "reference", Target: "referenced", Kind: cg.BindsTo},
-		cg.Relation{Source: "caller", Target: "weak", Kind: cg.Calls, Confidence: cg.NameOnly},
+		cg.Relation{Source: "caller", Target: "weak", Kind: cg.Calls, Confidence: cg.Speculative},
 		cg.Relation{Source: "self", Target: "self", Kind: cg.Calls},
 		cg.Relation{Source: "export", Target: "exported", Kind: cg.Aliases},
 		cg.Relation{Source: "child", Target: "base", Kind: cg.Extends},

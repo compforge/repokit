@@ -61,7 +61,7 @@ location and confidence, and `sourceRelationIds` points to the original evidence
 Declaration and module seeds run separately so a mixed diff cannot turn a file path into a call chain.
 The two searches compete on path quality after traversal. Queries prefer stronger evidence, then shorter dependency distance, and terminate
 across cycles. Path confidence is the weakest edge tier: exact, strong, then weak
-(scoped maps to strong; name_only and heuristic map to weak). Ownership, package membership and export alias
+(constrained maps to strong and speculative maps to weak). Ownership, package membership and export alias
 steps have zero distance; imports, calls and config inheritance count as one.
 The relation count and stable node ordering break remaining ties. These are ranking
 signals, not probabilities; raw relation confidence, repository basis and source Evidence remain unchanged.
@@ -85,7 +85,7 @@ observations with `disposition: out_of_scope`; their definitions are not parsed.
 
 `testSelection.files` recommends runnable test files independently. It includes changed
 test files, direct calls to changed functions or methods, and direct use of changed data
-declarations with exact or scoped evidence. A Component can declare a literal test target
+declarations with exact or constrained evidence. A Component can declare a literal test target
 with source prerequisites in its Makefile, for example `tests/test_api.py: src/api.py`.
 Only discovered test files qualify. Imports, weak name matches, order-only prerequisites
 and transitive routes alone do not select tests. `testSelection.reasons` identifies the

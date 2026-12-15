@@ -66,13 +66,13 @@ test("directory roles and level changes preserve the original proofs", () => {
     documentDependencies:[{...edge("a","b","depends_on"),sourceRelationIds:["call"]}],
     directoryDependencies:[{...edge("root","child","depends_on"),sourceRelationIds:["call"]}],
     componentDependencies:[{source:".",target:"lib",kind:"source",evidence:[
-      {path:"a.ts",targetPath:"lib/b.ts",sourceRelationIds:["call"],confidence:"scoped"},
+      {path:"a.ts",targetPath:"lib/b.ts",sourceRelationIds:["call"],confidence:"constrained"},
     ]}],
   };
   const components = project(snapshot,"Component");
   assert.equal(components.nodes.length,3);
   assert.equal(components.relations[0].source,"root");
-  assert.equal(components.relations[0].confidence,"scoped");
+  assert.equal(components.relations[0].confidence,"constrained");
   assert.equal(components.relations[0].sourceRelationIds[0],"call");
   const dirs = project(snapshot,"Directory");
   assert.equal(dirs.relations.length,2);

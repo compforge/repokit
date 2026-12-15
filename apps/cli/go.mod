@@ -3,10 +3,10 @@ module github.com/compforge/repokit/apps/cli
 go 1.26.0
 
 require (
-	github.com/compforge/codegraph v1.0.1-0.20261215020806-f5823670e02b
+	github.com/compforge/codegraph v1.0.1-0.20261215075053-c3d8ab0d5bb7
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.117.0
+	github.com/compforge/repokit/toolkit/go v0.118.0
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.35.0
@@ -31,7 +31,7 @@ require (
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/jellydator/ttlcache/v3 v3.4.1 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
-	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261214175641-f0ec15c32daa // indirect
+	github.com/odvcencio/gotreesitter v1.0.0-rc.2.0.20261215070208-418592b3a946 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
 	github.com/pjbgf/sha1cd v0.7.0 // indirect
 	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 // indirect
@@ -43,8 +43,9 @@ require (
 	golang.org/x/crypto v0.56.0 // indirect
 	golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f // indirect
 	golang.org/x/net v0.57.0 // indirect
-	golang.org/x/sync v0.20.0 // indirect
+	golang.org/x/sync v0.22.0 // indirect
 	golang.org/x/sys v0.47.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	m31labs.dev/canopy v0.19.1-0.20261215064032-d919ada90582 // indirect
 )

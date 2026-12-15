@@ -85,7 +85,7 @@ func checkCorpusCallSites(t *testing.T, root, home, command, at, extra string, w
 		}
 		match := corpusPosition(t, node.NameLocation) + " at " + corpusPosition(t, &call.Location)
 		got = append(got, match)
-		if call.Confidence == "name_only" {
+		if call.Confidence == cg.Speculative {
 			weakMatches = append(weakMatches, match)
 		}
 	}
@@ -119,7 +119,7 @@ func checkCorpusCallSites(t *testing.T, root, home, command, at, extra string, w
 		withExtra := append(slices.Clone(want), extra)
 		slices.Sort(withExtra)
 		if slices.Equal(got, withExtra) {
-			t.Skipf("known Python receiver binding gap: extra name_only edge %s; expected %v", extra, want)
+			t.Skipf("known Python receiver binding gap: extra speculative edge %s; expected %v", extra, want)
 		}
 	}
 	t.Errorf("got %v, want %v", got, want)

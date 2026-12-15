@@ -10,10 +10,10 @@ import (
 
 func TestNativeEvidenceDetachedAndSerialized(t *testing.T) {
 	support := shared.Location{Path: "a.ts", Line: 1}
-	edge := Relation{ID: "call-site", From: "a", To: "b", Kind: Calls, Confidence: Scoped,
+	edge := Relation{ID: "call-site", From: "a", To: "b", Kind: Calls, Confidence: Constrained,
 		Evidence: []shared.Evidence{
-			{Basis: "method_name", Confidence: shared.NameOnly},
-			{Basis: "receiver_type", Confidence: shared.Scoped, Location: &support},
+			{Basis: "method_name", Confidence: shared.Speculative},
+			{Basis: "receiver_type", Confidence: shared.Constrained, Location: &support},
 		}}
 	g := NewImpactIndex()
 	g.AddRelation(edge)

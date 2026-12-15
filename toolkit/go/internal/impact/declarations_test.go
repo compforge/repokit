@@ -70,3 +70,27 @@ func TestDirectTestSelection(t *testing.T) {
 		t.Fatalf("selection: %+v", result.TestSelection)
 	}
 }
+
+// +case=Changes to typed members and function values select direct tests, excluding unrelated members with the same names in a test importing the same module.
+func TestTypeScriptDirectTestSelection(t *testing.T) {
+	const control = "import * as api from '../src/lib'; class Other {value=0;save(){}} function check(v:Other){v.save();return v.value}"
+	for _, tc := range []struct{ name, source, old, replacement, consumer string }{
+		{"loop-method", "export class Row {\n save() { return 1 }\n}\n", "return 1", "return 2", "import {Row} from '../src/lib';\nfunction check(rows: Row[]){for(const r of rows) r.save()}"},
+		{"ctrl-method", "export class Row {\n save() { return 1 }\n}\n", "return 1", "return 2", "import {Row} from '../src/lib';\nfunction check(r: Row){r.save()}"},
+		{"field", "export class Row {\n value = 1\n}\n", "value = 1", "value = 2", "import {Row} from '../src/lib';\nfunction check(r: Row){return r.value}"},
+		{"property", "export interface Row {\n value: string\n}\n", "value: string", "value: number", "import {Row} from '../src/lib';\nfunction check(r: Row){return r.value}"},
+		{"callback", "export function run(){ return 1 }", "return 1", "return 2", "import {run} from '../src/lib';\ntest('run',()=>{run()})"},
+		{"ctrl-call", "export function run(){ return 1 }", "return 1", "return 2", "import {run} from '../src/lib';\nfunction check(){run()}"},
+		{"arrow", "export const run=()=>1\n", "()=>1", "()=>2", "import {run} from '../src/lib';\ntest('run',()=>{run()})"},
+		{"shorthand", "export interface Row {\n value: string\n}\n", "value: string", "value: number", "import {Row} from '../src/lib';\nfunction check(r:Row){const {value}=r;return value}"},
+		{"renamed", "export interface Row {\n value: string\n}\n", "value: string", "value: number", "import {Row} from '../src/lib';\nfunction check(r:Row){const {value:v}=r;return v}"},
+		{"callback-method", "export class Row {\n save(){return 1}\n}\n", "return 1", "return 2", "import {Row} from '../src/lib';\nfunction check(rows: Row[]){rows.forEach(r=>r.save())}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := runChange(t, map[string]string{"src/lib.ts": tc.source, "tests/control.test.ts": control, "tests/lib.test.ts": tc.consumer + "\n"}, "src/lib.ts", tc.old, tc.replacement)
+			if !reflect.DeepEqual(r.TestSelection.Files, []string{"tests/lib.test.ts"}) || len(r.TestSelection.UnmatchedSources) != 0 {
+				t.Fatalf("selection: %+v", r.TestSelection)
+			}
+		})
+	}
+}

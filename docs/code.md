@@ -56,7 +56,7 @@ repocli code hierarchy --at types.ts:12:7
 
 `parents` 递归列出基类及实现的接口，`children` 递归列出派生类型及接口的实现类型。默认 `both` 从选中的类型分别向上和向下展开。要包含兄弟类型，从共同祖先查 `children`。RepoKit 在 Symbol 层用参数化 Cypher 查询当前类型的直接父类型或子类型，沿出边查父类型，沿入边查子类型，按深度优先展开。每条关系保留 `extends` 或 `implements`、对端声明及置信度。多继承的共享祖先或循环中的类型再次出现时，保留这条边并标记 `already shown`，每个方向内只展开一次。
 
-`--json` 输出深度优先排列的关系条目，`depth` 从 1 起算，关系保留 CodeGraph 记录的方向和证据。范围取决于快照和静态绑定。Go 接口嵌入可产生 `extends`，struct 嵌入表示组合；基于方法名集合推断的接口实现保留 `heuristic` 置信度。动态基类等未解析关系可结合诊断查看。
+`--json` 输出深度优先排列的关系条目，`depth` 从 1 起算，关系保留 CodeGraph 记录的方向和证据。范围取决于快照和静态绑定。Go 接口嵌入可产生 `extends`，struct 嵌入表示组合；基于方法名集合推断的接口实现保留 `speculative` 置信度。动态基类等未解析关系可结合诊断查看。
 
 ## 运行 CLI 自测语料
 

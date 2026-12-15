@@ -46,12 +46,11 @@ type Node struct {
 type Confidence string
 
 const (
-	Exact     Confidence = "exact"
-	Scoped    Confidence = Confidence(shared.Scoped)
-	NameOnly  Confidence = Confidence(shared.NameOnly)
-	Heuristic Confidence = Confidence(shared.Heuristic)
-	Strong    Confidence = "strong"
-	Weak      Confidence = "weak"
+	Exact       Confidence = "exact"
+	Constrained Confidence = Confidence(shared.Constrained)
+	Speculative Confidence = Confidence(shared.Speculative)
+	Strong      Confidence = "strong"
+	Weak        Confidence = "weak"
 )
 
 type Relation struct {
