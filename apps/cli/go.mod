@@ -3,10 +3,10 @@ module github.com/compforge/repokit/apps/cli
 go 1.26.0
 
 require (
-	github.com/compforge/codegraph v1.0.1-0.20261215014502-59c6c9784b15
+	github.com/compforge/codegraph v1.0.1-0.20261215020806-f5823670e02b
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.116.3
+	github.com/compforge/repokit/toolkit/go v0.116.4
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.35.0

@@ -12,7 +12,11 @@ import (
 )
 
 func newSnapshot() Snapshot {
-	return Snapshot{Resources: map[string][]byte{}, Files: map[string][]byte{}, Links: map[string]string{}, Modules: map[string]string{}, Opaque: map[string]string{}}
+	return Snapshot{
+		Resources: map[string][]byte{}, Files: map[string][]byte{},
+		Links: map[string]string{}, Modules: map[string]string{},
+		Opaque: map[string]string{}, OpaqueHeaders: map[string][]byte{},
+	}
 }
 
 // Link targets are data. Never follow them into files outside the captured input.

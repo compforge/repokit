@@ -20,11 +20,12 @@ import (
 func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shared.TagMatcher, opts GraphOptions) (selected []SourceFile, rules map[string]string, err error) {
 	ref, _ := timeline.StageFromContext(ctx)
 	ctx, stage := observation.Begin(ctx, ref.TimelineID, "graph.materials", timeline.WithParent(ref.StageID))
-	entered, tagPruned := 0, 0
+	entered, tagPruned, excludedDocuments := 0, 0, 0
 	defer func() {
 		stage.End(err, timeline.WithEndAttributes(
 			timeline.Attribute{Key: "enteredDirectories", Value: entered},
 			timeline.Attribute{Key: "tagPrunedDirectories", Value: tagPruned},
+			timeline.Attribute{Key: "tagPrunedDocuments", Value: excludedDocuments},
 			timeline.Attribute{Key: "admittedFiles", Value: len(selected)},
 			timeline.Attribute{Key: "ignoreFiles", Value: len(rules)}))
 	}()
@@ -112,8 +113,22 @@ func selectGraphMaterials(ctx context.Context, source GraphSource, matcher *shar
 					f := file
 					rule = &f
 				}
-				tags := matcher.DocumentTags(shared.Document{Path: file.Path})
-				if !inScope(file.Path, false) || excludedTags(tags) || (opts.Select != nil && !opts.Select(file.Path, tags)) {
+				if !inScope(file.Path, false) {
+					continue
+				}
+				doc := shared.Document{Path: file.Path}
+				if retained, ok := source.(*retainedGraphSource); ok {
+					doc.Content = retained.contents.Files[file.Path]
+					if file.Size < 0 {
+						doc.Content = retained.contents.OpaqueHeaders[file.Path]
+					}
+				}
+				tags := matcher.DocumentTags(doc)
+				if excludedTags(tags) {
+					excludedDocuments++
+					continue
+				}
+				if opts.Select != nil && !opts.Select(file.Path, tags) {
 					continue
 				}
 				nextDocs = append(nextDocs, file)
