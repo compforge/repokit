@@ -202,25 +202,15 @@ func componentResults(before, after project.Layout, c *comparison, result impact
 	return components, unowned.finish()
 }
 
-// ChangedComponents projects a working-tree diff onto both versions' owners.
-// It shares impact's file classification without discovering tests or building graphs.
-// +spec=Direct changes retain deletion and rename ownership and cannot be used as a full impact report.
-// +link=component://docs/validation.md
-func ChangedComponents(ctx context.Context, req Request, snapshot string) ([]project.ComponentImpact, error) {
-	c, err := captureComparison(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	changed, err := c.changed(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	if changed || c.after.Digest() != snapshot {
-		return nil, errors.New("contents changed during diff analysis")
-	}
-	if len(c.issues) > 0 {
-		return nil, errors.New(c.issues[0])
-	}
+// ComponentDiff owns the versioned inputs. Tasks never read Git or expand the component graph.
+type ComponentDiff struct {
+	comparison    *comparison
+	request       Request
+	before, after project.Layout
+	Components    []project.ComponentImpact
+}
+
+func loadComponentDiff(c *comparison, req Request) (*ComponentDiff, error) {
 	before, err := project.Load(c.before.Files, c.origin)
 	if err != nil {
 		return nil, err
@@ -229,6 +219,66 @@ func ChangedComponents(ctx context.Context, req Request, snapshot string) ([]pro
 	if err != nil {
 		return nil, err
 	}
-	components, _ := componentResults(before, after, c, impact.Result{}, nil)
-	return components, nil
+	return &ComponentDiff{comparison: c, request: req, before: before, after: after}, nil
+}
+
+// +spec=Only direct owners select actions. Compare both sides before deciding whether test discovery is needed.
+// +link=repo://docs/validation.md
+func CompareComponents(ctx context.Context, req Request, snapshot string) (*ComponentDiff, error) {
+	c, err := captureComparison(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if c.after.Digest() != snapshot {
+		return nil, errors.New("contents changed during diff analysis")
+	}
+	if len(c.issues) > 0 {
+		return nil, errors.New(c.issues[0])
+	}
+	d, err := loadComponentDiff(c, req)
+	if err != nil {
+		return nil, err
+	}
+	d.Components, _ = componentResults(d.before, d.after, c, impact.Result{}, nil)
+	return d, nil
+}
+
+// Verify closes the diff-only path. Analyze performs its own final comparison.
+func (d *ComponentDiff) Verify(ctx context.Context) error {
+	changed, err := d.comparison.changed(ctx, d.request)
+	if err != nil {
+		return err
+	}
+	if changed {
+		return errors.New("contents changed during diff analysis")
+	}
+	return nil
+}
+
+// ComponentChanges separates execution owners from graph-only observations.
+// An absent Related slice means dependency analysis was not requested.
+type ComponentChanges struct {
+	Direct  []string `json:"direct"`
+	Removed []string `json:"removed"`
+	Related []string `json:"related"`
+}
+
+func CategorizeComponents(components []project.ComponentImpact, analyzed bool) ComponentChanges {
+	changes := ComponentChanges{Direct: []string{}, Removed: []string{}}
+	if analyzed {
+		changes.Related = []string{}
+	}
+	for _, c := range components {
+		switch {
+		case c.Snapshot == "before":
+			if len(c.ChangedFiles) > 0 {
+				changes.Removed = append(changes.Removed, c.Root)
+			}
+		case len(c.ChangedFiles) > 0:
+			changes.Direct = append(changes.Direct, c.Root)
+		case analyzed && (c.Affected || len(c.RecommendedTests) > 0):
+			changes.Related = append(changes.Related, c.Root)
+		}
+	}
+	return changes
 }

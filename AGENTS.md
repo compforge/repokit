@@ -90,6 +90,7 @@ repokit/
 │   │   ├── repokit.go        # Tree / Inspect / Snapshot / Diff / AnalyzeImpact / Graph
 │   │   ├── fragments.go      # Fragment 公共 API
 │   │   ├── validation.go     # 验证公共入口；实现归 internal/validation
+│   │   ├── fingerprint/      # 通用输入指纹接口与确定性摘要
 │   │   ├── depot/            # Bin 运行态观察、依赖准备与回执
 │   │   ├── worktree/         # checkout 生命周期与 Depot 的应用层组合
 │   │   ├── state/            # 仓库状态业务、checkout 生命周期与共享存储
@@ -109,7 +110,8 @@ repokit/
 │   │       ├── fragments/    # 源码归属、片段拆分和编辑覆盖
 │   │       ├── impact/       # 变更起点、测试候选与影响结果
 │   │       ├── codegraph/    # 共享 CodeGraph 适配、仓库解析与查询
-│   │       └── validation/   # Makefile 规划、执行、输入身份、历史与复用
+│   │       ├── action/       # Component Action 的 Makefile 适配、调度、执行与结果汇总
+│   │       └── validation/   # 验证范围、参数规划、输入核对、历史与复用
 │   ├── typescript/           # 原生 Node 工具包；src/state、git、forge 各有职责
 │   └── python/               # 原生 Python 工具包；state、git、forge、validation
 ├── apps/cli/                 # 独立 Go module；工具包消费方

@@ -70,7 +70,7 @@ func TestValidationUnreadableLocalContractIsNotSkipped(t *testing.T) {
 	root := validationRepo(t, "test:\n\t@true\n")
 	validationChild(t, root, "child", strings.Repeat("# oversized contract\n", 120000))
 	plan, err := repokit.PlanValidation(context.Background(), repokit.ValidationRequest{Repository: root, Components: []string{"child"}, Checks: []string{"test"}})
-	if err != nil || len(plan.Components) != 1 || plan.Components[0].Component.Root != "child" || plan.Components[0].Checks[0].Scope != "unavailable" {
+	if err != nil || len(plan.Components) != 1 || plan.Components[0].Component.Root != "child" || plan.Components[0].Checks[0].Decision != "unavailable" {
 		t.Fatalf("%+v %v", plan.Components, err)
 	}
 }
@@ -107,7 +107,7 @@ func TestValidationTargetDemand(t *testing.T) {
 					}
 				}
 				check := plan.Components[0].Checks[0]
-				if check.Scope != tc.scope || !strings.Contains(check.Reason, tc.reason) || (len(check.Command) > 0) != (tc.scope == "full") {
+				if check.DisplayScope() != tc.scope || !strings.Contains(check.Reason, tc.reason) || (len(check.Command) > 0) != (tc.scope == "full") {
 					t.Fatal(check)
 				}
 			}
@@ -118,6 +118,7 @@ func TestValidationTargetDemand(t *testing.T) {
 // +case=Lint and build share the changed paths, including the previous owner of a deleted file. A focused test adds graph analysis.
 func TestValidationDiffAndImpactDemand(t *testing.T) {
 	root := validationRepo(t, "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@false\n")
+	validationChild(t, root, "unchanged", "test:\n\t@echo $(TEST_FILES)\n")
 	validationChild(t, root, "child", "build:\n\t@true\n")
 	for _, args := range [][]string{{"add", "."}, {"-c", "user.name=fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline"}} {
 		if out, err := exec.Command("git", append([]string{"-C", root}, args...)...).CombinedOutput(); err != nil {
@@ -142,7 +143,11 @@ func TestValidationDiffAndImpactDemand(t *testing.T) {
 				got = append(got, phase.Name)
 			}
 		}
-		if !slices.Equal(got, []string{want}) || (plan.Impact != nil) != (want == "planning.impact") {
+		expected := []string{"planning.diff"}
+		if want == "planning.impact" {
+			expected = append(expected, want)
+		}
+		if !slices.Equal(got, expected) || (plan.Impact != nil) != (want == "planning.impact") {
 			t.Fatal(got, plan.Impact)
 		}
 		if checks := plan.Components[0].Checks; !slices.Equal(checks[0].Files, []string{"a.py"}) || checks[2].Scope != "full" {
@@ -151,7 +156,7 @@ func TestValidationDiffAndImpactDemand(t *testing.T) {
 		return plan
 	}
 	plan := run("planning.diff")
-	if c := plan.Components[0].Checks[1]; c.Scope != "skipped" || !strings.Contains(c.Reason, "TEST_FILES") {
+	if c := plan.Components[0].Checks[1]; c.Decision != "skipped" || !strings.Contains(c.Reason, "TEST_FILES") {
 		t.Fatal(c)
 	}
 	if c := plan.Components[1].Checks[2]; c.Scope != "full" {
@@ -159,7 +164,7 @@ func TestValidationDiffAndImpactDemand(t *testing.T) {
 	}
 	req.ChangedFiles = []string{"a.py"}
 	plan = run("planning.diff")
-	if c := plan.Components[1].Checks[2]; c.Scope != "skipped" {
+	if c := plan.Components[1].Checks[2]; c.Decision != "skipped" {
 		t.Fatal(c)
 	}
 	writeValidationFile(t, root, "Makefile", "lint:\n\t@echo $(LINT_FILES)\nbuild:\n\t@true\ntest:\n\t@echo $(TEST_FILES)\n")
@@ -216,8 +221,11 @@ func TestValidationDirectOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if plan.Changes == nil || !slices.Equal(plan.Changes.Direct, []string{"app/tests/e2e"}) || !slices.Contains(plan.Changes.Related, ".") {
+		t.Fatal(plan.Changes)
+	}
 	for _, check := range plan.Components[0].Checks {
-		if check.Scope != "skipped" || check.Reason != "Component has no direct changes" || len(check.Command) != 0 {
+		if check.Decision != "skipped" || check.Reason != "Component has no direct changes" || len(check.Command) != 0 {
 			t.Fatal(check)
 		}
 	}
@@ -231,7 +239,7 @@ func TestValidationMissingBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, check := range plan.Components[0].Checks {
-		if check.Scope != "unavailable" || len(check.Command) != 0 {
+		if check.Decision != "unavailable" || len(check.Command) != 0 {
 			t.Fatal(check)
 		}
 	}

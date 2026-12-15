@@ -23,6 +23,7 @@ type Diagnostic struct {
 
 // Phase is current-invocation elapsed time; it does not charge historical execution.
 type Phase struct {
+	Interruption    string  `json:"interruption,omitempty"`
 	Name            string  `json:"name"`
 	DurationSeconds float64 `json:"durationSeconds"`
 }

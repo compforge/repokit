@@ -58,7 +58,7 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 		return plan.Components[0].Checks
 	}
 	got := checks()
-	if got[1].Scope != "unavailable" || !strings.Contains(got[1].Reason, "baseline unavailable") {
+	if got[1].Decision != "unavailable" || !strings.Contains(got[1].Reason, "baseline unavailable") {
 		t.Fatalf("unknown baseline: %+v", got[1])
 	}
 	gitCommand(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -66,7 +66,7 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 	gitCommand(t, root, "switch", "-qc", "topic")
 	put(t, root, "README.md", "documentation only\n")
 	got = checks()
-	if got[0].Scope != "skipped" || got[1].Scope != "skipped" {
+	if got[0].Decision != "skipped" || got[1].Decision != "skipped" {
 		t.Fatalf("documentation: %+v", got)
 	}
 	put(t, root, "first_test.go", "package main\nimport \"testing\"\nfunc TestFirst(t *testing.T){}\n")
@@ -74,7 +74,7 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 	gitCommand(t, root, "commit", "-qm", "first test")
 	put(t, root, "next_test.go", "package main\nimport \"testing\"\nfunc TestNext(t *testing.T){}\n")
 	got = checks()
-	if got[0].Scope != "skipped" || !strings.Contains(got[0].Reason, "LINT_FILES") || got[1].Scope != "focused" || !slices.Equal(got[1].Files, []string{"first_test.go", "next_test.go"}) {
+	if got[0].Decision != "skipped" || !strings.Contains(got[0].Reason, "LINT_FILES") || got[1].Scope != "focused" || !slices.Equal(got[1].Files, []string{"first_test.go", "next_test.go"}) {
 		t.Fatalf("branch plus working tree: %+v", got)
 	}
 	if got := checks("--full"); got[0].Scope != "full" || got[1].Scope != "full" || len(got[1].Files) != 0 {
@@ -87,7 +87,7 @@ func TestValidationCLIAutomaticScope(t *testing.T) {
 	put(t, root, "Makefile", "lint:\n\t@true\ntest:\n\t@false\n")
 	got = checks()
 	for i, variable := range []string{"LINT_FILES", "TEST_FILES"} {
-		if got[i].Scope != "skipped" || len(got[i].Command) != 0 || !strings.Contains(got[i].Reason, variable) || !strings.Contains(got[i].Reason, "--full") {
+		if got[i].Decision != "skipped" || len(got[i].Command) != 0 || !strings.Contains(got[i].Reason, variable) || !strings.Contains(got[i].Reason, "--full") {
 			t.Fatalf("missing %s: %+v", variable, got[i])
 		}
 	}

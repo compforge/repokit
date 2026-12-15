@@ -4,9 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"log/slog"
-	"reflect"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -36,7 +35,6 @@ type historySession struct {
 	mu          sync.Mutex
 	store       *history.Store
 	state       *history.State
-	manifests   map[string]inputManifest
 	startedAt   map[string]time.Time
 	diagnostics []string
 	failed      bool
@@ -46,7 +44,7 @@ type historySession struct {
 }
 
 func beginHistory(ctx context.Context, plan ValidationPlan) *historySession {
-	s := &historySession{manifests: map[string]inputManifest{}, startedAt: map[string]time.Time{}, inputID: plan.InputID, manifest: plan.manifest, force: plan.force}
+	s := &historySession{startedAt: map[string]time.Time{}, inputID: plan.InputID, manifest: plan.manifest, force: plan.force}
 	if plan.historyDir == "" {
 		return s
 	}
@@ -79,64 +77,29 @@ func (s *historySession) fail(ctx context.Context, err error) {
 	slog.WarnContext(ctx, "validation history unavailable", "error", err)
 }
 
-// candidate keeps searching older runs after a mismatch; the latest same-task
-// candidate explains a miss only when no exact match exists.
-func (s *historySession) candidate(root string, spec CheckSpec) (*history.Run, *CheckResult, string, error) {
-	var reason string
-	for _, id := range slices.Backward(s.state.Order) {
-		run := s.state.Runs[id]
-		if run.Start.Checkout != s.manifest.Checkout || run.Start.Component != root || run.Check != spec.Check {
-			continue
-		}
-		var result CheckResult
-		if err := json.Unmarshal(run.Result, &result); err != nil {
-			return nil, nil, "", err
-		}
-		var mismatch string
-		switch {
-		case result.InputVersion != spec.InputVersion:
-			mismatch = "check input contract changed"
-		case result.Scope != spec.Scope || !slices.Equal(result.Command, spec.Command) || !slices.Equal(result.Files, spec.Files):
-			mismatch = "check command, scope or files changed"
-		case !slices.Equal(result.Inputs.Components, spec.Inputs.Components) || !slices.Equal(result.Inputs.Paths, spec.Inputs.Paths):
-			mismatch = "check input declaration changed"
-		case !reflect.DeepEqual(result.DepotWitnesses, spec.DepotWitnesses) || !reflect.DeepEqual(result.Witnesses, spec.Witnesses):
-			mismatch = "dependency evidence changed"
-		case result.Environment != spec.Environment:
-			mismatch = "execution environment changed"
-		default:
-			manifest, ok := s.manifests[run.Start.Inputs]
-			if !ok {
-				var err error
-				manifest, err = s.loadInputs(run.Start.Inputs)
-				if err != nil {
-					return nil, nil, "", err
-				}
-				s.manifests[run.Start.Inputs] = manifest
-			}
-			if sameInputs(manifest, result.InputFiles, s.manifest, spec.InputFiles) {
-				return run, &result, "", nil
-			}
-			mismatch = "check input contents changed"
-		}
-		if reason == "" {
-			reason = mismatch
-		}
+// Describe a miss using only the last invocation. This comparison cannot authorize reuse.
+func missReason(previous, current CheckSpec) string {
+	switch {
+	case previous.InputVersion != current.InputVersion:
+		return "check input contract changed"
+	case previous.Scope != current.Scope || !slices.Equal(previous.Command, current.Command) || !slices.Equal(previous.Files, current.Files) || !slices.Equal(previous.Symbols, current.Symbols):
+		return "check command, scope or files changed"
+	case !slices.Equal(previous.Inputs.Components, current.Inputs.Components) || !slices.Equal(previous.Inputs.Paths, current.Inputs.Paths):
+		return "check input declaration changed"
+	case !maps.Equal(previous.DepotWitnesses, current.DepotWitnesses) || !maps.Equal(previous.Witnesses, current.Witnesses):
+		return "dependency evidence changed"
+	case previous.Environment != current.Environment:
+		return "execution environment changed"
+	default:
+		return "check input contents changed"
 	}
-	if reason == "" {
-		reason = "no matching completed check"
-	}
-	return nil, nil, reason, nil
 }
 
 // +spec=Only the latest matching completed Run may grant reuse; unrelated runs never revoke its evidence
 // +link=component://docs/validation.md
-// +spec=Successful history grants reuse only for the same task, inputs and environment
+// +spec=Successful history grants reuse only for the same action, inputs and environment
 // +spec=History never chooses or widens affected-file execution scope
-func (s *historySession) reuse(ctx context.Context, root string, spec CheckSpec) (*CheckResult, string) {
-	if spec.Check == "build" {
-		return nil, "build requires current artifact execution"
-	}
+func (s *historySession) Lookup(ctx context.Context, root string, spec CheckSpec) (*CheckResult, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.force {
@@ -159,13 +122,22 @@ func (s *historySession) reuse(ctx context.Context, root string, spec CheckSpec)
 	if s.store == nil {
 		return nil, "history disabled"
 	}
-	run, previous, reason, err := s.candidate(root, spec)
+	run, recent := s.state.Lookup(s.manifest.Checkout, root, spec.Check, spec.Fingerprint)
+	if recent == nil {
+		return nil, "no matching completed check"
+	}
+	if run == nil {
+		var prior CheckSpec
+		if err := json.Unmarshal(recent.Result, &prior); err != nil {
+			s.fail(ctx, err)
+			return nil, "history result unavailable"
+		}
+		return nil, missReason(prior, spec)
+	}
+	previous, err := runResult(run)
 	if err != nil {
 		s.fail(ctx, err)
 		return nil, "history result unavailable"
-	}
-	if run == nil {
-		return nil, reason
 	}
 	if run.Status != "passed" {
 		return nil, "latest matching check did not pass"
@@ -177,7 +149,7 @@ func (s *historySession) reuse(ctx context.Context, root string, spec CheckSpec)
 		s.fail(ctx, err)
 		return nil, "history output unavailable"
 	}
-	return previous, "matching successful run inputs, command, scope and environment"
+	return &previous, "matching successful run inputs, command, scope and environment"
 }
 
 func historyRecord(kind, checkout, root, inputs string, result CheckResult, consistent bool) history.Event {
@@ -186,7 +158,7 @@ func historyRecord(kind, checkout, root, inputs string, result CheckResult, cons
 	return history.Event{SchemaVersion: 2, Checkout: checkout, Type: kind, At: time.Now().UTC(), Run: result.RunID, Component: root, Inputs: inputs, Check: data, Consistent: consistent}
 }
 
-func (s *historySession) started(ctx context.Context, root string, spec CheckSpec) string {
+func (s *historySession) Started(ctx context.Context, root string, spec CheckSpec) string {
 	id := rand.Text()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -220,7 +192,11 @@ func (s *historySession) finish(ctx context.Context, report *ValidationReport) {
 						break
 					}
 				}
-				events = append(events, historyRecord(kind, report.Checkout, group.Component.Root, s.inputID, result, report.InputsConsistent))
+				event := historyRecord(kind, report.Checkout, group.Component.Root, s.inputID, result, report.InputsConsistent)
+				if !result.Reused {
+					event.Verification = &report.Verification
+				}
+				events = append(events, event)
 			}
 			if s.failed {
 				break
@@ -241,19 +217,4 @@ func (s *historySession) finish(ctx context.Context, report *ValidationReport) {
 		}
 	}
 	report.Diagnostics = append(report.Diagnostics, s.diagnostics...)
-}
-
-func (s *historySession) loadInputs(id string) (inputManifest, error) {
-	var manifest inputManifest
-	data, err := s.store.LoadInputs(id)
-	if err != nil {
-		return manifest, err
-	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
-		return manifest, err
-	}
-	if manifest.SchemaVersion != 1 || manifest.Checkout != s.manifest.Checkout || manifest.Files == nil {
-		return manifest, errors.New("invalid input record")
-	}
-	return manifest, nil
 }

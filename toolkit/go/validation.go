@@ -4,8 +4,12 @@ import (
 	"context"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/validation"
 )
+
+// ComponentChanges distinguishes direct owners, removed components and dependency-only observations.
+type ComponentChanges = analysis.ComponentChanges
 
 // ValidationPhase reports current-invocation wall time at a validation stage boundary.
 type ValidationPhase = validation.Phase
@@ -13,7 +17,7 @@ type ValidationPhase = validation.Phase
 // ValidationRequest selects Makefile checks and their Component/file scope.
 type ValidationRequest = validation.ValidationRequest
 
-// CheckSpec freezes one Component/check invocation, its scope and execution inputs.
+// CheckSpec freezes one Component Action invocation, its scope and execution inputs.
 type CheckSpec = validation.CheckSpec
 
 // CheckInputDeclaration declares complete check inputs and dependency receipts.
@@ -25,7 +29,7 @@ type ComponentValidationPlan = validation.ComponentValidationPlan
 // ValidationPlan is a live, content-bound plan; its JSON is not an executable artifact.
 type ValidationPlan = validation.ValidationPlan
 
-// CheckResult records command outcome independently of round-level consistency.
+// CheckResult records command outcome independently of input verification.
 type CheckResult = validation.CheckResult
 
 // TestTiming is runner-reported package or test elapsed time; durations can overlap.
@@ -33,6 +37,9 @@ type TestTiming = validation.TestTiming
 
 // ComponentValidationResult groups check outcomes by execution Component.
 type ComponentValidationResult = validation.ComponentValidationResult
+
+// InputVerification reports the observed state, comparison phase and failure reason.
+type InputVerification = validation.InputVerification
 
 // ValidationReport records execution and input consistency, not merge permission.
 type ValidationReport = validation.ValidationReport

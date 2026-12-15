@@ -151,7 +151,7 @@ func describeResult(r *commandResult, data any) {
 		r.Summary = fmt.Sprintf("Planned checks for %d Components; no checks executed", len(v.Components))
 		for i, group := range v.Components {
 			for j, check := range group.Checks {
-				if check.Scope == "unavailable" {
+				if check.Decision == "unavailable" {
 					r.Diagnostics = append(r.Diagnostics, diagnostic{Code: "validation.check_unavailable", Severity: "warning", Phase: "planning", Subject: group.Component.Root + ":" + check.Check, Message: check.Reason, Evidence: fmt.Sprintf("/data/components/%d/checks/%d", i, j)})
 				}
 			}

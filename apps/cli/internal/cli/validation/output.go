@@ -5,6 +5,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go"
@@ -74,8 +75,18 @@ func Describe(v repokit.ValidationReport) Presentation {
 			r.Outcome = "partial"
 		}
 	}
-	if !v.InputsConsistent && len(v.Components) > 0 {
-		r.Diagnostics = append(r.Diagnostics, command.Diagnostic{Code: "validation.inputs_changed", Severity: "error", Phase: "validation", Message: "Inputs changed during validation; passing checks are not consistent evidence", Evidence: "/data/inputsConsistent"})
+	for i, p := range v.Phases {
+		if p.Interruption != "" {
+			r.Diagnostics = append(r.Diagnostics, command.Diagnostic{Code: "execution." + p.Interruption, Severity: "error", Phase: p.Name, Message: "Validation interrupted during " + p.Name, Evidence: fmt.Sprintf("/data/phases/%d", i)})
+			break
+		}
+	}
+	if state := v.Verification.State; state == "changed" || state == "unknown" {
+		code, message := "validation.inputs_unverified", "Unable to verify validation inputs"
+		if state == "changed" {
+			code, message = "validation.inputs_changed", "Validation inputs changed"
+		}
+		r.Diagnostics = append(r.Diagnostics, command.Diagnostic{Code: code, Severity: "error", Phase: v.Verification.Phase, Message: message + " (" + v.Verification.Reason + ")", Evidence: "/data/inputVerification"})
 	}
 	if !v.Complete {
 		r.Diagnostics = append(r.Diagnostics, command.Diagnostic{Code: "validation.incomplete", Severity: "error", Phase: "validation", Message: "Not all selected checks reached a known terminal state", Evidence: "/data/complete"})
@@ -91,6 +102,7 @@ func WriteText(w io.Writer, report repokit.ValidationReport) error {
 	r := Describe(report)
 	var b strings.Builder
 	fmt.Fprintln(&b, r.Summary)
+	writeComponents(&b, report.Changes)
 	if wall, phases, ok := command.Timing(w); ok {
 		fmt.Fprintf(&b, "Cost: %.3fs wall so far; %.3fs summed execution; %.3fs summed lookup (concurrent checks overlap)\n", wall, r.Cost.ExecutionSeconds, r.Cost.LookupSeconds)
 		for _, phase := range phases {
@@ -115,9 +127,12 @@ func WriteText(w io.Writer, report repokit.ValidationReport) error {
 					continue
 				}
 				cost := currentCheckCost(group.Component.Root, check, "")
-				fmt.Fprintf(&b, "%s %s: %s (%s, execute=%.3fs lookup=%.3fs) — %s; %s\n", group.Component.Root, check.Check, status, check.Scope, cost.ExecutionSeconds, cost.LookupSeconds, check.Reason, check.ReuseReason)
+				fmt.Fprintf(&b, "%s %s: %s (%s, execute=%.3fs lookup=%.3fs) — %s; %s\n", group.Component.Root, check.Check, status, check.DisplayScope(), cost.ExecutionSeconds, cost.LookupSeconds, check.Reason, check.ReuseReason)
 				if check.RunID != "" {
 					fmt.Fprintf(&b, "  Run: %s (validate history show %s)\n", check.RunID, check.RunID)
+				}
+				if check.ObservedTests != nil {
+					fmt.Fprintf(&b, "  Runner observations: %d named tests (selected files=%d, symbol hints=%d)\n", *check.ObservedTests, len(check.Files), len(check.Symbols))
 				}
 				writeTestTimings(&b, check)
 				if check.Status != "passed" {
@@ -202,5 +217,45 @@ func writeTestTimings(w io.Writer, check repokit.CheckResult) {
 			suffix = " (Go cache; historical result)"
 		}
 		fmt.Fprintf(w, "    %s %.3fs %s %s%s\n", kind, timing.DurationSeconds, timing.Status, name, suffix)
+	}
+}
+
+// +spec=Waiting, execution and final observation share a deadline. Missing evidence cannot prove edits.
+// +link=repo://docs/validation.md
+func recoveryHint(v repokit.ValidationReport, budget time.Duration) string {
+	var wait, checks float64
+	for _, p := range v.Phases {
+		switch p.Name {
+		case "validation.wait":
+			wait = p.DurationSeconds
+		case "checks", "format.checks":
+			checks += p.DurationSeconds
+		}
+		switch p.Interruption {
+		case "deadline_exceeded":
+			return fmt.Sprintf("Deadline exceeded during %s (timeout %s, validation wait %.2fs, checks %.2fs). Check contention or increase --timeout.", p.Name, budget, wait, checks)
+		case "canceled":
+			return "Validation canceled during " + p.Name + ". Inspect completed checks before retrying."
+		}
+	}
+	switch v.Verification.State {
+	case "changed":
+		return "Validation inputs changed. Rerun once the checkout is stable."
+	case "unknown":
+		return "Input verification unavailable. Inspect " + v.Verification.Phase + " before retrying."
+	}
+	return ""
+}
+
+func writeComponents(b *strings.Builder, changes *repokit.ComponentChanges) {
+	if changes == nil {
+		return
+	}
+	fmt.Fprintf(b, "Directly changed Components: %v\n", changes.Direct)
+	if len(changes.Removed) > 0 {
+		fmt.Fprintf(b, "Removed Components: %v\n", changes.Removed)
+	}
+	if len(changes.Related) > 0 {
+		fmt.Fprintf(b, "Indirectly affected Components (informational): %v\n", changes.Related)
 	}
 }

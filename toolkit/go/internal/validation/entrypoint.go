@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/makefile"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
@@ -75,7 +76,7 @@ func discoverTargets(ctx context.Context, req ValidationRequest, layout project.
 			return nil, err
 		}
 		for _, check := range checks {
-			targets = append(targets, checkTarget{component, contract, check, validationTarget(contract, check)})
+			targets = append(targets, checkTarget{component, contract, check, action.MakeTarget(contract, check)})
 		}
 	}
 	for root, found := range selected {

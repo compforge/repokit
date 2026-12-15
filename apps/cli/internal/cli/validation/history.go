@@ -120,6 +120,9 @@ func newValidationHistoryCommand(opts *cmdutil.Options) *cobra.Command {
 
 func writeRunText(w io.Writer, run repokit.ValidationRun) {
 	consistent := "unknown"
+	if run.Verification != nil {
+		fmt.Fprintf(w, "Input verification: %s %s %s\n", run.Verification.State, run.Verification.Phase, run.Verification.Reason)
+	}
 	if run.InputsConsistent != nil {
 		consistent = fmt.Sprint(*run.InputsConsistent)
 	}
@@ -128,6 +131,9 @@ func writeRunText(w io.Writer, run repokit.ValidationRun) {
 
 func writeRunDetailText(w io.Writer, detail repokit.ValidationRunDetail) {
 	writeRunText(w, detail.Run)
+	if detail.Run.Fingerprint != "" {
+		fmt.Fprintln(w, "Action fingerprint:", detail.Run.Fingerprint)
+	}
 	fmt.Fprintf(w, "Evidence complete=%t inputID=%s\nCommand: %q\nSelected files: %q\n", detail.Complete, detail.Run.InputID, detail.Result.Command, detail.Result.Files)
 	if detail.Result.Diagnostic != "" {
 		fmt.Fprintln(w, "Check diagnostic:", detail.Result.Diagnostic)

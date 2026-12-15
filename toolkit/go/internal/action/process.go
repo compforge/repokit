@@ -1,4 +1,4 @@
-package validation
+package action
 
 import (
 	"bytes"
@@ -31,12 +31,10 @@ func (b *checkOutput) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-func executeMake(ctx context.Context, cwd string, spec CheckSpec, environment []string) CheckResult {
-	return executeMakeStarted(ctx, cwd, spec, environment, nil)
-}
-
-func executeMakeStarted(ctx context.Context, cwd string, spec CheckSpec, environment []string, onStart func() string) CheckResult {
-	result := CheckResult{CheckSpec: spec, Status: "unavailable"}
+// Run executes one frozen command in the selected Component.
+func (command) Run(ctx context.Context, in Input) Result {
+	cwd, spec, environment, onStart := filepath.Join(in.Checkout, in.Component), in.Spec, in.Environment, in.onStart
+	result := Result{CheckSpec: spec, Status: "unavailable"}
 	if err := ctx.Err(); err != nil {
 		result.Status = "cancelled"
 		result.Diagnostic = err.Error()
@@ -44,7 +42,7 @@ func executeMakeStarted(ctx context.Context, cwd string, spec CheckSpec, environ
 	}
 	child, stop := context.WithCancel(ctx)
 	defer stop()
-	// Resolve make from the environment actually passed to the check, not the
+	// Resolve the command from the environment actually passed to the check, not the
 	// host process's PATH. This also makes explicit environments reproducible.
 	path := ""
 	for _, item := range environment {
@@ -52,7 +50,7 @@ func executeMakeStarted(ctx context.Context, cwd string, spec CheckSpec, environ
 			path = value
 		}
 	}
-	executable, err := validationExecutable(path, cwd)
+	executable, err := resolveExecutable(path, cwd, spec.Command[0])
 	if err != nil {
 		result.Diagnostic = err.Error()
 		return result
@@ -84,6 +82,15 @@ func executeMakeStarted(ctx context.Context, cwd string, spec CheckSpec, environ
 	result.Stderr = stderr.String()
 	if spec.Check == "test" {
 		result.TestTimings = testTimings(result.Stdout, result.Stderr)
+		if len(result.TestTimings) > 0 {
+			count := 0
+			for _, row := range result.TestTimings {
+				if row.Test != "" && row.Status != "skipped" && (!strings.Contains(row.Test, "/") || bunFile.MatchString(row.Package+":")) {
+					count++
+				}
+			}
+			result.ObservedTests = &count
+		}
 	}
 	switch {
 	case cmd.Process == nil:
@@ -107,7 +114,7 @@ func executeMakeStarted(ctx context.Context, cwd string, spec CheckSpec, environ
 	return result
 }
 
-func validationExecutable(path, cwd string) (string, error) {
+func resolveExecutable(path, cwd, name string) (string, error) {
 	for _, directory := range filepath.SplitList(path) {
 		if directory == "" {
 			directory = cwd
@@ -115,11 +122,11 @@ func validationExecutable(path, cwd string) (string, error) {
 		if !filepath.IsAbs(directory) {
 			directory = filepath.Join(cwd, directory)
 		}
-		candidate := filepath.Join(directory, "make")
+		candidate := filepath.Join(directory, name)
 		resolved, err := exec.LookPath(candidate)
 		if err == nil {
 			return resolved, nil
 		}
 	}
-	return "", errors.New("make is not executable in the check environment PATH")
+	return "", errors.New(name + " is not executable in the check environment PATH")
 }

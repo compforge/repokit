@@ -1,4 +1,4 @@
-package validation
+package action
 
 import (
 	"encoding/json"
@@ -10,7 +10,7 @@ import (
 // of check wall time. Package identifies a Go package or a Bun test file. An empty
 // Test identifies a package; runner-reported test names retain their hierarchy.
 // Cached marks Go's replayed result, independently of
-// CheckResult.Reused, which reuses the entire historical check.
+// Result.Reused, which reuses the entire historical check.
 type TestTiming struct {
 	Package         string  `json:"package"`
 	Test            string  `json:"test,omitempty"`

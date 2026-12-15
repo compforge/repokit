@@ -11,6 +11,7 @@
 repokit.go          # 分析 API 与结果类型
 fragments.go        # diff → Fragment 的公共 API
 errs/               # 结构化错误、cause 链及 JSON/text 表达
+fingerprint/        # 通用 Fingerprinter[T]、内容与文档集合摘要
 depot/              # Bin 观察、锁定依赖准备、回执与阶段耗时
 state/              # 仓库状态业务：观测、checkout 生命周期、保留策略与共享存储
 git/                # 显式 Git 操作：不可变 tag 发布与远端核验，不承担 workflow
@@ -23,7 +24,8 @@ forge/              # 原生 PR 查询、写入与目标观测更新；不触发
 └── internal/transport/ # 共享 HTTP、认证、响应限制与限流冷却
 validation.go       # 验证公共类型别名与入口；实现归 internal/validation
 internal/
-├── validation/    # Makefile 规划、格式化、检查执行、输入身份与结果复用
+├── action/        # Component Action 的 Makefile 适配、调度、执行与结果汇总
+├── validation/    # 验证范围、参数规划、输入核对、历史与复用
 │   └── history/   # 执行记录、WAL、统计、清理与文件锁；不依赖 validation 父包
 ├── analysis/      # 输入选择、识别、捕获、构图与变更分析编排
 ├── code/          # Code 分析领域，职责与方向见 ../../docs/code.md

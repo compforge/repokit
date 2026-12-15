@@ -38,7 +38,7 @@ func TestExecutionWaitsForCheckoutReclamation(t *testing.T) {
 			wait, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 			defer cancel()
 			r, err := call(wait)
-			if !errors.Is(err, context.DeadlineExceeded) || len(r.Phases) != 1 || r.Phases[0].Name != "checkout.wait" {
+			if !errors.Is(err, context.DeadlineExceeded) || len(r.Phases) != 1 || r.Phases[0].Name != "checkout.acquire" || r.Phases[0].Interruption != "deadline_exceeded" {
 				t.Fatal(r, err)
 			}
 		})

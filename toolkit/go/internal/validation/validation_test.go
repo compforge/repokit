@@ -46,8 +46,8 @@ func TestMakeValidationConformance(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		Name, Makefile, Check, Scope string
-		Files, Selected, Command     []string
+		Name, Makefile, Check, Scope, Decision string
+		Files, Selected, Command               []string
 	}
 	if err := json.Unmarshal(data, &cases); err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func TestMakeValidationConformance(t *testing.T) {
 				t.Fatalf("unexpected plan: %+v", plan)
 			}
 			check := plan.Components[0].Checks[0]
-			if check.Scope != tc.Scope || !reflect.DeepEqual(check.Command, tc.Command) {
+			if check.Decision != tc.Decision || check.Scope != tc.Scope || !reflect.DeepEqual(check.Command, tc.Command) {
 				t.Fatalf("check=%+v", check)
 			}
 		})
@@ -216,7 +216,7 @@ func TestValidationImpactAndStaleReport(t *testing.T) {
 		t.Fatalf("%+v", plan)
 	}
 	skipped, err := repokit.PlanValidation(context.Background(), repokit.ValidationRequest{Repository: root, Impact: &impact, Tags: []string{}})
-	if err != nil || skipped.Components[0].Checks[0].Scope != "skipped" {
+	if err != nil || skipped.Components[0].Checks[0].Decision != "skipped" {
 		t.Fatalf("%+v %v", skipped, err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "source.py"), []byte("value = 3\n"), 0600); err != nil {

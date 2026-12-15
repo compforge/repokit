@@ -76,31 +76,30 @@ func Analyze(ctx context.Context, req Request) (report Report, err error) {
 		req.Base = "HEAD"
 	}
 	stageRef, _ := timeline.StageFromContext(ctx)
-	parentCtx := ctx
-	ctx, stage := observation.Begin(parentCtx, stageRef.TimelineID, "analysis.snapshot", timeline.WithParent(stageRef.StageID))
-	// End whichever stage is active on every return, retaining its real error.
-	defer func() { stage.End(err) }()
-	c, err := captureComparison(ctx, req)
+	captureCtx, stage := observation.Begin(ctx, stageRef.TimelineID, "analysis.snapshot", timeline.WithParent(stageRef.StageID))
+	c, err := captureComparison(captureCtx, req)
+	if err != nil {
+		stage.End(err)
+		return Report{}, err
+	}
+	d, err := loadComponentDiff(c, req)
+	stage.End(err)
 	if err != nil {
 		return Report{}, err
 	}
+	return d.Analyze(ctx)
+}
+
+// Analyze reuses the comparison and both layouts already used to identify owners.
+func (d *ComponentDiff) Analyze(parentCtx context.Context) (report Report, err error) {
+	c, req := d.comparison, d.request
+	oldLayout, newLayout := d.before, d.after
 	r, ref, head, input := c.repo, c.base, c.head, c.input
 	before, after, changes := c.before, c.after, c.changes
 	issues, skipped, gitlinks := c.issues, c.skipped, c.gitlinks
-	origin, err := r.Origin(ctx)
-	if err != nil {
-		return Report{}, err
-	}
-	oldLayout, err := project.Load(before.Files, origin)
-	if err != nil {
-		return Report{}, err
-	}
-	newLayout, err := project.Load(after.Files, origin)
-	if err != nil {
-		return Report{}, err
-	}
-	stage.End(nil)
-	ctx, stage = observation.Begin(parentCtx, stageRef.TimelineID, "analysis.impact", timeline.WithParent(stageRef.StageID))
+	stageRef, _ := timeline.StageFromContext(parentCtx)
+	ctx, stage := observation.Begin(parentCtx, stageRef.TimelineID, "analysis.impact", timeline.WithParent(stageRef.StageID))
+	defer func() { stage.End(err) }()
 	result, err := impact.Analyze(ctx, impact.Request{Before: before.Files, After: after.Files, BeforeResources: before.Resources, AfterResources: after.Resources, Changes: changes, TestDirs: req.TestDirs, Issues: issues, Skipped: skipped, Gitlinks: gitlinks, OldLayout: oldLayout, NewLayout: newLayout, MaxFiles: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations})
 	if err != nil {
 		return Report{}, err

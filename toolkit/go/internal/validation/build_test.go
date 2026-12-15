@@ -89,7 +89,7 @@ func TestValidationBuildCurrentArtifact(t *testing.T) {
 	}
 	req.Components = nil
 	plan, err := repokit.PlanValidation(ctx, req)
-	if err != nil || len(plan.Components) != 2 || plan.Components[0].Checks[0].Scope != "full" || plan.Components[1].Checks[0].Scope != "skipped" {
+	if err != nil || len(plan.Components) != 2 || plan.Components[0].Checks[0].Scope != "full" || plan.Components[1].Checks[0].Decision != "skipped" {
 		t.Fatal(plan, err)
 	}
 	req.Components = []string{"child"}

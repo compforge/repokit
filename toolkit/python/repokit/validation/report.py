@@ -31,6 +31,14 @@ def _decode(payload: str, repo: str, checks: Iterable[str]) -> dict[str, Any]:
         raise ValueError("ValidationReport checkout mismatch")
     if any(type(data.get(key)) is not bool for key in ("inputsConsistent", "complete", "passed")):
         raise ValueError("invalid ValidationReport outcome")
+    verification = data.get("inputVerification")
+    if verification is not None:
+        state = verification["state"]
+        if (
+            state not in {"consistent", "changed", "unknown", "not_applicable"}
+            or (state == "consistent") != data["inputsConsistent"]
+        ):
+            raise ValueError("invalid ValidationReport input verification")
     if not isinstance(data.get("snapshot"), str) or not data["snapshot"].startswith("sha256:"):
         raise ValueError("ValidationReport snapshot missing")
     if not isinstance(data.get("components"), list) or not isinstance(
@@ -73,9 +81,26 @@ def _decode(payload: str, repo: str, checks: Iterable[str]) -> dict[str, Any]:
                 if name in coverage.setdefault(source, set()):
                     raise ValueError("duplicate requested Component check")
                 coverage[source].add(name)
-            if check["scope"] not in {"full", "focused", "skipped", "unavailable"} or check[
-                "status"
-            ] not in {"passed", "failed", "skipped", "unavailable", "cancelled", "uncertain"}:
+            if "decision" in check:
+                if check["decision"] == "selected":
+                    if check["scope"] not in {"full", "focused"}:
+                        raise ValueError("invalid selected scope")
+                elif (
+                    check["decision"] not in {"skipped", "unavailable"}
+                    or check["status"] != check["decision"]
+                    or check["scope"] != ""
+                ):
+                    raise ValueError("invalid omitted task")
+            elif check["scope"] not in {"full", "focused", "skipped", "unavailable"}:
+                raise ValueError("invalid validation check scope")
+            if check["status"] not in {
+                "passed",
+                "failed",
+                "skipped",
+                "unavailable",
+                "cancelled",
+                "uncertain",
+            }:
                 raise ValueError("invalid validation check status or scope")
             statuses.append(check["status"])
             if type(check["reused"]) is not bool or not isinstance(check["witnesses"], dict):

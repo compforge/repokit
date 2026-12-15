@@ -29,7 +29,7 @@ RepoKit 根据同一版本的仓库布局识别 Component。文件归属路径�
 Repository 在当前快照中的根目录是 `.`，Component 的根目录由布局识别。根目录可以同时承担这两个角色。
 嵌套组件各自拥有文件，父子目录关系本身不能证明两个组件之间存在依赖。Repository 的远端身份仍由 Forge 与仓库路径确定。
 
-语言也会赋予目录特定含义。例如，Go 的 `go.mod` 声明 module 路径，同一目录中的源码通过 package 声明参与编译。
+同一个 Directory 可以同时对应 package、module 或 Component。语言工具解释 package 和 module，RepoKit 依据仓库布局确定 Component 边界。例如，Go 的 `go.mod` 声明 module 路径，同一目录中的源码通过 package 声明参与编译。
 Python 的包还受导入路径和命名空间规则影响。分析这类关系时，使用对应语言的语义和仓库解析上下文。
 
 ### Component Graph
@@ -45,7 +45,7 @@ Go API `repokit.Graph` 返回的 `GraphSnapshot.Components` 包含所有已识�
 
 同组件和无归属的文件关系保留在细粒度视图。声明匹配说明存在工程依赖意图，实际构建选中的版本仍取决于工具链和环境。
 构建前置文件只读取已捕获的文本，动态变量、递归 make 与命令配方不参与推断。
-各类依赖受快照材料范围限制，查看缺口时结合 `Diagnostics`。组件图用于解释关系，Impact 仍按变更文件归属选择生产组件。
+各类依赖受快照材料范围限制，查看缺口时结合 `Diagnostics`。组件图用于解释关系。规划 [Component Action](validation.md#实现归属) 时按变更前后的文件归属选择组件。依赖边本身不会触发其他组件的 Action。
 
 ## 基础内容视图
 

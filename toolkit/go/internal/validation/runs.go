@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/fingerprint"
 	"github.com/compforge/repokit/toolkit/go/internal/validation/history"
 	"github.com/compforge/repokit/toolkit/go/state"
 )
@@ -35,6 +36,7 @@ type ValidationRunQuery struct {
 
 // ValidationRun is one actual check execution. Reuse does not create or reorder runs.
 type ValidationRun struct {
+	Fingerprint      fingerprint.Fingerprint    `json:"fingerprint,omitempty"`
 	RunID            string                     `json:"runID"`
 	Checkout         string                     `json:"checkout"`
 	Component        string                     `json:"component"`
@@ -44,6 +46,7 @@ type ValidationRun struct {
 	StartedAt        time.Time                  `json:"startedAt"`
 	FinishedAt       *time.Time                 `json:"finishedAt,omitempty"`
 	DurationSeconds  float64                    `json:"durationSeconds"`
+	Verification     *InputVerification         `json:"inputVerification,omitempty"`
 	InputsConsistent *bool                      `json:"inputsConsistent"`
 	InputID          string                     `json:"inputID"`
 	ReuseCount       int                        `json:"reuseCount"`
@@ -111,12 +114,13 @@ func runResult(run *history.Run) (CheckResult, error) {
 }
 
 func runSummary(run *history.Run, result CheckResult) ValidationRun {
-	r := ValidationRun{RunID: run.Start.Run, Checkout: run.Start.Checkout, Component: run.Start.Component,
+	r := ValidationRun{Fingerprint: result.Fingerprint, RunID: run.Start.Run, Checkout: run.Start.Checkout, Component: run.Start.Component,
 		Check: run.Check, Scope: result.Scope, Status: result.Status, StartedAt: run.Start.At,
 		DurationSeconds: result.DurationSeconds, InputID: run.Start.Inputs, ReuseCount: run.ReuseCount}
 	if run.Result != nil {
 		r.FinishedAt = &run.FinishedAt
 		r.InputsConsistent = &run.Consistent
+		r.Verification = run.Verification
 	}
 	if !run.LastReusedAt.IsZero() {
 		r.LastReusedAt = &run.LastReusedAt

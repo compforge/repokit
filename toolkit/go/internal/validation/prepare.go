@@ -4,10 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
-	"time"
 
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
@@ -39,7 +38,7 @@ func formatValidation(ctx context.Context, req ValidationRequest) (report Valida
 	if err != nil {
 		return ValidationReport{}, nil, err
 	}
-	report = ValidationReport{SchemaVersion: 2, Checkout: plan.Checkout, Snapshot: plan.Snapshot, Components: []ComponentValidationResult{}, Preparation: []ComponentValidationResult{}, Diagnostics: []string{}, Complete: true, Passed: true}
+	report = ValidationReport{Mode: plan.Mode, Changes: plan.Changes, Verification: InputVerification{State: "not_applicable"}, SchemaVersion: 2, Checkout: plan.Checkout, Snapshot: plan.Snapshot, Components: []ComponentValidationResult{}, Preparation: []ComponentValidationResult{}, Diagnostics: []string{}, Complete: true, Passed: true}
 	phases.start("format.inputs.before")
 	before, err := analysis.Capture(ctx, analysis.InputRequest{Repository: plan.Checkout})
 	if err != nil {
@@ -49,23 +48,17 @@ func formatValidation(ctx context.Context, req ValidationRequest) (report Valida
 		return report, nil, errors.New("contents changed before format")
 	}
 	phases.start("format.checks")
-	for _, group := range plan.Components {
-		spec := group.Checks[0]
-		result := CheckResult{CheckSpec: spec, Status: spec.Scope, CheckedAt: time.Now().UTC()}
-		if spec.Scope != "skipped" && spec.Scope != "unavailable" {
-			started := time.Now()
-			result = executeMake(ctx, filepath.Join(plan.Checkout, group.Component.Root), spec, plan.environment)
-			result.CheckedAt, result.DurationSeconds = time.Now().UTC(), time.Since(started).Seconds()
+	// Format may edit shared files. Keep it serial and stop on uncertain writes.
+	child, stop := context.WithCancel(ctx)
+	defer stop()
+	report.Preparation = action.Run(child, plan.Components, 1, func(root string, spec CheckSpec) CheckResult {
+		result := action.Execute(child, plan.actionInput(root, spec), nil)
+		if result.Status == "uncertain" {
+			stop()
 		}
-		report.Preparation = append(report.Preparation, ComponentValidationResult{Component: group.Component, Checks: []CheckResult{result}})
-		if result.Status != "passed" && result.Status != "skipped" {
-			report.Passed = false
-		}
-		if result.Status != "passed" && result.Status != "failed" && result.Status != "skipped" && result.Status != "unavailable" {
-			report.Complete = false
-			break
-		}
-	}
+		return result
+	})
+	report.Complete, report.Passed = action.Outcome(report.Preparation)
 	phases.start("format.inputs.after")
 	after, err := analysis.Capture(ctx, analysis.InputRequest{Repository: plan.Checkout})
 	if err != nil {

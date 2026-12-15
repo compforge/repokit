@@ -4,35 +4,20 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/repokit/toolkit/go/fingerprint"
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
-// CheckInputDeclaration extends the owning Component inputs independently of
-// affected-file selection. Components and Paths add explicit cross-Component inputs.
-// Witnesses are caller-selected external/ignored receipt files, never their contents.
-// DisableReuse permits real checks in environments without trustworthy receipts.
-type CheckInputDeclaration struct {
-	Components   []string `json:"components,omitempty"`
-	Paths        []string `json:"paths,omitempty"`
-	Witnesses    []string `json:"witnesses,omitempty"`
-	DisableReuse bool     `json:"disableReuse,omitempty"`
-}
+type inputEntry = action.Material
 
-// inputEntry records content, not source text. Version entries remain in the
-// complete manifest and are ignored only when comparing reusable evidence.
-type inputEntry struct {
-	Kind    string `json:"kind"`
-	Digest  string `json:"digest"`
-	Version bool   `json:"version,omitempty"`
-}
 type inputManifest struct {
 	linkInputs    map[string][]string   // Derived from the live capture; history stores the selected paths and their digests.
 	SchemaVersion int                   `json:"schemaVersion"`
@@ -48,7 +33,7 @@ func captureInputs(captured *analysis.CapturedSnapshot) inputManifest {
 	put := func(path, kind string, data []byte) {
 		document := cg.Document{Path: path, Gitlink: captured.Contents.Modules[path], Symlink: captured.Contents.Links[path]}
 		version := (kind == "file" || kind == "opaque") && slices.Contains(project.FileTags(document), cg.VersionTag)
-		m.Files[path] = inputEntry{Kind: kind, Digest: fmt.Sprintf("%x", sha256.Sum256(data)), Version: version}
+		m.Files[path] = inputEntry{Kind: kind, Digest: string(fingerprint.Bytes(data)), Version: version}
 	}
 	for path, data := range captured.Contents.Files {
 		put(path, "file", data)
@@ -131,25 +116,26 @@ func selectInputs(m inputManifest, layout project.Layout, component string, d Ch
 	return slices.Compact(selected), reason
 }
 
-// Compare both path sets so additions, removals and scope changes invalidate runs.
-// +spec=Unreferenced VersionTag files may change between rounds; link payloads and linked content always participate in reuse identity.
-func sameInputs(before inputManifest, previous []string, after inputManifest, current []string) bool {
-	entries := func(m inputManifest, paths []string) (map[string]inputEntry, bool) {
-		result := map[string]inputEntry{}
-		for _, path := range paths {
-			e, ok := m.Files[path]
-			if !ok {
-				return nil, false
-			}
-			if !e.Version {
-				result[path] = e
-			}
-		}
-		return result, true
+// +spec=Explicit file, directory and Component declarations override the default version exemption for this action only.
+// +link=repo://docs/validation.md
+func explicitVersions(m inputManifest, layout project.Layout, spec CheckSpec) []string {
+	var names []string
+	d := spec.Inputs
+	if len(d.Paths) == 0 && len(d.Components) == 0 {
+		return nil
 	}
-	a, okA := entries(before, previous)
-	b, okB := entries(after, current)
-	return okA && okB && maps.Equal(a, b)
+	for _, name := range spec.InputFiles {
+		if !m.Files[name].Version {
+			continue
+		}
+		owner := layout.Owner(name)
+		if owner != nil && slices.Contains(d.Components, owner.Root) || slices.ContainsFunc(d.Paths, func(root string) bool {
+			return root == "." || name == root || strings.HasPrefix(name, root+"/")
+		}) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func validationWitness(path string) (string, error) {
@@ -175,9 +161,9 @@ func validationWitness(path string) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
 }
 
-func validationWitnessesMatch(plan ValidationPlan) bool {
-	if !depotWitnessesMatch(plan) {
-		return false
+func validationWitnessesMatch(plan ValidationPlan) (bool, error) {
+	if ok, err := depotWitnessesMatch(plan); err != nil || !ok {
+		return ok, err
 	}
 	observed := map[string]string{}
 	for _, group := range plan.Components {
@@ -188,15 +174,15 @@ func validationWitnessesMatch(plan ValidationPlan) bool {
 					var err error
 					actual, err = validationWitness(path)
 					if err != nil {
-						return false
+						return false, err
 					}
 					observed[path] = actual
 				}
 				if actual != expected {
-					return false
+					return false, nil
 				}
 			}
 		}
 	}
-	return true
+	return true, nil
 }

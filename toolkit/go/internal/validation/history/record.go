@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/compforge/repokit/toolkit/go/fingerprint"
 )
 
 // Counts counts real attempts separately from reuse. Seconds never includes
@@ -29,21 +31,30 @@ type Summary struct {
 	Checks     map[string]Counts `json:"checks"`
 }
 
+// InputVerification records what the input comparison established independently of process exit.
+type InputVerification struct {
+	State  string `json:"state"`
+	Phase  string `json:"phase,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // Event records a Run transition and preserves the caller-owned check payload.
 type Event struct {
-	SchemaVersion int             `json:"schemaVersion"`
-	Type          string          `json:"type"`
-	Checkout      string          `json:"checkout"`
-	At            time.Time       `json:"at"`
-	Run           string          `json:"run"`
-	Component     string          `json:"component"`
-	Inputs        string          `json:"inputs"`
-	Check         json.RawMessage `json:"check"`
-	Consistent    bool            `json:"inputsConsistent,omitempty"`
+	SchemaVersion int                `json:"schemaVersion"`
+	Type          string             `json:"type"`
+	Checkout      string             `json:"checkout"`
+	At            time.Time          `json:"at"`
+	Run           string             `json:"run"`
+	Component     string             `json:"component"`
+	Inputs        string             `json:"inputs"`
+	Check         json.RawMessage    `json:"check"`
+	Verification  *InputVerification `json:"inputVerification,omitempty"`
+	Consistent    bool               `json:"inputsConsistent,omitempty"`
 }
 
 // Run projects a start and optional completion; Result retains the full check payload.
 type Run struct {
+	Fingerprint  fingerprint.Fingerprint
 	FinishedAt   time.Time
 	ReuseCount   int
 	LastReusedAt time.Time
@@ -52,19 +63,37 @@ type Run struct {
 	Check        string
 	Status       string
 	CheckedAt    time.Time
+	Verification *InputVerification
 	Consistent   bool
+}
+
+type reuseKey struct {
+	checkout, component, check string
+	fingerprint                fingerprint.Fingerprint
+}
+
+// Lookup returns the latest exact completion and the most recent completion
+// for diagnostics. An empty fingerprint never matches, including older Runs.
+func (s *State) Lookup(checkout, component, check string, fp fingerprint.Fingerprint) (exact, recent *Run) {
+	k := reuseKey{checkout: checkout, component: component, check: check}
+	recent = s.latest[k]
+	if fp != "" {
+		k.fingerprint = fp
+		exact = s.latest[k]
+	}
+	return
 }
 
 // State is a replayed snapshot of retained Runs and repository statistics.
 type State struct {
 	Runs    map[string]*Run
-	Order   []string // Completed Runs in WAL completion order; reuse does not reorder them.
+	latest  map[reuseKey]*Run
 	Summary Summary
 	Inputs  map[string]bool
 }
 
 func newState(repository string) *State {
-	return &State{Runs: map[string]*Run{}, Inputs: map[string]bool{}, Summary: Summary{Repository: repository, Checks: map[string]Counts{}}}
+	return &State{latest: map[reuseKey]*Run{}, Runs: map[string]*Run{}, Inputs: map[string]bool{}, Summary: Summary{Repository: repository, Checks: map[string]Counts{}}}
 }
 
 // +spec=Replay and live writes use the same projection; unfinished runs never grant evidence
@@ -84,7 +113,7 @@ func (s *State) apply(e Event) error {
 		if s.Runs[e.Run] != nil {
 			return fmt.Errorf("duplicate run %s", e.Run)
 		}
-		s.Runs[e.Run] = &Run{Start: e, Check: check.Check}
+		s.Runs[e.Run] = &Run{Start: e, Check: check.Check, Fingerprint: check.Fingerprint}
 		counts.Executions++
 		counts.Unfinished++
 	case "finished":
@@ -93,10 +122,22 @@ func (s *State) apply(e Event) error {
 		if run == nil {
 			return nil
 		}
-		if run.Result != nil || run.Start.Checkout != e.Checkout || run.Start.Component != e.Component || run.Check != check.Check || run.Start.Inputs != e.Inputs {
+		if run.Result != nil || run.Fingerprint != check.Fingerprint || run.Start.Checkout != e.Checkout || run.Start.Component != e.Component || run.Check != check.Check || run.Start.Inputs != e.Inputs {
 			return fmt.Errorf("invalid completion for run %s", e.Run)
 		}
-		s.Order = append(s.Order, e.Run)
+		if v := e.Verification; v != nil {
+			if v.Phase != "inputs.after" || (v.State == "consistent") != e.Consistent || v.State != "consistent" && v.State != "changed" && v.State != "unknown" {
+				return fmt.Errorf("invalid input verification for run %s", e.Run)
+			}
+			run.Verification = v
+		}
+		// Index every completion, including failures. Reuse never promotes an older Run.
+		k := reuseKey{checkout: e.Checkout, component: e.Component, check: check.Check}
+		s.latest[k] = run
+		if run.Fingerprint != "" {
+			k.fingerprint = run.Fingerprint
+			s.latest[k] = run
+		}
 		result := check
 		run.Result, run.Status, run.CheckedAt, run.Consistent = e.Check, result.Status, result.CheckedAt, e.Consistent
 		run.FinishedAt = e.At
@@ -119,7 +160,7 @@ func (s *State) apply(e Event) error {
 		if run == nil {
 			return nil
 		}
-		if run.Result == nil || !run.Consistent || run.Status != "passed" || run.Start.Checkout != e.Checkout || run.Start.Component != e.Component || run.Check != check.Check {
+		if run.Result == nil || run.Fingerprint != check.Fingerprint || !run.Consistent || run.Status != "passed" || run.Start.Checkout != e.Checkout || run.Start.Component != e.Component || run.Check != check.Check {
 			return fmt.Errorf("invalid reuse of run %s", e.Run)
 		}
 		run.ReuseCount++
@@ -145,9 +186,10 @@ func (s *State) apply(e Event) error {
 // outcome is the execution metadata needed for projection. The full check payload
 // remains unchanged for its owner to interpret; history does not decide reuse.
 type outcome struct {
-	Check           string    `json:"check"`
-	Status          string    `json:"status"`
-	CheckedAt       time.Time `json:"checkedAt"`
-	DurationSeconds float64   `json:"durationSeconds"`
-	LookupSeconds   float64   `json:"lookupSeconds"`
+	Fingerprint     fingerprint.Fingerprint `json:"fingerprint,omitempty"`
+	Check           string                  `json:"check"`
+	Status          string                  `json:"status"`
+	CheckedAt       time.Time               `json:"checkedAt"`
+	DurationSeconds float64                 `json:"durationSeconds"`
+	LookupSeconds   float64                 `json:"lookupSeconds"`
 }
