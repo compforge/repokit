@@ -8,7 +8,7 @@ import (
 // +spec=`Impact paths prefer confidence before dependency distance`
 func TestQueryStrongestPathThenDistance(t *testing.T) {
 	g := NewImpactIndex()
-	g.AddRelation(Relation{From: "join", To: "seed", Kind: Calls, Confidence: NameOnly, Basis: "name_candidate"})
+	g.AddRelation(Relation{From: "join", To: "seed", Kind: Calls, Confidence: Speculative, Basis: "name_candidate"})
 	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Calls, Confidence: Exact})
 	g.AddRelation(Relation{From: "join", To: "bridge", Kind: Calls, Confidence: Exact})
 	g.AddRelation(Relation{From: "outer", To: "join", Kind: Imports, Confidence: Weak})
@@ -19,7 +19,7 @@ func TestQueryStrongestPathThenDistance(t *testing.T) {
 	// After a weak edge both alternatives have the same confidence: the
 	// previously weaker prefix now supplies the shorter valid explanation.
 	p := q.Paths["outer"]
-	if p.Confidence != Weak || p.Distance != 2 || !slices.Equal(p.Nodes, []string{"outer", "join", "seed"}) || p.Relations[1].Confidence != NameOnly || p.Relations[1].Basis != "name_candidate" {
+	if p.Confidence != Weak || p.Distance != 2 || !slices.Equal(p.Nodes, []string{"outer", "join", "seed"}) || p.Relations[1].Confidence != Speculative || p.Relations[1].Basis != "name_candidate" {
 		t.Fatalf("shorter weak prefix or native evidence lost: %+v", p)
 	}
 }
@@ -43,7 +43,7 @@ func TestQueryOwnershipProjectsCallersWithoutSiblings(t *testing.T) {
 
 func TestQueryNativeEvidenceTiers(t *testing.T) {
 	for _, tc := range []struct{ native, path Confidence }{
-		{Exact, Exact}, {Scoped, Strong}, {NameOnly, Weak}, {Heuristic, Weak},
+		{Exact, Exact}, {Constrained, Strong}, {Speculative, Weak},
 	} {
 		g := NewImpactIndex()
 		g.AddRelation(Relation{From: "caller", To: "seed", Kind: Calls, Confidence: tc.native})
@@ -54,8 +54,8 @@ func TestQueryNativeEvidenceTiers(t *testing.T) {
 		}
 	}
 	g := NewImpactIndex()
-	g.AddRelation(Relation{From: "caller", To: "seed", Kind: Calls, Confidence: NameOnly})
-	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Calls, Confidence: Scoped})
+	g.AddRelation(Relation{From: "caller", To: "seed", Kind: Calls, Confidence: Speculative})
+	g.AddRelation(Relation{From: "bridge", To: "seed", Kind: Calls, Confidence: Constrained})
 	g.AddRelation(Relation{From: "caller", To: "bridge", Kind: Calls, Confidence: Exact})
 	p := mustQuery(t, g, []string{"seed"}, []string{"caller"}, []Kind{Calls}).Paths["caller"]
 	if p.Confidence != Strong || p.Distance != 2 {

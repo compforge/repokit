@@ -24,13 +24,13 @@ type Diagnostic struct {
 type QueryResult struct{ Paths map[string]Path }
 
 // EvidenceRank orders evidence for repokit's policy without rewriting native
-// CodeGraph confidence. Scoped evidence uses the strong path tier; name-only
-// and heuristic evidence use weak. This mapping is a repokit decision.
+// CodeGraph confidence. Constrained evidence yields a strong path and
+// speculative evidence yields a weak path.
 func EvidenceRank(c Confidence) int {
 	switch c {
 	case "", Exact:
 		return 0
-	case Strong, Scoped:
+	case Strong, Constrained:
 		return 1
 	default:
 		return 2

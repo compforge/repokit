@@ -22,12 +22,10 @@ func (b *Builder) addResolutions(name, language string, resolved []resolvedImpor
 		}
 		confidence := shared.Exact
 		switch resolution.confidence {
-		case Strong, Scoped:
-			confidence = shared.Scoped
-		case Weak, NameOnly:
-			confidence = shared.NameOnly
-		case Heuristic:
-			confidence = shared.Heuristic
+		case Strong, Constrained:
+			confidence = shared.Constrained
+		case Weak, Speculative:
+			confidence = shared.Speculative
 		}
 		imp := resolution.reference
 		// Dynamic imports are consumer exploration evidence, not lexical imports.
@@ -50,7 +48,7 @@ func (b *Builder) addResolutions(name, language string, resolved []resolvedImpor
 		// Catalog-only name matches drive impact exploration, not lexical binding.
 		// Forward only repository path/configuration evidence; otherwise CodeGraph
 		// keeps its independent language rules and local unresolved diagnostics.
-		if !input.Confidence.AtLeast(shared.Scoped) {
+		if !input.Confidence.AtLeast(shared.Constrained) {
 			continue
 		}
 		b.resolution.Imports = append(b.resolution.Imports, input)

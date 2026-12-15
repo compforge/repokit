@@ -75,7 +75,7 @@ func TestSharedSourceKeepsConsumerImportsAndFiltersResolverDiagnostics(t *testin
 	}
 }
 
-func TestSharedSourceKeepsScopedCallConfidence(t *testing.T) {
+func TestSharedSourceKeepsConstrainedCallConfidence(t *testing.T) {
 	source := []byte("def work():\n    pass\ndef work():\n    pass\ndef entry():\n    work()\n")
 	sharedFacts, index := sourceFacts(t, "app.py", source)
 	calls := index.Outgoing(SymbolID("app.py", "entry"))
@@ -83,7 +83,7 @@ func TestSharedSourceKeepsScopedCallConfidence(t *testing.T) {
 		t.Fatalf("shared facts = %+v", sharedFacts)
 	}
 	for _, call := range calls {
-		if call.Confidence != Scoped {
+		if call.Confidence != Constrained {
 			t.Fatalf("candidate became exact: %+v", call)
 		}
 	}

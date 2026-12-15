@@ -365,9 +365,8 @@ footer {
     monospace;
   margin: 3px;
 }
-.badge.scoped,
-.badge.name_only,
-.badge.heuristic {
+.badge.constrained,
+.badge.speculative {
   background: #fff0d7;
   color: #94631e;
 }
