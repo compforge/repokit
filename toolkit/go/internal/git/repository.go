@@ -23,12 +23,13 @@ const maxFileBytes = 2 << 20
 const maxSnapshotBytes = 128 << 20
 
 type Snapshot struct {
-	Resources map[string][]byte // Additional captured configuration; never populated from child repositories.
-	Files     map[string][]byte
-	Links     map[string]string
-	Modules   map[string]string
-	Opaque    map[string]string
-	Issues    []string
+	Resources     map[string][]byte // Additional captured configuration; never populated from child repositories.
+	Files         map[string][]byte
+	Links         map[string]string
+	Modules       map[string]string
+	Opaque        map[string]string
+	OpaqueHeaders map[string][]byte // Classification only. Opaque already identifies the entire file.
+	Issues        []string
 }
 
 type Repository struct {
@@ -151,11 +152,11 @@ func (r *Repository) readBlobs(ctx context.Context, s Snapshot, blobs []process.
 			if !hashLargeFiles {
 				return fmt.Errorf("metadata %s exceeds %d bytes", b.Name, maxFileBytes)
 			}
-			digest := sha256.New()
-			if _, err := payload.WriteTo(digest); err != nil {
+			identity, header, err := captureOpaque(payload.WriteTo)
+			if err != nil {
 				return err
 			}
-			s.Opaque[b.Name] = fmt.Sprintf("%d:sha256:%x", size, digest.Sum(nil))
+			s.Opaque[b.Name], s.OpaqueHeaders[b.Name] = identity, header
 			return nil
 		}
 		total += size
@@ -258,10 +259,28 @@ func (r *Repository) Working(ctx context.Context) (Snapshot, []string, error) {
 	return s, added, nil
 }
 
+// Keep the first block while hashing, including when the stream splits the header.
+type fileHeader []byte
+
+func (h *fileHeader) Write(p []byte) (int, error) {
+	*h = append(*h, p[:min(len(p), 512-len(*h))]...)
+	return len(p), nil
+}
+
+func captureOpaque(stream func(io.Writer) (int64, error)) (string, []byte, error) {
+	digest := sha256.New()
+	var header fileHeader
+	size, err := stream(io.MultiWriter(digest, &header))
+	if err != nil {
+		return "", nil, err
+	}
+	return fmt.Sprintf("%d:sha256:%x", size, digest.Sum(nil)), header, nil
+}
+
 // workingFile is the per-file outcome of one parallel working-tree read.
 type workingFile struct {
 	name       string
-	data       []byte
+	data       []byte // Header only when opaque is set.
 	link       string
 	opaque     string
 	issue      string
@@ -347,8 +366,9 @@ func (r *Repository) readWorkingFiles(ctx context.Context, s *Snapshot, files []
 				result.err = err
 				return result
 			}
-			digest := sha256.New()
-			size, err := io.Copy(digest, contextReader{ctx: ctx, reader: file})
+			result.opaque, result.data, err = captureOpaque(func(w io.Writer) (int64, error) {
+				return io.Copy(w, contextReader{ctx: ctx, reader: file})
+			})
 			closeErr := file.Close()
 			if err != nil {
 				result.err = err
@@ -358,7 +378,6 @@ func (r *Repository) readWorkingFiles(ctx context.Context, s *Snapshot, files []
 				result.err = closeErr
 				return result
 			}
-			result.opaque = fmt.Sprintf("%d:sha256:%x", size, digest.Sum(nil))
 			return result
 		}
 		if budget.Add(info.Size()) > r.snapshotByteLimit() {
@@ -403,6 +422,7 @@ func (r *Repository) readWorkingFiles(ctx context.Context, s *Snapshot, files []
 			s.Links[result.name] = result.link
 		case result.opaque != "":
 			s.Opaque[result.name] = result.opaque
+			s.OpaqueHeaders[result.name] = result.data
 		case result.issue != "":
 			s.Issues = append(s.Issues, result.issue)
 		case result.data != nil:

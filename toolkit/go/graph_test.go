@@ -2,11 +2,52 @@ package repokit_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	shared "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go"
 )
+
+// +case=Opaque binary headers select materials before budgets in working, staged and committed snapshots.
+func TestGraphExcludesBinariesBeforeDocumentLimits(t *testing.T) {
+	root := fixture(t)
+	padding := strings.Repeat(" ", 2<<20)
+	put(t, root, "assets/runner", "\xcf\xfa\xed\xfe"+padding)
+	put(t, root, "assets/runner-linux", "\x7fELF"+padding)
+	put(t, root, "assets/data.gz", "\x1f\x8b\x08"+padding)
+	put(t, root, "assets/logo.png", "placeholder")
+	put(t, root, "assets/setup.py", "print(42)\n")
+	put(t, root, "large.go", "package main\n"+padding)
+	put(t, root, "z-binary", "x\x00y")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-qm", "mixed materials")
+	var snapshot string
+	for _, req := range []repokit.InputRequest{{Repository: root}, {Repository: root, Staged: true}, {Repository: root, Head: "HEAD"}} {
+		graph, err := repokit.Graph(t.Context(), req, 4)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot != "" && graph.Snapshot.Snapshot != snapshot {
+			t.Fatalf("%+v: snapshot changed across inputs", req)
+		}
+		snapshot = graph.Snapshot.Snapshot
+		if graph.Snapshot.FileCount != 10 || len(graph.Sources) != 4 || graph.Sources["assets/setup.py"] == nil || graph.Sources["main.go"] == nil {
+			t.Fatalf("%+v: captured %d, documents %d", req, graph.Snapshot.FileCount, graph.Documents)
+		}
+		large := false
+		for _, d := range graph.Diagnostics {
+			if d.Code == "document_byte_limit" && d.Location.Path == "large.go" {
+				large = true
+			} else if d.Code == "document_byte_limit" || d.Code == "document_limit" || d.Code == "excluded_material" {
+				t.Fatalf("%+v: unexpected diagnostic %+v", req, d)
+			}
+		}
+		if !large {
+			t.Fatalf("%+v: missing oversized source diagnostic", req)
+		}
+	}
+}
 
 func TestGraphExcludesToolingAndDependencyTagsBeforeDocumentLimit(t *testing.T) {
 	root := fixture(t)

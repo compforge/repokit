@@ -115,9 +115,14 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 }
 
 // BuildGraph exposes CodeGraph queries over the exact captured bytes.
+// +spec=Binary and archive materials stay in snapshot identity but are excluded before viewer document limits.
+// +link=repo://docs/view.md
 func (captured *CapturedSnapshot) BuildGraph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphResult, error) {
 	if opts.Admission == nil {
-		opts.Admission = &shared.AdmissionPolicy{ParseTags: []shared.Tag{shared.SourceTag}, ExcludedTags: []shared.Tag{shared.ToolingTag, shared.DependencyTag}}
+		opts.Admission = &shared.AdmissionPolicy{
+			ParseTags:    []shared.Tag{shared.SourceTag},
+			ExcludedTags: []shared.Tag{shared.ToolingTag, shared.DependencyTag, shared.BinaryTag, shared.ArchiveTag},
+		}
 	}
 	opts.MaxDocuments = maxDocuments
 	if opts.MaxDocumentBytes == 0 {
