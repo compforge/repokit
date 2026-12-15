@@ -197,3 +197,17 @@ def test_run_provenance_is_required(tmp_path):
     value["components"][0]["checks"][0].pop("runID")
     with pytest.raises(ValueError, match="incomplete validation check result"):
         decode_validation_report(json.dumps(value), checkout=tmp_path)
+
+
+def test_input_verification_unknown(tmp_path):
+    value = report(tmp_path)
+    value.update(
+        inputVerification={"state": "unknown", "phase": "inputs.after"},
+        passed=False,
+        inputsConsistent=False,
+    )
+    value["components"][0]["checks"][-1].update(decision="skipped", scope="", status="skipped")
+    assert decode_validation_report(json.dumps(value), checkout=tmp_path) == value
+    value["inputsConsistent"] = True
+    with pytest.raises(ValueError, match="input verification"):
+        decode_validation_report(json.dumps(value), checkout=tmp_path)

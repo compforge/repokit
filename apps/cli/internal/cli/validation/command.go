@@ -132,10 +132,10 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 			finishPhase()
 			recordPhases(cmd.OutOrStdout(), report.Phases)
 			// Preserve available check evidence even if final capture or bookkeeping fails.
+			if hint := recoveryHint(report, opts.Timeout); hint != "" {
+				cmdutil.SetHint(cmd.OutOrStdout(), hint)
+			}
 			if report.SchemaVersion != 0 {
-				if !report.InputsConsistent && len(report.Components) > 0 {
-					cmdutil.SetHint(cmd.OutOrStdout(), "Inputs changed during validation. Rerun once the checkout is stable.")
-				}
 				cmdutil.Record(cmd.OutOrStdout(), report)
 			}
 			if err != nil {
@@ -162,7 +162,7 @@ func New(opts *cmdutil.Options, name string) *cobra.Command {
 			command.Flags().IntVar(worker.value, worker.check+"-workers", 0, "positive "+strings.ToUpper(worker.check)+"_WORKERS override; omitted uses project default")
 		}
 	}
-	command.Flags().StringVar(&inputsFile, "inputs", "", "JSON Component/check input declarations and receipt paths")
+	command.Flags().StringVar(&inputsFile, "inputs", "", "path to a JSON file with Component/check input declarations and receipt paths")
 	command.Flags().StringVar(&historyDir, "history-dir", "", "validation history root (default ~/.repokit/repositories)")
 	command.Flags().BoolVar(&force, "force", false, "execute checks even when successful history matches")
 	command.Flags().BoolVar(&showHistory, "history", false, "show retained execution and reuse statistics without running checks")

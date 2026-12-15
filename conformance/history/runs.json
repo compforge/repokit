@@ -48,6 +48,7 @@
         "durationSeconds": 1,
         "checkedAt": "2026-11-12T00:00:02Z"
       },
+      "inputVerification": {"state": "consistent", "phase": "inputs.after"},
       "inputsConsistent": true
     },
     {

@@ -109,7 +109,8 @@ repokit/
 │   │       ├── fragments/    # 源码归属、片段拆分和编辑覆盖
 │   │       ├── impact/       # 变更起点、测试候选与影响结果
 │   │       ├── codegraph/    # 共享 CodeGraph 适配、仓库解析与查询
-│   │       └── validation/   # Makefile 规划、执行、输入身份、历史与复用
+│   │       ├── action/       # Component Action 的 Makefile 适配、调度、执行与结果汇总
+│   │       └── validation/   # 验证范围、参数规划、输入核对、历史与复用
 │   ├── typescript/           # 原生 Node 工具包；src/state、git、forge 各有职责
 │   └── python/               # 原生 Python 工具包；state、git、forge、validation
 ├── apps/cli/                 # 独立 Go module；工具包消费方

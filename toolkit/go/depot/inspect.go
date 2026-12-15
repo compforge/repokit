@@ -20,6 +20,7 @@ import (
 
 	"github.com/compforge/quality-harness/sdks/go/common"
 	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/internal/action"
 	depotdata "github.com/compforge/repokit/toolkit/go/internal/depot"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/makefile"
@@ -122,8 +123,8 @@ func inspect(ctx context.Context, repo string, options Options, includePhysical 
 		if contract.Problem != "" {
 			return report, &errs.Error{Code: "depot.makefile_invalid", Subject: c.Root, Message: contract.Problem}
 		}
-		if contract.Targets["depot"] {
-			available[c.Root] = MakeRecipe{Root: c.Root, Command: []string{"make", "-f", "Makefile", "depot"}, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(source))}
+		if target := action.MakeTarget(contract, "depot"); target != "" {
+			available[c.Root] = MakeRecipe{Root: c.Root, Command: []string{"make", "-f", "Makefile", target}, Fingerprint: fmt.Sprintf("%x", sha256.Sum256(source))}
 			if c.Depot == nil || len(c.Depot.Bins) == 0 {
 				neededRecipes[c.Root] = true
 			}

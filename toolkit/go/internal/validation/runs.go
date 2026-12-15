@@ -44,6 +44,7 @@ type ValidationRun struct {
 	StartedAt        time.Time                  `json:"startedAt"`
 	FinishedAt       *time.Time                 `json:"finishedAt,omitempty"`
 	DurationSeconds  float64                    `json:"durationSeconds"`
+	Verification     *InputVerification         `json:"inputVerification,omitempty"`
 	InputsConsistent *bool                      `json:"inputsConsistent"`
 	InputID          string                     `json:"inputID"`
 	ReuseCount       int                        `json:"reuseCount"`
@@ -117,6 +118,7 @@ func runSummary(run *history.Run, result CheckResult) ValidationRun {
 	if run.Result != nil {
 		r.FinishedAt = &run.FinishedAt
 		r.InputsConsistent = &run.Consistent
+		r.Verification = run.Verification
 	}
 	if !run.LastReusedAt.IsZero() {
 		r.LastReusedAt = &run.LastReusedAt

@@ -17,6 +17,7 @@ func writePlanText(w io.Writer, plan repokit.ValidationPlan) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Planned checks for %d Components; no checks executed\n", len(plan.Components))
 	fmt.Fprintf(&b, "Checkout: %s\nSnapshot: %s\nConcurrency: %d\n", plan.Checkout, plan.Snapshot, plan.Concurrency)
+	writeComponents(&b, plan.Changes)
 	if plan.Impact != nil {
 		fmt.Fprintf(&b, "Impact: base=%s complete=%t\n", plan.Impact.Base, plan.Impact.Complete)
 		if len(plan.Impact.TestSelection.UnmatchedSources) > 0 {
@@ -29,7 +30,7 @@ func writePlanText(w io.Writer, plan repokit.ValidationPlan) error {
 	format := false
 	for _, group := range plan.Components {
 		for _, check := range group.Checks {
-			fmt.Fprintf(&b, "%s %s: %s — %s\n", group.Component.Root, check.Check, check.Scope, check.Reason)
+			fmt.Fprintf(&b, "%s %s: %s — %s\n", group.Component.Root, check.Check, check.DisplayScope(), check.Reason)
 			if len(check.Command) > 0 {
 				fmt.Fprintf(&b, "  Command argv: %q\n", check.Command)
 			}

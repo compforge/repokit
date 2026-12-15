@@ -19,9 +19,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -44,9 +46,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -64,14 +68,16 @@
         {
           "component": ".",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "absent": [
       "runs.out"
@@ -99,9 +105,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "changed"
     }
   },
   {
@@ -113,7 +121,8 @@
       "complete": true,
       "passed": true,
       "inputsConsistent": true,
-      "checks": []
+      "checks": [],
+      "inputState": "consistent"
     }
   },
   {
@@ -127,7 +136,8 @@
       "complete": true,
       "passed": true,
       "inputsConsistent": true,
-      "checks": []
+      "checks": [],
+      "inputState": "consistent"
     },
     "components": []
   },
@@ -149,24 +159,27 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         },
         {
           "component": "b",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "b"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "components": [
       "b",
@@ -194,14 +207,16 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "selected": [
       "a/code.py"
@@ -228,14 +243,16 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "components": [
       "a"
@@ -270,9 +287,11 @@
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "components": [
       "a"
@@ -299,14 +318,16 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "unavailable",
+          "scope": "",
           "status": "unavailable",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "unavailable"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -329,14 +350,16 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "absent": [
       "runs.out"
@@ -375,9 +398,11 @@
           ],
           "files": [
             "root_test.py"
-          ]
+          ],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -413,9 +438,11 @@
           ],
           "files": [
             "test.py"
-          ]
+          ],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -453,7 +480,8 @@
           ],
           "files": [
             "test.py"
-          ]
+          ],
+          "decision": "selected"
         },
         {
           "component": "b",
@@ -465,9 +493,11 @@
           ],
           "files": [
             "test.py"
-          ]
+          ],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -507,9 +537,11 @@
           ],
           "files": [
             "test.py"
-          ]
+          ],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -543,9 +575,11 @@
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -573,24 +607,27 @@
         {
           "component": "a",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "a"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         },
         {
           "component": "b",
           "check": "test",
-          "scope": "skipped",
+          "scope": "",
           "status": "skipped",
           "requestedComponents": [
             "b"
           ],
-          "files": []
+          "files": [],
+          "decision": "skipped"
         }
-      ]
+      ],
+      "inputState": "consistent"
     },
     "absent": [
       "runs.out"
@@ -727,9 +764,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -755,9 +794,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -783,9 +824,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -811,9 +854,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -839,9 +884,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -867,9 +914,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   },
   {
@@ -895,9 +944,11 @@
           "requestedComponents": [
             "."
           ],
-          "files": []
+          "files": [],
+          "decision": "selected"
         }
-      ]
+      ],
+      "inputState": "consistent"
     }
   }
 ]

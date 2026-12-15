@@ -431,7 +431,7 @@ func TestOverlappingValidation(t *testing.T) {
 			wait, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 			report, err := repokit.Validate(wait, req)
 			stop()
-			if !errors.Is(err, context.DeadlineExceeded) || len(report.Phases) != 1 || report.Phases[0].Name != "checkout.wait" {
+			if !errors.Is(err, context.DeadlineExceeded) || len(report.Phases) != 2 || report.Phases[1].Name != "validation.wait" || report.Phases[1].Interruption != "deadline_exceeded" {
 				t.Fatalf("canceled waiter: %+v %v", report, err)
 			}
 			edited := mode == "edited_inputs"

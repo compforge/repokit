@@ -13,7 +13,9 @@ export interface ValidationRunQuery extends ValidationHistoryOptions {
   readonly check?: string; readonly status?: string; readonly limit?: number; readonly offset?: number;
   readonly includeInputs?: boolean;
 }
+interface InputVerification { readonly state: "consistent" | "changed" | "unknown"; readonly phase: string; readonly reason?: string }
 export interface ValidationRun {
+  readonly inputVerification?: InputVerification;
   readonly runID: string; readonly checkout: string; readonly component: string; readonly check: string;
   readonly scope: string; readonly status: string; readonly startedAt: string; readonly finishedAt?: string;
   readonly durationSeconds: number; readonly inputsConsistent: boolean | null; readonly inputID: string;
@@ -28,7 +30,7 @@ export interface ValidationRunDetail {
   readonly inputs: ValidationRunInputs | null; readonly complete: boolean;
   readonly diagnostics: readonly {artifact: string; message: string}[];
 }
-interface Run { start: Row; check: string; result?: Row; finishedAt?: string; consistent: boolean; reuseCount: number; lastReusedAt?: string }
+interface Run { verification?: InputVerification; start: Row; check: string; result?: Row; finishedAt?: string; consistent: boolean; reuseCount: number; lastReusedAt?: string }
 function fail(message: string): never { throw new Error(message); }
 function text(value: unknown): string {
   if (value == null) return "";
@@ -72,6 +74,12 @@ function replay(events: readonly Row[]): Map<string, Run> {
       if (run.result || run.start.checkout !== event.checkout || run.start.component !== event.component || run.check !== name || run.start.inputs !== event.inputs) fail(`Invalid completion for run ${id}`);
       if (event.inputsConsistent != null && typeof event.inputsConsistent !== "boolean") fail("Invalid input consistency");
       run.result = check; run.finishedAt = at; run.consistent = event.inputsConsistent === true;
+      if (event.inputVerification != null) {
+        const v = object(event.inputVerification), state = text(v.state);
+        if (v.phase !== "inputs.after" || (state !== "consistent" && state !== "changed" && state !== "unknown")) fail("Invalid verification state");
+        if ((state === "consistent") !== run.consistent) fail("Contradictory input verification");
+        run.verification = {state, phase: text(v.phase), ...(v.reason ? {reason: text(v.reason)} : {})};
+      }
     } else if (event.type === "reused") {
       if (!run) continue;
       if (!run.result || !run.consistent || run.result.status !== "passed" || run.start.checkout !== event.checkout || run.start.component !== event.component || run.check !== name) fail(`Invalid reuse of run ${id}`);
@@ -91,7 +99,7 @@ function summary(run: Run): ValidationRun {
   return { runID: text(run.start.run), checkout: text(run.start.checkout), component: text(run.start.component), check: run.check,
     scope: text(check.scope), status: text(check.status), startedAt: text(run.start.at), durationSeconds: number(check.durationSeconds),
     inputsConsistent: run.result ? run.consistent : null, inputID: text(run.start.inputs), reuseCount: run.reuseCount,
-    ...(run.finishedAt ? {finishedAt: run.finishedAt} : {}), ...(run.lastReusedAt ? {lastReusedAt: run.lastReusedAt} : {}) };
+    ...(run.verification ? {inputVerification: run.verification} : {}), ...(run.finishedAt ? {finishedAt: run.finishedAt} : {}), ...(run.lastReusedAt ? {lastReusedAt: run.lastReusedAt} : {}) };
 }
 function budget(options: ValidationHistoryOptions): AbortSignal {
   if (options.timeoutMs === undefined) return options.signal ?? new AbortController().signal;

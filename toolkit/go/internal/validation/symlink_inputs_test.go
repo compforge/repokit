@@ -2,10 +2,11 @@ package validation
 
 import (
 	"encoding/json"
-	"github.com/compforge/repokit/toolkit/go/internal/analysis"
-	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"reflect"
 	"testing"
+
+	"github.com/compforge/repokit/toolkit/go/internal/analysis"
+	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
 // +case=Only captured file aliases establish reusable content dependencies; lexical normalization cannot bypass missing entries, directory aliases, or opaque gitlink boundaries.
@@ -67,7 +68,7 @@ func TestCapturedVersionLinkIdentity(t *testing.T) {
 			changed := restored.Files["VERSION"]
 			changed.Digest = "changed"
 			restored.Files["VERSION"] = changed
-			if got := sameInputs(manifest, []string{"VERSION"}, restored, []string{"VERSION"}); got != tc.ignored {
+			if got := sameInputs(manifest, []string{"VERSION"}, restored, []string{"VERSION"}, nil); got != tc.ignored {
 				t.Fatal("unexpected input identity", got)
 			}
 		})

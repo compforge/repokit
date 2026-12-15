@@ -132,7 +132,7 @@ func depotReuseReason(witnesses map[string]string) string {
 	return strings.Join(reasons, "; ")
 }
 
-func depotWitnessesMatch(plan ValidationPlan) bool {
+func depotWitnessesMatch(plan ValidationPlan) (bool, error) {
 	observed := map[string]string{}
 	for _, group := range plan.Components {
 		for _, spec := range group.Checks {
@@ -142,15 +142,15 @@ func depotWitnessesMatch(plan ValidationPlan) bool {
 					var err error
 					actual, err = depotWitness(plan.Checkout, name)
 					if err != nil {
-						return false
+						return false, err
 					}
 					observed[name] = actual
 				}
 				if actual != expected {
-					return false
+					return false, nil
 				}
 			}
 		}
 	}
-	return true
+	return true, nil
 }

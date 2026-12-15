@@ -108,6 +108,7 @@ repocli test --repo . --component toolkit/go --file toolkit/go/state/clean_test.
 保留该 Run 的原始明细并用 `reused` 标明，当前 execution 仍为 0。构建、排队、fixture 准备等未被
 runner 分解的部分仍包含在 check 的总耗时内，不以相减方式伪造这些阶段的耗时。
 
+`observedTests` 统计观测到的非跳过 Go 顶层测试和 Bun 命名测试，包含缓存回放。没有可识别的耗时记录时省略该字段。它不能证明覆盖率。
 检查完成日志包含 `duration_seconds` 与提取的 `test_timings` 条数；明细在命令完成后随报告输出。
 Go 事件格式以 [test2json 契约](https://pkg.go.dev/cmd/test2json) 为准。
 
@@ -128,10 +129,11 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 
 | 阶段 | 边界 |
 |---|---|
-| `checkout.wait` | 获取 checkout 使用保护的时间，启用历史时还包含等待同一 worktree 验证轮次的时间 |
+| `checkout.acquire` | 获取 checkout 使用保护 |
+| `validation.wait` | 启用历史时，等待同一 worktree 的验证锁 |
 | `planning.base` | 有检查需要比较时，自动选择分支基线 |
 | `planning.diff` | 仅按直接变更及前后版本的文件归属选范围 |
-| `planning.impact` | 需要推荐测试或选择受影响的格式化文件时运行影响分析，包含变更比较 |
+| `planning.impact` | 有直接变更的组件需要推荐测试时，复用 diff 捕获的前后快照进行影响分析 |
 | `planning.snapshot` / `planning.layout` | 规划快照捕获 / Component 布局识别与本地 target 发现 |
 | `planning.checks` / `planning.inputs` | 检查与文件选择 / 输入与依赖凭据、计划封存 |
 | `inputs.before` / `inputs.after` | 执行前计划及输入核对 / 执行后输入复核 |
@@ -139,7 +141,7 @@ CLI 映射到 `cost.phases[]`，名称加 `validation.` 前缀。规划和执行
 | `checks` | 整组检查的墙钟时间，包括调度等待、复用查询及执行；并发检查不相加 |
 | `format.*` | 显式 format 的规划、前后捕获及执行，沿用对应阶段名 |
 
-提前失败也保留已进入阶段的耗时，未进入的阶段省略。CLI 的外层 `planning` / `validation` 包含这些
+首次观察到中断的阶段用 `interruption` 标注 `deadline_exceeded` 或 `canceled`。提前失败也保留已进入阶段的耗时，未进入的阶段省略。CLI 的外层 `planning` / `validation` 包含这些
 子阶段，不能把父子阶段相加；各检查的累计 execution/lookup 与阶段墙钟也不能混加。历史存储的 WAL 锁等待
 包含在对应历史操作中，没有独立测量就不推算锁等待或扫描成本。详细 CLI 成本契约见
 [CLI 输出](cli-output.md#耗时与-validation-成本)。
@@ -149,9 +151,14 @@ format 失败或中断时不启动检查。独立 `format` 缺少目标时也返
 
 ## 实现归属
 
-Go 根包 `validation.go` 提供公共类型与入口，`internal/validation` 拥有规划、格式化、执行、输入清单、
-执行历史和复用，直接消费 analysis / project / git，不反向依赖公共根包。CLI 负责参数与报告适配；
-项目 Makefile 定义检查语义，调用方决定准备时机与门禁。验证执行不反向扩展静态分析范围。
+**Component Action** 是组件提供的一项可执行能力。`depot`、`format`、`lint`、`test`、`build` 都是 Action。
+Makefile target 是项目实现 Action 的一种方式。比如 `lint-ci` 和 `lint` 可以实现同一个 `lint` Action。
+`depot prepare` 优先使用组件的 `depot` 入口，缺少入口时按 [Depot](depot.md) 的安装规则处理。
+`validate` 只编排验证相关的 Action，默认选择 `lint`、`test`、`build`。
+
+Go 根包 `validation.go` 提供公共入口。`internal/analysis` 按快照分析改动和组件归属。
+`internal/validation` 选择组件、准备参数、核对输入并读写验证历史。`internal/action` 提供 Makefile 适配、
+有界调度、进程执行和结果汇总。执行时无需访问 Git 或推导组件依赖。CLI 负责参数与报告适配。
 
 ## 模型与流程
 
@@ -160,9 +167,15 @@ Go 根包 `validation.go` 提供公共类型与入口，`internal/validation` �
 范围、选择原因和执行环境摘要；整个计划绑定工作区内容快照。Go 计划可输出 JSON 供审阅，
 但序列化输出不包含环境值，也不能反序列化后直接执行。计划只在创建它的进程中执行。
 
+`mode` 记录范围来源（`full`、`files`、`changes`）。有变更分析时，`componentChanges.direct` 记录直接归属，
+`removed` 记录只存在于旧版本的变更组件，`related` 记录仅受影响的组件。未进行影响分析时 `related` 为 null。
+这些字段描述仓库变更，实际执行还受显式组件边界和本地入口约束。
+
+`decision` 为 `selected`、`skipped` 或 `unavailable`。仅 `selected` 有 `full` 或 `focused` 范围，其余 `scope` 为空字符串。
 `CheckResult` 记录具体命令的状态、退出码、耗时、stdout、stderr 和诊断。
 `ValidationReport` 汇总各 Component 的结果、整轮完整性及内容一致性：
 
+- `inputVerification` 记录核对阶段和结论。`consistent` 表示一致，`changed` 表示观察到差异，`unknown` 表示核对失败或中断。仅格式化时为 `not_applicable`。发生超时可结合 `phase` 和 `reason` 定位，无法完成核对时不会推断有文件改动。
 - `inputsConsistent`：各项检查观察的仓内内容与依赖凭据在规划、开始、结束时一致。
 - `complete`：检查均得到终态，包括 failed、unavailable；取消或结果不确定时为 false。
 - `passed`：输入一致，所有选中的检查通过或 skipped；unavailable 不冒充通过。
@@ -218,8 +231,8 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 
 例如，`app` 和 `app/tests/e2e` 都是组件。仅修改后者时只检查后者，缺少 Makefile 或 target 也不向上回退。同时修改 `app/main.go` 时两个组件分别检查。根组件直接拥有的文件有变更时，同样参与检查。
 
-- 增量 lint 只需要变更的源码和测试文件。没有显式指定 Component 的增量 build 按变更文件在前后版本的归属选择 Component，删除和重命名也参与选择。
-- 增量 test 需要推荐测试，增量 format 沿用受影响文件范围。这两类检查需要 impact，同轮的 lint 和 build 复用其中的变更信息。
+- 增量 format 和 lint 只需要变更的源码和测试文件。没有显式指定 Component 的增量 build 按变更文件在前后版本的归属选择 Component，删除和重命名也参与选择。
+- 增量 test 需要推荐测试。只有直接变更的组件被选中且其 test 入口支持 `TEST_FILES` 时，才进一步运行 impact。
 - 只有实际执行影响分析或调用方传入已有报告时，计划和结果才包含 `impact`。需要独立的完整分析可用 `repocli impact`。
 
 `repocli validate` 默认以当前分支与目标的 merge base 比较工作区，涵盖已提交、已暂存和未暂存的改动及未跟踪文件。目标优先使用 RepoKit 分支创建记录中的基线，其次使用本地 `origin/HEAD`。规划只读本地 Git 引用。自动选择无法建立比较时，依赖 diff 的检查记为 unavailable 并报告原因。影响范围可靠时，各检查独立按 Makefile 契约选文件；确认无关的检查可以跳过。
@@ -249,7 +262,7 @@ Go/CLI 先确定 Component 和本地 Makefile 入口，再按本轮能运行的�
 调用方可提供当前工作区的 `ImpactReport`。规划器核对 checkout、input 和 snapshot，拒绝把旧报告、
 index 或 commit 报告套在当前工作区。每个 Component 报告两份可执行候选。lint 使用 `changedSourceFiles`（当前快照中变更的普通源码和测试文件），test 使用 `recommendedTests`。增量 lint 和 test 分别要求 Makefile 引用 `LINT_FILES` 和 `TEST_FILES`。缺少相应变量时跳过该项并提示 `--full`。没有对应测试、测试文件无法安全传递时，增量 test 也记为 skipped，空名单不会启动 Make。完整套件使用 `--full`。
 
-`impact.testSelection` 保留入选理由和未匹配的源码路径。部分影响分析缺口随报告返回，已有候选仍可运行。删除与重命名可通过旧快照提供测试依据，执行只接受当前存在的测试。旧版 ImpactReport 缺少新增的候选字段时沿用原有 affectedFiles/testFiles 及全量回退语义。format 和 build 保留各自的范围策略。
+`impact.testSelection` 保留入选理由和未匹配的源码路径。部分影响分析缺口随报告返回，已有候选仍可运行。删除与重命名可通过旧快照提供测试依据，执行只接受当前存在的测试。调用方传入的 ImpactReport 必须包含所需候选字段，缺失时规划报错。
 
 手工 `files` 与 impact 是两种互斥的选择来源。文件必须是规范的仓库相对路径；进入 Make 前转换为
 Component 相对路径并去重排序。包含空格、shell/Make 元字符或穿过符号链接的路径不进入文件参数。
@@ -271,12 +284,12 @@ lint、test、build 由 RepoKit 并行调度，默认最多同时运行 3 项检
 `repocli validate` 负责触发执行和跨次复用。开发验证与提交工作流每次都调用它；调用方不维护第二套
 复用缓存，也不传入历史报告。`lint` / `test` 使用同一验证入口；format 不提供可复用检查证据。
 
-Check 表达本次任务；Run 表达真实执行；Reuse 表达本次请求采用某个成功 Run。每轮捕获一份完整输入清单，
+Check 是验证请求中的一项 Action。Run 表达一次真实执行。Reuse 表达本次请求采用某个成功 Run，复用不会创建新 Run。每次请求捕获一份完整输入清单，
 每个文件只计算一次内容摘要，各 Check 默认记录自身 Component 的输入路径集合，独立嵌套组件的文件不纳入。
 不再生成每个 Check 的总 fingerprint；原 Previous API、fingerprint 字段和 `--reuse` 参数移除，旧报告不能
 提供复用证据。完整 snapshot 仍用于规划和执行前后的一致性核对。
 
-复用忽略 CodeGraph 分类为 VersionTag、且未被文件软链接引用的普通文件，包括显式声明的输入。
+默认复用忽略 CodeGraph 分类为 VersionTag 且未被文件软链接引用的普通文件。通过 `paths` 或 `components` 显式声明的版本文件参与该项 Action 的输入比较。
 链接 payload 与被链接内容始终参与比较，不受路径上的 version 标签影响。
 新增、删除和内容变化均按两轮路径集合比较；执行范围仍由 affected 规则决定，未命中历史不会扩大 scope。
 版本文件在规划后或执行期间变化仍使本轮输入一致性失效。
@@ -307,7 +320,7 @@ witnesses 是显式给出的依赖回执文件，报告只保存路径和摘要�
 gitlink 继续仅以子仓库 OID 表达身份，不展开子仓库文件，也不把 symlink 目标当作 gitlink。
 声明不自动证明依赖闭包，外部服务结果不在摘要中。
 
-CheckSpec 的 inputVersion 标识输入契约，当前为 3；不同契约的历史检查不参与复用。
+CheckSpec 的 inputVersion 标识输入契约，当前为 4；不同契约的历史检查不参与复用。
 完整 snapshot 继续用于整轮执行前后的一致性核对，Component 复用范围不改变这项约束。
 
 验证器先匹配同一输入契约版本、checkout、Component/check、命令、scope、文件集合、输入声明、逐文件内容、

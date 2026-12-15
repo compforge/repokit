@@ -15,7 +15,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "focused-sorted",
@@ -38,7 +39,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES=a.py b.py"
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "lint-ci",
@@ -58,7 +60,8 @@
       "lint-ci",
       "LINT_FILES=a.py",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "no-file-contract",
@@ -78,7 +81,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "deleted",
@@ -98,7 +102,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "unsafe-file",
@@ -118,7 +123,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "missing-target",
@@ -128,8 +134,9 @@
     ],
     "selected": [],
     "check": "test",
-    "scope": "skipped",
-    "command": []
+    "scope": "",
+    "command": [],
+    "decision": "skipped"
   },
   {
     "name": "test-local",
@@ -149,7 +156,8 @@
       "test-local",
       "LINT_FILES=",
       "TEST_FILES=a.py"
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "comment-is-not-file-contract",
@@ -169,7 +177,8 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   },
   {
     "name": "conditional-not-evaluated",
@@ -177,8 +186,9 @@
     "files": [],
     "selected": [],
     "check": "test",
-    "scope": "skipped",
-    "command": []
+    "scope": "",
+    "command": [],
+    "decision": "skipped"
   },
   {
     "name": "define-body-is-not-rule",
@@ -186,8 +196,9 @@
     "files": [],
     "selected": [],
     "check": "test",
-    "scope": "skipped",
-    "command": []
+    "scope": "",
+    "command": [],
+    "decision": "skipped"
   },
   {
     "name": "recipe-is-not-rule",
@@ -199,8 +210,9 @@
       "a.py"
     ],
     "check": "test",
-    "scope": "skipped",
-    "command": []
+    "scope": "",
+    "command": [],
+    "decision": "skipped"
   },
   {
     "name": "invalid-syntax",
@@ -212,8 +224,9 @@
       "a.py"
     ],
     "check": "test",
-    "scope": "unavailable",
-    "command": []
+    "scope": "",
+    "command": [],
+    "decision": "unavailable"
   },
   {
     "name": "define-variable-is-not-contract",
@@ -233,6 +246,7 @@
       "test",
       "LINT_FILES=",
       "TEST_FILES="
-    ]
+    ],
+    "decision": "selected"
   }
 ]

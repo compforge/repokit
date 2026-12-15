@@ -29,17 +29,25 @@ type Summary struct {
 	Checks     map[string]Counts `json:"checks"`
 }
 
+// InputVerification records what the input comparison established independently of process exit.
+type InputVerification struct {
+	State  string `json:"state"`
+	Phase  string `json:"phase,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
 // Event records a Run transition and preserves the caller-owned check payload.
 type Event struct {
-	SchemaVersion int             `json:"schemaVersion"`
-	Type          string          `json:"type"`
-	Checkout      string          `json:"checkout"`
-	At            time.Time       `json:"at"`
-	Run           string          `json:"run"`
-	Component     string          `json:"component"`
-	Inputs        string          `json:"inputs"`
-	Check         json.RawMessage `json:"check"`
-	Consistent    bool            `json:"inputsConsistent,omitempty"`
+	SchemaVersion int                `json:"schemaVersion"`
+	Type          string             `json:"type"`
+	Checkout      string             `json:"checkout"`
+	At            time.Time          `json:"at"`
+	Run           string             `json:"run"`
+	Component     string             `json:"component"`
+	Inputs        string             `json:"inputs"`
+	Check         json.RawMessage    `json:"check"`
+	Verification  *InputVerification `json:"inputVerification,omitempty"`
+	Consistent    bool               `json:"inputsConsistent,omitempty"`
 }
 
 // Run projects a start and optional completion; Result retains the full check payload.
@@ -52,6 +60,7 @@ type Run struct {
 	Check        string
 	Status       string
 	CheckedAt    time.Time
+	Verification *InputVerification
 	Consistent   bool
 }
 
@@ -95,6 +104,12 @@ func (s *State) apply(e Event) error {
 		}
 		if run.Result != nil || run.Start.Checkout != e.Checkout || run.Start.Component != e.Component || run.Check != check.Check || run.Start.Inputs != e.Inputs {
 			return fmt.Errorf("invalid completion for run %s", e.Run)
+		}
+		if v := e.Verification; v != nil {
+			if v.Phase != "inputs.after" || (v.State == "consistent") != e.Consistent || v.State != "consistent" && v.State != "changed" && v.State != "unknown" {
+				return fmt.Errorf("invalid input verification for run %s", e.Run)
+			}
+			run.Verification = v
 		}
 		s.Order = append(s.Order, e.Run)
 		result := check

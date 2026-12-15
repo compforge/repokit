@@ -62,10 +62,10 @@ func TestSharedExecutionContract(t *testing.T) {
 					if row.Reason != "" && item.Reason != row.Reason {
 						t.Fatalf("reason = %q, want %q", item.Reason, row.Reason)
 					}
-					checks = append(checks, map[string]any{"component": group.Component.Root, "check": item.Check, "scope": item.Scope, "status": item.Status, "requestedComponents": item.RequestedComponents, "files": item.Files})
+					checks = append(checks, map[string]any{"component": group.Component.Root, "check": item.Check, "scope": item.Scope, "decision": item.Decision, "status": item.Status, "requestedComponents": item.RequestedComponents, "files": item.Files})
 				}
 			}
-			encoded, _ := json.Marshal(map[string]any{"complete": report.Complete, "passed": report.Passed, "inputsConsistent": report.InputsConsistent, "checks": checks})
+			encoded, _ := json.Marshal(map[string]any{"complete": report.Complete, "passed": report.Passed, "inputState": report.Verification.State, "inputsConsistent": report.InputsConsistent, "checks": checks})
 			var actual map[string]any
 			if err := json.Unmarshal(encoded, &actual); err != nil {
 				t.Fatal(err)

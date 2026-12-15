@@ -31,6 +31,7 @@ def test_make_conformance(tmp_path: Path, case: dict) -> None:
         (root / file).write_text("# fixture\n")
     plan = plan_validation(root, checks=(case["check"],), files=case["selected"])
     spec = plan.components[0].checks[0]
+    assert spec.decision == case["decision"]
     assert spec.scope == case["scope"]
     assert spec.command == tuple(case["command"])
 
@@ -150,15 +151,16 @@ def test_impact_selection_and_staleness(tmp_path: Path) -> None:
                 "root": ".",
                 "snapshot": "after",
                 "affectedFileCounts": {"source": 1},
-                "affectedFiles": ["a.py"],
-                "testFiles": [],
+                "changedFiles": ["a.py"],
+                "changedSourceFiles": ["a.py"],
+                "recommendedTests": [],
             }
         ],
     }
     plan = plan_validation(root, impact=impact)
-    assert [check.scope for check in plan.components[0].checks] == ["focused", "full"]
+    assert [check.scope for check in plan.components[0].checks] == ["focused", ""]
     skipped = plan_validation(root, impact=impact, tags=())
-    assert all(check.scope == "skipped" for check in skipped.components[0].checks)
+    assert all(check.decision == "skipped" for check in skipped.components[0].checks)
     (root / "a.py").write_text("# changed\n")
     with pytest.raises(ValueError, match="current checkout"):
         plan_validation(root, impact=impact)
@@ -238,11 +240,13 @@ def test_shared_execution_contract(tmp_path, case):
     actual = {
         "complete": report.complete,
         "passed": report.passed,
+        "inputState": report.input_state,
         "inputsConsistent": report.inputs_consistent,
         "checks": [
             {
                 "component": group.component.root,
                 "check": item.spec.check,
+                "decision": item.spec.decision,
                 "scope": item.spec.scope,
                 "status": item.status,
                 "requestedComponents": list(item.spec.requested_components),
@@ -287,6 +291,7 @@ def test_recommended_tests_require_file_contract(tmp_path: Path) -> None:
         "root": ".",
         "snapshot": "after",
         "affectedFileCounts": {"source": 1},
+        "changedFiles": ["source.py"],
         "changedSourceFiles": ["source.py"],
         "recommendedTests": ["test_source.py"],
     }
@@ -298,7 +303,7 @@ def test_recommended_tests_require_file_contract(tmp_path: Path) -> None:
     }
     checks = plan_validation(root, impact=impact).components[0].checks
     assert checks[0].files == ("source.py",)
-    assert checks[1].scope == "skipped" and not checks[1].command
+    assert checks[1].decision == "skipped" and not checks[1].command
     group["changedFiles"] = []
     group["changedSourceFiles"] = []
     indirect = plan_validation(root, impact=impact).components[0].checks

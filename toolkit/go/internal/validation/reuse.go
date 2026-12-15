@@ -79,7 +79,7 @@ func (s *historySession) fail(ctx context.Context, err error) {
 	slog.WarnContext(ctx, "validation history unavailable", "error", err)
 }
 
-// candidate keeps searching older runs after a mismatch; the latest same-task
+// candidate keeps searching older runs after a mismatch; the latest same-action
 // candidate explains a miss only when no exact match exists.
 func (s *historySession) candidate(root string, spec CheckSpec) (*history.Run, *CheckResult, string, error) {
 	var reason string
@@ -98,6 +98,8 @@ func (s *historySession) candidate(root string, spec CheckSpec) (*history.Run, *
 			mismatch = "check input contract changed"
 		case result.Scope != spec.Scope || !slices.Equal(result.Command, spec.Command) || !slices.Equal(result.Files, spec.Files):
 			mismatch = "check command, scope or files changed"
+		case !slices.Equal(result.ExplicitVersions, spec.ExplicitVersions):
+			mismatch = "check input contents changed"
 		case !slices.Equal(result.Inputs.Components, spec.Inputs.Components) || !slices.Equal(result.Inputs.Paths, spec.Inputs.Paths):
 			mismatch = "check input declaration changed"
 		case !reflect.DeepEqual(result.DepotWitnesses, spec.DepotWitnesses) || !reflect.DeepEqual(result.Witnesses, spec.Witnesses):
@@ -114,7 +116,7 @@ func (s *historySession) candidate(root string, spec CheckSpec) (*history.Run, *
 				}
 				s.manifests[run.Start.Inputs] = manifest
 			}
-			if sameInputs(manifest, result.InputFiles, s.manifest, spec.InputFiles) {
+			if sameInputs(manifest, result.InputFiles, s.manifest, spec.InputFiles, spec.ExplicitVersions) {
 				return run, &result, "", nil
 			}
 			mismatch = "check input contents changed"
@@ -131,7 +133,7 @@ func (s *historySession) candidate(root string, spec CheckSpec) (*history.Run, *
 
 // +spec=Only the latest matching completed Run may grant reuse; unrelated runs never revoke its evidence
 // +link=component://docs/validation.md
-// +spec=Successful history grants reuse only for the same task, inputs and environment
+// +spec=Successful history grants reuse only for the same action, inputs and environment
 // +spec=History never chooses or widens affected-file execution scope
 func (s *historySession) reuse(ctx context.Context, root string, spec CheckSpec) (*CheckResult, string) {
 	if spec.Check == "build" {
@@ -220,7 +222,11 @@ func (s *historySession) finish(ctx context.Context, report *ValidationReport) {
 						break
 					}
 				}
-				events = append(events, historyRecord(kind, report.Checkout, group.Component.Root, s.inputID, result, report.InputsConsistent))
+				event := historyRecord(kind, report.Checkout, group.Component.Root, s.inputID, result, report.InputsConsistent)
+				if !result.Reused {
+					event.Verification = &report.Verification
+				}
+				events = append(events, event)
 			}
 			if s.failed {
 				break

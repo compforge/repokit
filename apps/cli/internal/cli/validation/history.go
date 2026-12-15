@@ -120,6 +120,9 @@ func newValidationHistoryCommand(opts *cmdutil.Options) *cobra.Command {
 
 func writeRunText(w io.Writer, run repokit.ValidationRun) {
 	consistent := "unknown"
+	if run.Verification != nil {
+		fmt.Fprintf(w, "Input verification: %s %s %s\n", run.Verification.State, run.Verification.Phase, run.Verification.Reason)
+	}
 	if run.InputsConsistent != nil {
 		consistent = fmt.Sprint(*run.InputsConsistent)
 	}

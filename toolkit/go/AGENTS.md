@@ -23,7 +23,8 @@ forge/              # 原生 PR 查询、写入与目标观测更新；不触发
 └── internal/transport/ # 共享 HTTP、认证、响应限制与限流冷却
 validation.go       # 验证公共类型别名与入口；实现归 internal/validation
 internal/
-├── validation/    # Makefile 规划、格式化、检查执行、输入身份与结果复用
+├── action/        # Component Action 的 Makefile 适配、调度、执行与结果汇总
+├── validation/    # 验证范围、参数规划、输入核对、历史与复用
 │   └── history/   # 执行记录、WAL、统计、清理与文件锁；不依赖 validation 父包
 ├── analysis/      # 输入选择、识别、捕获、构图与变更分析编排
 ├── code/          # Code 分析领域，职责与方向见 ../../docs/code.md

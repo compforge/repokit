@@ -31,7 +31,10 @@ for (const row of corpus.cases) test(row.name, async t => {
   assert.deepEqual(report.runs.map(run=>run.runID),row.ids);
   assert.equal(report.total,row.total); assert.equal(report.hasMore,row.hasMore);
   const passed = report.runs.find(run=>run.runID==="AAA");
-  if (passed) assert.equal(passed.reuseCount,1);
+  if (passed) {
+    assert.equal(passed.reuseCount,1);
+    assert.deepEqual(passed.inputVerification,{state:"consistent",phase:"inputs.after"});
+  }
   const unfinished = report.runs.find(run=>run.runID==="CCC");
   if (unfinished) { assert.equal(unfinished.status,"unfinished"); assert.equal(unfinished.inputsConsistent,null); }
 });

@@ -39,6 +39,7 @@ class CheckSpec:
     reason: str
     environment: str
     requested_components: tuple[str, ...] = ()
+    decision: str = "selected"
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +83,7 @@ class ValidationReport:
     passed: bool
     diagnostics: tuple[str, ...] = ()
     inputs_consistent: bool = False
+    input_state: str = "unknown"
 
 
 def _environment(values: Mapping[str, str] | None) -> tuple[tuple[str, str], ...]:
@@ -270,22 +272,17 @@ def plan_validation(
                 ):
                     raise ValueError("invalid affectedFileCounts")
                 key = "changedSourceFiles" if check == "lint" else "recommendedTests"
-                incremental = key in group
-                incremental_test = incremental and check == "test"
-                candidates = _strings(
-                    group[key]
-                    if incremental
-                    else group.get("affectedFiles" if check == "lint" else "testFiles")
-                )
+                incremental_test = check == "test"
+                candidates = _strings(group.get(key))
                 relevant = any(counts.get(tag, 0) > 0 for tag in tags)
                 if incremental_test and "test" in tags:
                     relevant = True
-                no_changes = "changedFiles" in group and not _strings(group["changedFiles"])
-                if no_changes or not relevant or (incremental and not candidates):
+                no_changes = not _strings(group.get("changedFiles"))
+                if no_changes or not relevant or not candidates:
                     reason = "no selected validation tags"
                     if no_changes:
                         reason = "Component has no direct changes"
-                    elif incremental and not candidates:
+                    elif not candidates:
                         reason = (
                             "no directly matched test files"
                             if incremental_test
@@ -296,12 +293,13 @@ def plan_validation(
                         component,
                         CheckSpec(
                             check,
-                            "skipped",
+                            "",
                             (),
                             (),
                             reason,
                             environment_digest,
                             (component.root,),
+                            decision="skipped",
                         ),
                     )
                     continue
@@ -314,12 +312,13 @@ def plan_validation(
                     component,
                     CheckSpec(
                         check,
-                        "unavailable" if contract.problem else "skipped",
+                        "",
                         (),
                         (),
                         contract.problem or missing_reason,
                         environment_digest,
                         (component.root,),
+                        decision="unavailable" if contract.problem else "skipped",
                     ),
                 )
                 continue
@@ -332,24 +331,26 @@ def plan_validation(
                         raise ValueError(f"{variable} contract missing")
                 except ValueError as error:
                     chosen = ()
-                    if incremental_test:
+                    if incremental_test or (
+                        impact is not None and variable not in contract.variables
+                    ):
                         reason = (
                             str(error)
                             if variable in contract.variables
-                            else "Makefile does not support focused tests (TEST_FILES); "
-                            "use --full to run the suite"
+                            else f"Makefile does not reference {variable}; use --full"
                         )
                         _append_check(
                             groups,
                             component,
                             CheckSpec(
                                 check,
-                                "skipped",
+                                "",
                                 (),
                                 (),
                                 reason,
                                 environment_digest,
                                 (component.root,),
+                                decision="skipped",
                             ),
                         )
                         continue
@@ -375,8 +376,8 @@ def plan_validation(
 def _execute_check(
     directory: Path, spec: CheckSpec, plan: ValidationPlan, budget: _process.Budget
 ) -> CheckResult:
-    if spec.scope in {"skipped", "unavailable"}:
-        return CheckResult(spec, spec.scope)
+    if spec.decision != "selected":
+        return CheckResult(spec, spec.decision)
     try:
         budget.remaining()
     except (TimeoutError, InterruptedError) as error:
@@ -437,6 +438,7 @@ def _plan_seal(plan: ValidationPlan) -> str:
                 tuple(
                     (
                         spec.check,
+                        spec.decision,
                         spec.scope,
                         spec.command,
                         spec.files,
@@ -471,7 +473,12 @@ def execute_validation(plan: ValidationPlan, *, timeout: float = 600) -> Validat
             (),
             False,
             False,
-            ("contents changed after planning; no checks executed",),
+            (
+                "contents changed after planning; no checks executed"
+                if before.complete
+                else "input snapshot incomplete",
+            ),
+            input_state="changed" if before.complete else "unknown",
         )
     if any(
         spec.environment != _environment_digest(plan._environment)
@@ -498,10 +505,16 @@ def execute_validation(plan: ValidationPlan, *, timeout: float = 600) -> Validat
         result.status in {"passed", "skipped"} for group in groups for result in group.checks
     )
     diagnostics: tuple[str, ...] = ()
+    state = "unknown"
     try:
         after = snapshot(plan.checkout, timeout=budget.remaining())
-        if not after.complete or after.digest != plan.snapshot:
+        if not after.complete:
+            diagnostics = ("final input snapshot incomplete",)
+        elif after.digest != plan.snapshot:
+            state = "changed"
             diagnostics = ("contents changed during validation",)
+        else:
+            state = "consistent"
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         diagnostics = (f"final content capture failed: {error}",)
     return ValidationReport(
@@ -511,7 +524,8 @@ def execute_validation(plan: ValidationPlan, *, timeout: float = 600) -> Validat
         complete,
         passed and not diagnostics,
         diagnostics,
-        inputs_consistent=not diagnostics,
+        inputs_consistent=state == "consistent",
+        input_state=state,
     )
 
 

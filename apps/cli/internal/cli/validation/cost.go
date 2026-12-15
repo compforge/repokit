@@ -10,7 +10,7 @@ import (
 func recordPhases(w io.Writer, phases []repokit.ValidationPhase) {
 	if output, ok := w.(interface{ RecordPhase(command.Phase) }); ok {
 		for _, phase := range phases {
-			output.RecordPhase(command.Phase{Name: "validation." + phase.Name, DurationSeconds: phase.DurationSeconds})
+			output.RecordPhase(command.Phase{Interruption: phase.Interruption, Name: "validation." + phase.Name, DurationSeconds: phase.DurationSeconds})
 		}
 	}
 }

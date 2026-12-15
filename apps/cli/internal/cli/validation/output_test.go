@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/compforge/repokit/toolkit/go"
 )
@@ -40,5 +41,26 @@ func TestValidationDetailedTimingPresentation(t *testing.T) {
 	writeTestTimings(&out, check)
 	if strings.Count(out.String(), "    test ") != 10 {
 		t.Fatal(out.String())
+	}
+}
+
+// +case=A deadline during checks leaves the final observation unknown, never changed.
+func TestInterruptedValidationEvidence(t *testing.T) {
+	report := repokit.ValidationReport{
+		Phases:       []repokit.ValidationPhase{{Name: "validation.wait", DurationSeconds: 44}, {Name: "checks", DurationSeconds: 70, Interruption: "deadline_exceeded"}},
+		Verification: repokit.InputVerification{State: "unknown", Phase: "inputs.after", Reason: "deadline_exceeded"},
+	}
+	view := Describe(report)
+	if view.Diagnostics[0].Code != "execution.deadline_exceeded" || view.Diagnostics[1].Code != "validation.inputs_unverified" {
+		t.Fatal(view)
+	}
+	hint := recoveryHint(report, 2*time.Minute)
+	if !strings.Contains(hint, "checks") || !strings.Contains(hint, "44.00s") || strings.Contains(hint, "changed") {
+		t.Fatal(hint)
+	}
+	report.Phases = nil
+	report.Verification = repokit.InputVerification{State: "changed", Phase: "inputs.after", Reason: "snapshot_mismatch"}
+	if Describe(report).Diagnostics[0].Code != "validation.inputs_changed" {
+		t.Fatal(report)
 	}
 }
