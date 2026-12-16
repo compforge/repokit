@@ -50,6 +50,8 @@ make install
 
 ## 浏览代码图
 
+用 `repocli view --diagnostics` 查看一次性诊断报告，加 `--code unresolved_import --json` 查看未解析导入。以下命令启动本地网页。
+
 ```sh
 repocli view
 repocli view --repo /path/to/repo --addr 127.0.0.1:5484

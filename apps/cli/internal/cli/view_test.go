@@ -3,8 +3,12 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+
+	cg "github.com/compforge/codegraph"
+	"github.com/compforge/repokit/toolkit/go"
 )
 
 func TestViewCommandHelpAndUsage(t *testing.T) {
@@ -12,7 +16,11 @@ func TestViewCommandHelpAndUsage(t *testing.T) {
 	if code := Execute(context.Background(), []string{"view", "--help"}, nil, &out, &stderr); code != 0 || !strings.Contains(out.String(), "--max-documents") {
 		t.Fatal(code, out.String(), stderr.String())
 	}
-	for _, flags := range [][]string{{"--json"}, {"--timeout", "0s"}, {"--max-documents", "0"}, {"--addr", "0.0.0.0:5484"}, {"extra"}} {
+	for _, flags := range [][]string{
+		{"--json"}, {"--timeout", "0s"}, {"--max-documents", "0"}, {"--addr", "0.0.0.0:5484"}, {"extra"},
+		{"--code", "unresolved_import"}, {"--limit", "3"},
+		{"--diagnostics", "--limit", "-1"}, {"--diagnostics", "--addr", "127.0.0.1:0"},
+	} {
 		out.Reset()
 		stderr.Reset()
 		if code := Execute(context.Background(), append([]string{"view"}, flags...), nil, &out, &stderr); code != 2 {
@@ -25,5 +33,65 @@ func TestViewCommandHelpAndUsage(t *testing.T) {
 		} else if out.Len() != 0 || stderr.Len() == 0 {
 			t.Fatal(&out, &stderr)
 		}
+	}
+}
+
+// +case:id=view_diagnostics,expect=`A one-shot report exposes matching locations without hiding other counts or starting the HTTP listener`
+func TestViewDiagnostics(t *testing.T) {
+	root := fixture(t)
+	put(t, root, "consumer.ts", "import {a} from './source file'; import {b} from './missing'; import {c} from './absent'; export function f(){ return a() + b() + c() }\n")
+	run := func(flags ...string) []byte {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		args := append([]string{"view", "--repo", root, "--diagnostics"}, flags...)
+		if exit := Execute(t.Context(), args, nil, &out, &stderr); exit != 0 || stderr.Len() != 0 {
+			t.Fatalf("exit=%d stdout=%s stderr=%s", exit, out.String(), stderr.String())
+		}
+		return out.Bytes()
+	}
+	text := string(run("--code", "unresolved_import", "--limit", "1"))
+	for _, want := range []string{"captureComplete=true", "Cross-file calls: 1", "unresolved_import_binding", "Showing 1 of 2", "consumer.ts:1:"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in %s", want, text)
+		}
+	}
+	data := run("--code", "unresolved_import", "--limit", "1", "--json")
+	var report viewReport
+	if err := json.Unmarshal(resultData(t, data), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
+		report.Counts["unresolved_import"] != 2 || report.Counts["unresolved_import_binding"] == 0 ||
+		report.Matched != 2 || len(report.Diagnostics) != 1 ||
+		report.Diagnostics[0].Code != "unresolved_import" || report.Diagnostics[0].Location.Path != "consumer.ts" {
+		t.Fatalf("report=%+v", report)
+	}
+	var result commandResult
+	if err := json.Unmarshal(data, &result); err != nil || result.Command != "repocli view" || result.Outcome != "succeeded" ||
+		len(result.Diagnostics) != 1 || result.Diagnostics[0].Evidence != "/data/diagnostics/0" {
+		t.Fatalf("unexpected result %s: %v", data, err)
+	}
+	data = run("--max-documents", "1", "--code", "unknown", "--json")
+	report = viewReport{}
+	if err := json.Unmarshal(resultData(t, data), &report); err != nil ||
+		report.Documents != 1 || report.Counts["document_limit"] == 0 || report.Matched != 0 || report.Diagnostics == nil || len(report.Diagnostics) != 0 {
+		t.Fatalf("filtered report %s: %v", data, err)
+	}
+}
+
+func TestViewDiagnosticSampling(t *testing.T) {
+	g := &repokit.GraphSnapshot{
+		Snapshot:    repokit.SnapshotReport{Diagnostics: []repokit.Diagnostic{{Code: "unavailable"}}},
+		Diagnostics: []cg.Diagnostic{{Code: "dynamic_call"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}},
+	}
+	r := summarizeView(g, "", 0)
+	if r.GraphDiagnostics != 2 || r.DynamicCalls != 1 || r.Matched != 2 || len(r.Diagnostics) != 2 ||
+		r.Reasons["unresolved_reference"]["receiver_type_unknown"] != 2 || len(r.Snapshot.Diagnostics) != 1 {
+		t.Fatal(r)
+	}
+	r = summarizeView(g, "dynamic_call", 1)
+	if r.Matched != 1 || len(r.Diagnostics) != 1 ||
+		r.Diagnostics[0].Code != "dynamic_call" || r.Counts["unresolved_reference"] != 2 {
+		t.Fatal(r)
 	}
 }

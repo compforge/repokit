@@ -168,7 +168,9 @@ test list does not prove that no tests are affected. The separate `testSelection
 does not run project commands. See [diff usage](docs/diff-usage.md) for patch input,
 output fields, and analysis limits.
 
-`view` opens a local web server for the working tree's code graph:
+Use `repocli view --diagnostics` for a one-shot report. Add `--code unresolved_import --json` to inspect import diagnostics.
+
+Run `view` without `--diagnostics` to start the local graph viewer.
 
 ```sh
 repocli view

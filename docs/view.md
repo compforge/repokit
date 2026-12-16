@@ -13,11 +13,36 @@ repocli view --max-documents 4000 --timeout 3m
 ```
 
 命令打印浏览器 URL，Ctrl+C 退出。地址限于 loopback；端口设为 0 时自动分配。
-`--timeout` 限制每次捕获和构图，不限制浏览会话时长。`--json` 不适用于该命令。
+`--timeout` 限制每次捕获和构图，不限制浏览会话时长。网页模式不接受 `--json`。
 
 Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，每个查询最多用 30 秒，
 同时受本次构图的剩余时间限制。单项查询超出预算时，保留已发布的图，并用
 `dependency_query_budget` 标明缺失的投影。缺失的投影不能用来断定没有依赖。
+
+## 一次性诊断报告
+
+```sh
+repocli view --diagnostics
+repocli view --diagnostics --code unresolved_import --limit 10
+repocli view --diagnostics --code unresolved_import_binding --limit 0 --json
+```
+
+`--diagnostics` 复用网页的工作树捕获、选材、预算和构图入口，输出报告后退出，不监听端口。
+可用 `--repo`、`--max-documents` 和 `--timeout` 指定范围和预算，不能同时指定 `--addr`。
+
+默认展示前 5 条图诊断，动态调用单独计数。用 `--code` 精确选择一种诊断，例如
+`dynamic_call`，用 `--limit 0` 展示全部匹配项。两者只影响明细，采集缺口与全图统计始终保留。
+构图成功时诊断数量不影响退出码。
+
+JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、捕获完整性和采集缺口。
+`data.documents` 是选入图的文档数，`documentPairs` 和 `directoryPairs` 统计两层直接依赖，
+`crossFileCalls` 按调用位置与目标声明的路径不同统计 calls 边。
+比较结果时先核对快照、选材预算和 `counts` 中的 `document_limit`、`graph_budget`、
+`dependency_query_budget` 等缺口。查询受限时，空的依赖投影不能证明没有依赖。
+
+`graphDiagnostics` 不含 `dynamicCalls`。`counts` 按 code 统计全部图诊断（含动态调用），
+`reasons` 按 code 细分已提供的 reason。`matched` 是截取前的匹配数，
+`diagnostics` 保留选中明细的原始位置等证据。顶层 diagnostics 对应采集缺口和选中明细。
 
 ## 模型与流程
 
