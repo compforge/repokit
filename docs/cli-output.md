@@ -155,7 +155,7 @@ validation 要求整轮完整通过且输入一致；stats 要求统计完整；
 
 JSON 结果只有一种结构；`version --json` 的版本位于 `data.version`。
 validation 的执行、`--plan` 和 `--history` 均默认使用 text；显式 `--json` 时，参数错误和前置执行错误也遵循同一 JSON 结构。
-`view` 不提供最终 JSON 模式，传入 `--json` 返回结构化参数错误。
+`view --diagnostics` 支持一次性 text 和 JSON 报告，字段见[诊断报告](view.md#一次性诊断报告)。仅启动网页时传入 `--json` 返回结构化参数错误。
 `--output` 保存最终结果，不提供另一套原生报告导出格式。SDK 返回领域对象，领域对象不依赖 CLI envelope。
 
 兼容新增允许消费方忽略未知字段，不兼容修改升级 schema 主版本；

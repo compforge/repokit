@@ -95,6 +95,9 @@ func describeResult(r *commandResult, data any) {
 	case repokit.TreeReport:
 		r.Summary = fmt.Sprintf("Listed %d files; complete=%t", len(v.Files), v.Complete)
 		r.analysisDiagnostics(v.Diagnostics, "tree", "/data/diagnostics")
+	case viewReport:
+		r.Summary = v.summary()
+		r.symbolDiagnostics(v.Snapshot, v.Diagnostics)
 	case repokit.SnapshotReport:
 		r.Summary = fmt.Sprintf("Captured %d files; complete=%t", v.FileCount, v.Complete)
 		r.analysisDiagnostics(v.Diagnostics, "snapshot", "/data/diagnostics")
