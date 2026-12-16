@@ -17,7 +17,13 @@ def language(path: str) -> str:
     if base in _CATALOG["filenames"]:
         return _CATALOG["filenames"][base]
     suffixes = [base[i:] for i in range(len(base) - 1, 0, -1) if base[i] == "."][:4]
-    for suffix in reversed(suffixes):
+    # +spec=Registry matches take priority over all case-insensitive fallback suffixes.
+    suffixes.reverse()
+    for suffix in suffixes:
         if suffix in _CATALOG["registry"]:
             return _CATALOG["registry"][suffix]
-    return _CATALOG["fallback"].get(ext, "")
+    for suffix in suffixes or [ext]:
+        key = suffix.lower()
+        if key in _CATALOG["fallback"]:
+            return _CATALOG["fallback"][key]
+    return ""
