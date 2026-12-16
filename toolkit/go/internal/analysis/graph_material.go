@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	shared "github.com/compforge/codegraph"
-	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -123,7 +122,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	var report shared.BuildReport
 	n := len(docs)
 	for {
-		graph, report, err = codegraph.BuildDocuments(ctx, source.SnapshotID(), docs[:n], cgOpts)
+		graph, report, err = shared.Build(ctx, source.SnapshotID(), docs[:n], cgOpts)
 		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
 			break
 		}

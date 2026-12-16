@@ -7,10 +7,16 @@ import (
 	"strings"
 )
 
-// Resolve explicit source entrypoints from captured manifests. Conditional
-// export alternatives are inferred because no runtime condition set is supplied.
-func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGuess) {
-	m := r.packages[root]
+// Explore unsupported or ambiguous entries only after native resolution misses.
+// The captured package name comes from the graph. No candidate establishes a binding.
+func (r *resolver) workspaceCandidates(root, spec, pkg string) []string {
+	var m struct {
+		Exports      json.RawMessage
+		Main, Module string
+	}
+	if json.Unmarshal(r.files[path.Join(root, "package.json")], &m) != nil {
+		return nil
+	}
 	key := "."
 	if spec != pkg {
 		key = "./" + strings.TrimPrefix(spec, pkg+"/")
@@ -30,13 +36,13 @@ func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGue
 				var ok bool
 				value, ok = entries[key]
 				if !ok {
-					return nil, nil
+					return nil
 				}
 			} else if key != "." {
-				return nil, nil
+				return nil
 			}
 		} else if key != "." {
-			return nil, nil
+			return nil
 		}
 		var collect func(json.RawMessage) bool
 		collect = func(raw json.RawMessage) bool {
@@ -65,7 +71,7 @@ func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGue
 			return true
 		}
 		if !collect(value) {
-			return nil, nil
+			return nil
 		}
 	} else if key == "." {
 		if m.Main != "" {
@@ -82,7 +88,7 @@ func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGue
 	}
 	targets = unique(targets)
 	var found []string
-	inferred := len(targets) > 1
+
 	for _, target := range targets {
 		if path.IsAbs(target) || strings.Contains(target, "*") {
 			continue
@@ -91,20 +97,11 @@ func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGue
 		if name == ".." || strings.HasPrefix(name, "../") || (root != "." && !strings.HasPrefix(name, root+"/")) {
 			continue
 		}
-		// Reuse relative extension/index resolution, including JS-to-TS source mapping.
-		relative := "./" + strings.TrimPrefix(name, root+"/")
-		if root == "." {
-			relative = "./" + name
-		}
-		resolved, issue := r.jsImport(path.Join(root, "package.json"), relative)
+		resolved, issue := r.relativeImport(name)
 		if issue != nil {
-			inferred = true
 			resolved = issue.Targets
 		}
 		found = append(found, resolved...)
 	}
-	if inferred && len(found) > 0 {
-		return nil, importCandidates("workspace_export_candidates", found)
-	}
-	return unique(found), nil
+	return found
 }
