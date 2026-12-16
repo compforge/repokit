@@ -42,6 +42,9 @@ func (r *resolver) workspaceImport(root, spec, pkg string) ([]string, *importGue
 		collect = func(raw json.RawMessage) bool {
 			var target string
 			if json.Unmarshal(raw, &target) == nil {
+				if target == "" {
+					return false
+				}
 				targets = append(targets, target)
 				return true
 			}

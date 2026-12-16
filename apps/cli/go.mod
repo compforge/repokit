@@ -3,10 +3,10 @@ module github.com/compforge/repokit/apps/cli
 go 1.26.0
 
 require (
-	github.com/compforge/codegraph v1.0.1-0.20261216034836-7065a2a7ff33
+	github.com/compforge/codegraph v1.0.1-0.20261216084324-da70cbdf3040
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.118.1
+	github.com/compforge/repokit/toolkit/go v0.118.2
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.35.0
@@ -47,8 +47,5 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	m31labs.dev/canopy v0.19.1-0.20261215214114-9394f61ba93f // indirect
+	m31labs.dev/canopy v0.19.1-0.20261216083526-c3b52934b998 // indirect
 )
-
-// Temporary for CodeGraph until odvcencio/canopy#45 is available upstream.
-replace m31labs.dev/canopy => github.com/qiankunli/canopy v0.19.1-0.20261216020123-277dacd61c69

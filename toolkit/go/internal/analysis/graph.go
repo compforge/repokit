@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	shared "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/semantics/nodejs"
@@ -40,7 +41,9 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int) (*Gra
 	// Full repository graphs include source-use nodes and relations; the
 	// general-purpose CodeGraph defaults can exhaust these before binding ends.
 	return captured.Graph(ctx, maxDocuments, shared.Options{
-		MaxNodes: 250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
+		// Each full projection scans the published graph within the capture deadline.
+		QueryTimeout: 30 * time.Second,
+		MaxNodes:     250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
 	})
 }
 

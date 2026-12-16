@@ -15,6 +15,10 @@ repocli view --max-documents 4000 --timeout 3m
 命令打印浏览器 URL，Ctrl+C 退出。地址限于 loopback；端口设为 0 时自动分配。
 `--timeout` 限制每次捕获和构图，不限制浏览会话时长。`--json` 不适用于该命令。
 
+Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，每个查询最多用 30 秒，
+同时受本次构图的剩余时间限制。单项查询超出预算时，保留已发布的图，并用
+`dependency_query_budget` 标明缺失的投影。缺失的投影不能用来断定没有依赖。
+
 ## 模型与流程
 
 ```text

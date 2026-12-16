@@ -264,3 +264,61 @@ func TestOpenGraphSourceRetainsPinnedBytesAndObservesLiveDirectory(t *testing.T)
 		t.Fatalf("live view: %q %v", data, err)
 	}
 }
+
+// +case:id=package_entry_scope,expect=`Explicit empty resolutions win per occurrence and ambiguous or omitted targets never become calls`
+func TestGraphFromSourcePackageEntryScope(t *testing.T) {
+	const source = "import {work} from 'lib/sub'; export function run(){return work()}"
+	const entry = `{"name":"lib","exports":{"./sub":"./work.js"}}`
+	files := map[string]string{
+		"caller.ts": source, "other.ts": source,
+		"lib/package.json": entry,
+		"lib/work.ts":      "export function work(){}",
+	}
+	opts := sourceGraphOptions()
+	opts.Select = nil
+	extractor, err := cg.NewExtractor(cg.ExtractionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := extractor.Extract(t.Context(), cg.Document{Path: "caller.ts", Content: []byte(source)})
+	if err != nil || len(facts.Imports) != 1 {
+		t.Fatalf("extract import: %v %+v", err, facts.Imports)
+	}
+	opts.CodeGraph.ResolutionContext.Imports = []cg.ImportResolution{{Document: "caller.ts", Import: facts.Imports[0], Confidence: cg.Exact}}
+	check := func(want ...string) {
+		t.Helper()
+		input := graphMemory(files)
+		result, err := repokit.GraphFromSource(t.Context(), input, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var callers []string
+		for _, edge := range result.Graph.Relations() {
+			if edge.Kind == cg.Calls {
+				node, _ := result.Graph.Node(edge.Source)
+				callers = append(callers, node.Location.Path)
+			}
+		}
+		if !slices.Equal(callers, want) {
+			t.Fatalf("want caller %q, got %v, diagnostics %v", want, callers, result.Report.Diagnostics)
+		}
+		for name, n := range input.reads {
+			if n > 1 {
+				t.Fatalf("reread %s %d times", name, n)
+			}
+		}
+	}
+	check("other.ts")
+	files["duplicate/package.json"] = entry
+	check()
+	delete(files, "duplicate/package.json")
+	files["lib/package.json"] = `{"name":"lib","exports":{"./sub":{"import":"./work.js","require":"./other.js"}}}`
+	check()
+	files["lib/package.json"] = `{"name":"lib","exports":{"./sub":null}}`
+	files["lib/index.ts"] = "export function work(){}"
+	check()
+	files["lib/package.json"] = entry
+	opts.Prioritize = []string{"caller.ts", "other.ts"}
+	opts.CodeGraph.MaxDocuments = 3
+	check()
+}
