@@ -14,11 +14,17 @@ export function language(path: string): string {
   for (let i = base.length - 1; i > 0 && suffixes.length < 4; i--) {
     if (base[i] === ".") suffixes.push(base.slice(i));
   }
-  for (const suffix of suffixes.reverse()) {
+  // +spec=Registry matches take priority over all case-insensitive fallback suffixes.
+  suffixes.reverse();
+  for (const suffix of suffixes) {
     const found = lookup(catalog.registry, suffix);
     if (found !== undefined) return found;
   }
-  // Go path.Ext includes a leading dot in a dotfile, unlike Node path.extname.
-  const goExt = base.includes(".") ? base.slice(base.lastIndexOf(".")).toLowerCase() : "";
-  return lookup(catalog.fallback, goExt) ?? "";
+  // Go path.Ext includes the leading dot of a dotfile.
+  if (!suffixes.length) return lookup(catalog.fallback, ext) ?? "";
+  for (const suffix of suffixes) {
+    const found = lookup(catalog.fallback, suffix.toLowerCase());
+    if (found !== undefined) return found;
+  }
+  return "";
 }
