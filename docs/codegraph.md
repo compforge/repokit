@@ -7,6 +7,21 @@
 同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。RepoKit 通过 Cypher 选择层级与关系，
 用文件两端各自的归属构建 [Component Graph](repository.md#component-graph)。[代码图浏览](view.md) 可在这些视角间切换。
 
+普通仓库和 monorepo 共用同一条依赖链路。Symbol 的跨文件关系投影为 Document 依赖，
+再按路径聚合为 Directory 依赖。Directory 可以对应 package、module、Component 或普通子目录。
+RepoKit 根据依赖两端的文件归属计算 Component 依赖。同一 Component 内的跨目录调用仍保留目录边。
+
+清单文件（manifest）同时描述项目提供的身份和它声明的依赖。判断 import 是否指向仓内时，
+优先看本仓提供了哪些 module 或 package。比如一个 Go module 可以在 `require` 中引用同仓的另一个
+module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbol 还要结合导出、别名和使用点
+绑定。即使没有显式 import，Go 同一 package 内也可能存在跨文件调用。
+
+构建源码图时，RepoKit 从本次接纳的 `package.json` 获取包名和入口，为 JS/TS 的包名自引用、
+跨包导入和子路径导入补充 `ResolutionContext`。优先解析 `exports`，缺省时沿用影响分析的
+`main`、`module`、索引文件和子路径规则。仅唯一命中的仓内入口以 `constrained` 置信度参与绑定。
+同名多包、条件分支指向不同文件或入口缺失时保留不确定性。调用方显式提供的解析结果优先，
+包括明确指定的空目标。CodeGraph 负责继续解析重导出、声明和调用关系。
+
 Impact 为每个版本保留一个反向索引 `ImpactIndex`，将声明证据与仓库解析出的导入、包成员和配置规则一起用于路径排序。
 文件种子可以经过 Document 层的 `depends_on`，再按原始关系 ID 取回操作种类、位置和置信度。
 声明种子独立查询，避免同次变更中的文件种子扩大声明的影响范围。Directory 的 `in_directory` 只描述路径归属。

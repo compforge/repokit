@@ -81,3 +81,54 @@ func TestProjectionBudget(t *testing.T) {
 	}
 	t.Fatalf("missing projection diagnostic: %+v", graph.Diagnostics)
 }
+
+// +case:id=package_entry_projection,expect=`A named import through a barrel preserves the symbol, file and directory dependencies independently of component ownership`
+func TestPackageEntryProjections(t *testing.T) {
+	for _, tt := range []struct{ name, root string }{
+		{"self reference", ""},
+		{"separate package", "libs/core/"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{
+				"package.json":           `{"name":"app"}`,
+				"client/use.ts":          "import {work} from '@example/core'; export function run(){return work()}",
+				tt.root + "api/index.ts": "export {work} from '../impl/work';",
+				tt.root + "impl/work.ts": "export function work(){return 42}",
+			}
+			files[tt.root+"package.json"] = `{"name":"@example/core","exports":{".":"./api/index.js"}}`
+			graph := graphFixture(t, files, cg.Options{})
+			nodes := map[string]cg.Node{}
+			for _, node := range graph.Nodes {
+				nodes[node.ID] = node
+			}
+			var called bool
+			for _, edge := range graph.Relations {
+				if edge.Kind == cg.Calls && nodes[edge.Source].Name == "run" && nodes[edge.Target].Name == "work" {
+					target := nodes[edge.Target]
+					called = target.Location != nil && target.Location.Path == tt.root+"impl/work.ts"
+				}
+			}
+			if !called {
+				t.Fatalf("missing call through re-export: %v", graph.Diagnostics)
+			}
+			assertDependency := func(edges []cg.Relation, from, to string) {
+				t.Helper()
+				for _, edge := range edges {
+					if nodes[edge.Source].Path == from && nodes[edge.Target].Path == to {
+						return
+					}
+				}
+				t.Fatalf("missing dependency %s -> %s: %+v", from, to, edges)
+			}
+			assertDependency(graph.DocumentDependencies, "client/use.ts", tt.root+"impl/work.ts")
+			assertDependency(graph.DirectoryDependencies, "client", tt.root+"impl")
+			if tt.root == "" {
+				if len(graph.ComponentDependencies) != 0 {
+					t.Fatalf("directory leaked into component graph: %+v", graph.ComponentDependencies)
+				}
+			} else if len(graph.ComponentDependencies) != 1 || graph.ComponentDependencies[0].Kind != "source" || graph.ComponentDependencies[0].Source != "." || graph.ComponentDependencies[0].Target != "libs/core" {
+				t.Fatalf("missing component projection: %+v", graph.ComponentDependencies)
+			}
+		})
+	}
+}

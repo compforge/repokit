@@ -36,15 +36,8 @@ func newResolver(files map[string][]byte, goFiles map[string][]string, modules m
 	r := &resolver{files: files, resources: resources, gitlinks: gitlinks, goFiles: goFiles, modules: modules, packages: map[string]manifest{}, python: map[string][]string{}, configDependencies: map[string][]string{}}
 	for name, data := range files {
 		if path.Base(name) == "package.json" {
-			var m manifest
-			if err := json.Unmarshal(data, &m); err != nil {
-				r.configIssues = append(r.configIssues, Diagnostic{Path: name, Kind: Imports, Code: "invalid_config", Message: "invalid package manifest"})
-			} else {
-				if document, ok := manifests.Document(name); ok && document.Manifest != nil {
-					m.Name = document.Manifest.Name
-				}
-				r.packages[path.Dir(name)] = m
-			}
+			document, _ := manifests.Document(name)
+			r.addPackage(name, data, document.Manifest)
 		}
 		if strings.HasSuffix(name, ".py") {
 			parts := strings.Split(strings.TrimSuffix(name, ".py"), "/")
@@ -61,6 +54,18 @@ func newResolver(files map[string][]byte, goFiles map[string][]string, modules m
 	}
 	r.checkTSConfigs()
 	return r
+}
+
+func (r *resolver) addPackage(name string, data []byte, metadata *shared.ManifestMetadata) {
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		r.configIssues = append(r.configIssues, Diagnostic{Path: name, Kind: Imports, Code: "invalid_config", Message: "invalid package manifest"})
+		return
+	}
+	if metadata != nil {
+		m.Name = metadata.Name
+	}
+	r.packages[path.Dir(name)] = m
 }
 
 func (r *resolver) resolve(name, language string, imp shared.FactImport) ([]string, *importGuess) {

@@ -2,6 +2,15 @@ package codegraph
 
 import shared "github.com/compforge/codegraph"
 
+type importKey struct {
+	start                         int
+	document, path, from, binding string
+}
+
+func keyForImport(document string, imp shared.FactImport) importKey {
+	return importKey{imp.Location.StartByte, document, imp.Path, imp.From, imp.Binding}
+}
+
 // Discovery owns repository configuration and module candidates; CodeGraph
 // owns lexical binding and resolution against the final supplied workset.
 func (b *Builder) addResolutions(name, language string, resolved []resolvedImport) {
@@ -9,11 +18,7 @@ func (b *Builder) addResolutions(name, language string, resolved []resolvedImpor
 	if language == "go" {
 		return
 	}
-	type key struct {
-		start               int
-		path, from, binding string
-	}
-	positions := map[key]int{}
+	positions := map[importKey]int{}
 	var inputs []shared.ImportResolution
 	for _, resolution := range resolved {
 		targets := resolution.targets
@@ -32,7 +37,7 @@ func (b *Builder) addResolutions(name, language string, resolved []resolvedImpor
 		if imp.Location.Path == "" {
 			continue
 		}
-		id := key{imp.Location.StartByte, imp.Path, imp.From, imp.Binding}
+		id := keyForImport(name, imp)
 		if index, ok := positions[id]; ok {
 			// Bounded Python interpretation may visit one lexical import in several
 			// loop iterations. Preserve candidate union and the weakest context.
