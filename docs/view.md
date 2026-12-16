@@ -195,7 +195,8 @@ diagnostics 汇总捕获诊断和图解析诊断，支持按路径、代码或�
 
 捕获复用 snapshot/diff 的 Git 跟踪和忽略规则，并继承其文件数、字节、符号链接及子模块边界。
 纳入捕获范围的 UTF-8 文本作为 Document；二进制不参与构图。仅 source 标签的材料参与符号解析，
-已识别的清单仍提供模块元数据。配置、文档、资源和未知格式文本保留为 Document 上下文，
+已选入的清单和构建配置可为 CodeGraph 提供模块身份、包入口和 TypeScript 输出布局，
+详见[导入解析](codegraph.md)。配置、文档、资源和未知格式文本保留为 Document 上下文，
 不因未进行符号解析而产生 unsupported_language 诊断。
 
 物料分类统一消费 CodeGraph 的 TagMatcher；tooling 默认覆盖

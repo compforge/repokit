@@ -22,7 +22,6 @@ type BuildOptions struct {
 	Snapshot        string                  // Publication identity for consumers comparing source versions.
 	Files           map[string][]byte
 	SourceFiles     map[string]bool   // nil allows all catalog sources; otherwise only listed sources may be parsed.
-	Manifests       *shared.Graph     // Optional graph prepared from this exact captured version.
 	Resources       map[string][]byte // Captured configuration resources; never source/candidate catalog.
 	Gitlinks        map[string]bool
 	Kinds           []Kind
@@ -90,13 +89,9 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 		files[name] = data
 	}
 	// Catalog metadata supports resolution without parsing unrelated source.
-	manifests := req.Manifests
-	if manifests == nil {
-		var err error
-		manifests, err = BuildManifests(ctx, files)
-		if err != nil {
-			return nil, err
-		}
+	manifests, imports, err := buildManifests(ctx, files)
+	if err != nil {
+		return nil, err
 	}
 	modules := GoModules(manifests)
 	var configIssues []Diagnostic
@@ -125,7 +120,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 			}
 		}
 	}
-	resolver := newResolver(files, goFiles, modules, req.Resources, req.Gitlinks, manifests)
+	resolver := newResolver(files, goFiles, modules, req.Resources, req.Gitlinks, manifests, imports)
 	configIssues = append(configIssues, resolver.configIssues...)
 
 	extractor := req.Extractor
@@ -347,14 +342,7 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 			result.Diagnostics = append(result.Diagnostics, issues...)
 		} else {
 			for _, imp := range imports {
-				deps, issue := resolver.resolve(name, language, imp)
-				resolution := resolvedImport{reference: imp, targets: deps}
-				if issue != nil {
-					resolution.targets = issue.Targets
-					resolution.confidence = Weak
-					resolution.basis = issue.Basis
-				}
-				resolved = append(resolved, resolution)
+				resolved = append(resolved, resolver.resolve(name, language, imp))
 			}
 		}
 		b.addResolutions(name, language, resolved)

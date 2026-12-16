@@ -16,11 +16,15 @@ RepoKit 根据依赖两端的文件归属计算 Component 依赖。同一 Compon
 module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbol 还要结合导出、别名和使用点
 绑定。即使没有显式 import，Go 同一 package 内也可能存在跨文件调用。
 
-构建源码图时，RepoKit 从本次接纳的 `package.json` 获取包名和入口，为 JS/TS 的包名自引用、
-跨包导入和子路径导入补充 `ResolutionContext`。优先解析 `exports`，缺省时沿用影响分析的
-`main`、`module`、索引文件和子路径规则。仅唯一命中的仓内入口以 `constrained` 置信度参与绑定。
-同名多包、条件分支指向不同文件或入口缺失时保留不确定性。调用方显式提供的解析结果优先，
-包括明确指定的空目标。CodeGraph 负责继续解析重导出、声明和调用关系。
+全图构建时，RepoKit 将选定的 Document 一次交给 CodeGraph。CodeGraph 解释 `package.json`
+中的静态包入口和子路径，以及 `tsconfig.json` 中显式的 `rootDir` 和 `outDir`。
+例如，测试导入的 `dist/work.js` 尚未生成时，可以沿输出布局定位到唯一的 `src/work.ts`。
+调用方在 `ResolutionContext` 中按导入位置给出的目标优先，包括显式空目标。
+
+局部构图时，RepoKit 复用同一快照的配置提取结果和候选路径创建 CodeGraph `ImportResolver`。
+命中的目标按原有范围和预算入队，保留 `package_entry` 或 `typescript_output` 证据及
+`constrained` 置信度。只有实际纳入工作集的源码才能绑定 Symbol。对于同名包和条件导出等
+未决入口，RepoKit 可保留弱候选供 impact 探索。即便只捕获到一个备选文件，也不能据此确定调用目标。
 
 Impact 为每个版本保留一个反向索引 `ImpactIndex`，将声明证据与仓库解析出的导入、包成员和配置规则一起用于路径排序。
 文件种子可以经过 Document 层的 `depends_on`，再按原始关系 ID 取回操作种类、位置和置信度。
@@ -134,9 +138,9 @@ diff 将 changeset 和 testset 一起作为入口；未指定测试目录时使�
 包与模块解析需要文件名及 manifest/config 元数据索引；这些与源码 AST 解析分开。
 diff 的 workset builder 为各自内容版本准备 manifest 图，服务依赖解析；组件识别不依赖构图。Go 模块路径来自
 Document declares Module，JS 包名来自 Document 的 manifest 属性；适配层不另行推断这两类身份。
-清单分类通过 manifest tag 表达；模块解析依据 ManifestMetadata 与声明关系，不受标签规则开关影响。
+清单分类通过 manifest tag 表达；模块解析依据 `Manifest` 与声明关系，不受标签规则开关影响。
 共享图中的 Directory 与 in_directory 保留路径结构，影响分析的 file/symbol 投影不将其视为声明或调用。
-RepoKit 仍使用原生配置读取器校验 Go 构建配置并解释 replace、package exports、依赖与 packageManager，
+RepoKit 校验 Go 构建配置、跟踪 TypeScript 配置继承，并在工程识别时读取依赖与 packageManager。
 CodeGraph 没有提供的仓库行为不能通过一个 manifest 分类推断。manifest 的解析预算与源码 workset
 分开，不占用源码文件数限额。view 由实际选入的 Document 构图，省略的 go.mod 不暗中提供模块声明。
 扩展深度和文件数受请求约束，达到边界时保留已经证明的引用，并输出 Diagnostic。

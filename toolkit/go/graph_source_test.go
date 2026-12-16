@@ -322,3 +322,28 @@ func TestGraphFromSourcePackageEntryScope(t *testing.T) {
 	opts.CodeGraph.MaxDocuments = 3
 	check()
 }
+
+// +case:id=output_mapping_admission,expect=`A captured TypeScript output layout binds imports only when selected for this build`
+func TestGraphFromSourceOutputMapping(t *testing.T) {
+	files := map[string]string{
+		"tests/run.mjs": "import {work} from '../dist/work.js'; export function run(){return work()}",
+		"src/work.ts":   "export function work(){}",
+		"tsconfig.json": `{"compilerOptions":{"rootDir":"src","outDir":"dist"}}`,
+	}
+	opts := sourceGraphOptions()
+	for _, admit := range []bool{false, true} {
+		opts.Select = func(name string, _ []cg.Tag) bool { return name != "tsconfig.json" || admit }
+		result, err := repokit.GraphFromSource(t.Context(), graphMemory(files), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run := result.Graph.Find("tests/run.mjs", cg.Function, "run")[0]
+		calls := result.Graph.RelationsFrom(run.ID, cg.Calls)
+		if !admit && len(calls) != 0 {
+			t.Fatalf("omitted config selected target: %+v", calls)
+		}
+		if admit && (len(calls) != 1 || calls[0].Confidence != cg.Constrained || calls[0].Target != result.Graph.Find("src/work.ts", cg.Function, "work")[0].ID) {
+			t.Fatalf("output binding: %+v", calls)
+		}
+	}
+}
