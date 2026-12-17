@@ -53,6 +53,11 @@ function sourcePaths(n) {
   if (n.location) return [n.location.path];
   return [...(sourceContributions.get(n.id) || [])];
 }
+function graphNodeLabel(n, grouped) {
+  if (n.path) return grouped ? n.path.split("/").at(-1) : n.path;
+  const file = n.location?.path?.split("/").slice(-2).join("/");
+  return !grouped && file ? `${n.name}\n${file}` : n.name;
+}
 function sourceLabel(n) {
   if (n.kind === "Directory" || n.kind === "Component") return n.path === "." ? "Repository root" : n.path;
   return n.location ? `${n.location.path}:${n.location.line || 1}` : "Multiple source contributions";
@@ -218,8 +223,15 @@ function renderGraph() {
       visible = [focus, ...visible.slice(0, NODE_LIMIT - 1)];
     title = label(focus);
   }
+  const layout = graphLayout($("layout").value, $("level").value, mode.id, enabledKinds);
+  const { parents, boxes } = compoundGroups(layout === "grouped" ? visible : []);
   const ids = new Set(visible.map((n) => n.id));
   links = readingMap.links.filter((r) => ids.has(r.source) && ids.has(r.target));
+  // Keep the edges that explain why a neighbor is here before links among neighbors.
+  if (mode.id && links.length > EDGE_LIMIT) {
+    const incident = edge => edge.source === mode.id || edge.target === mode.id;
+    links.sort((a, b) => Number(incident(b)) - Number(incident(a)));
+  }
   const totalEdges = links.length;
   links = links.slice(0, EDGE_LIMIT);
   $("view-title").textContent = title;
@@ -231,17 +243,22 @@ function renderGraph() {
     : mode.type === "top10"
       ? "Top 10 by distinct semantic neighbors across the selected kinds."
       : "Global view of the selected kinds. Size shows connectivity; click a node to explore.";
+  const appliedLayout = layout === "grouped" && !boxes.length ? "force" : layout;
+  const layoutName = appliedLayout === "force" ? "force-directed" : appliedLayout;
   $("scope").textContent =
-    `${visible.length} / ${total} nodes · ${links.length} / ${totalEdges} displayed relationships${limited ? " · Display limit reached. Narrow the selected kinds or focus a node." : ""} · ${description}`;
+    `${visible.length} / ${total} nodes · ${links.length} / ${totalEdges} displayed relationships${limited ? " · Display limit reached. Narrow the selected kinds or focus a node." : ""} · ${layoutName} layout · ${description}`;
   $("graph-empty").hidden = visible.length !== 0;
   if (cy) cy.destroy();
   cy = cytoscape({
     container: $("graph"),
     elements: [
+      ...boxes,
       ...visible.map((n) => ({
         data: {
           id: n.id,
-          label: n.path ? n.path : `${n.name}\n${(n.location?.path || "").split("/").slice(-2).join("/")}`,
+          parent: parents.get(n.id),
+          caption: graphNodeLabel(n, true),
+          label: graphNodeLabel(n, parents.has(n.id)),
           kind: n.kind,
           size: 28 + 10 * Math.log2(1 + (readingMap.metrics.get(n.id)?.neighbors.size || 0)),
         },
@@ -276,11 +293,13 @@ function renderGraph() {
           "text-margin-y": 8,
           "text-wrap": "wrap",
           "text-max-width": 150,
-          width: "data(size)",
-          height: "data(size)",
           "border-width": 2,
           "border-color": "#fff",
         },
+      },
+      {
+        selector: "node:childless",
+        style: { width: "data(size)", height: "data(size)" },
       },
       {
         selector:
@@ -288,8 +307,6 @@ function renderGraph() {
         style: {
           shape: "diamond",
           "background-color": "#309483",
-          width: "data(size)",
-          height: "data(size)",
         },
       },
       {
@@ -299,6 +316,16 @@ function renderGraph() {
       {
         selector: 'node[kind = "Field"]',
         style: { shape: "rectangle" },
+      },
+      {
+        selector: "node.group",
+        style: {
+          shape: "round-rectangle", "background-color": "#dce8fa", "background-opacity": 0.5,
+          "border-color": "#92abcd", "border-width": 1.5, padding: 24,
+          "text-valign": "top", "text-margin-y": -6, "text-max-width": 240,
+          "min-zoomed-font-size": 9.5, "font-size": 15, "font-weight": 600, color: "#365582",
+          "compound-sizing-wrt-labels": "exclude", events: "no",
+        },
       },
       {
         selector: "node.focus",
@@ -311,7 +338,8 @@ function renderGraph() {
       {
         selector: "edge",
         style: {
-          width: 1.3,
+          width: links.length > 80 ? 4 : 1.3,
+          "line-opacity": links.length > 600 ? 0.38 : 0.8,
           "line-color": "data(color)",
           "target-arrow-color": "data(color)",
           "line-style": "solid",
@@ -341,29 +369,61 @@ function renderGraph() {
         },
       },
     ],
-    layout: {
-      name: visible.length > 100 ? "grid" : "cose",
-      animate: false,
-      randomize: true,
-      padding: 45,
-      nodeRepulsion: 18000,
-      idealEdgeLength: 110,
-    },
-    minZoom: 0.12,
+    layout: { name: "preset", fit: false },
+    minZoom: 0.005,
     maxZoom: 3,
   });
-  cy.on("tap", "node", (event) => {
+  arrangeGraph(cy, appliedLayout, mode.id || visible[0]?.id);
+  overviewLabels(cy);
+  cy.on("tap", "node:childless", (event) => {
     const n = nodes.get(event.target.id());
     showNode(n);
   });
-  cy.on("dbltap", "node", (event) => focusNode(nodes.get(event.target.id())));
+  cy.on("dbltap", "node:childless", (event) => focusNode(nodes.get(event.target.id())));
   cy.on("tap", "edge", (event) => showRelations(event.target.data("evidence")));
-  cy.on("mouseover", "node", (event) => {
+  cy.on("mouseover", "node:childless", (event) => {
     cy.elements().addClass("dimmed");
-    event.target.closedNeighborhood().removeClass("dimmed");
+    const nearby = event.target.closedNeighborhood();
+    nearby.union(nearby.nodes().parents()).removeClass("dimmed");
   });
   cy.on("mouseout", "node", () => cy.elements().removeClass("dimmed"));
 }
+
+// When native labels are too small, keep a few readable landmarks at screen
+// size. Inspecting a node takes priority over every other caption.
+function overviewLabels(graph) {
+  const overlay = $("graph-labels");
+  const groups = graph.nodes(":parent");
+  const landmarks = groups.length
+    ? groups.sort((a, b) => b.children().length - a.children().length)
+    : graph.nodes(":childless");
+  const candidates = graph.nodes(".focus").union(landmarks).slice(0, 16);
+  let hovered;
+  function draw() {
+    overlay.replaceChildren();
+    if (graph.zoom() >= 7 / 11) return;
+    const placed = [];
+    for (const node of hovered ? [hovered] : candidates) {
+      const { x, y } = node.renderedPosition();
+      const offset = node.renderedHeight() / 2;
+      const top = node.isParent() || y + offset + 22 > graph.height() ? y - offset - 19 : y + offset + 3;
+      if (top < 0 || top > graph.height() - 19 || x < 0 || x > graph.width()) continue;
+      const left = Math.max(74, Math.min(graph.width() - 74, x));
+      if (placed.some(p => Math.abs(p.left - left) < 152 && Math.abs(p.top - top) < 32)) continue;
+      const label = make("span", node.data("caption"), "graph-caption");
+      label.style.left = left + "px";
+      label.style.top = top + "px";
+      overlay.append(label);
+      placed.push({ left, top });
+      if (placed.length === 8) break;
+    }
+  }
+  graph.on("viewport resize drag", draw);
+  graph.on("mouseover", "node:childless", e => { hovered = e.target; draw(); });
+  graph.on("mouseout", "node:childless", () => { hovered = undefined; draw(); });
+  draw();
+}
+
 // +spec=`Component, graph and diagnostics have separate panels sharing one snapshot`
 function activateTab(name) {
   activeTab = name;
@@ -679,6 +739,7 @@ function renderDiagnostics() {
       ),
     );
 }
+$("layout").addEventListener("change", renderGraph);
 $("level").addEventListener("change", () => model && explore($("level").value));
 $("clear-scope").addEventListener("click", () => explore($("level").value));
 $("show-dependencies").addEventListener("click", () => model && explore("Component"));
@@ -695,6 +756,7 @@ $("reset-graph").addEventListener("click", () => {
   $("search").value = "";
   $("confidence").value = "all";
   $("include-supporting").checked = false;
+  $("layout").value = "auto";
   $("level").value = "All";
   for (const filter of document.querySelectorAll(".graph-controls details")) filter.open = false;
   setModel(model);

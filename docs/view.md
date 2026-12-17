@@ -95,7 +95,7 @@ Repository 页展示组件布局。选择 Explore component dependencies 查看[
 Repository identity                         Statistics / Refresh snapshot
 Component | graph | diagnostics                         Snapshot identity
 
-Explore          | Search / Node kinds / Relation kinds / Reset | Details
+Explore          | Level / Layout / Search / Filters / Reset    | Details
 Top 10 / Fit     | View title / Shape and color legends          | Node or edge
 Ranked results   |                                              | Source
 or search hits   |                 Graph canvas                 | Evidence
@@ -105,7 +105,7 @@ or search hits   |                 Graph canvas                 | Evidence
 | 区域 | 当前内容与交互 | 设计思路 |
 |---|---|---|
 | 左侧 Explore | 无搜索词时列出 Top 10；有搜索词时列出匹配节点，附类别、邻居数、入向/出向计数及位置 | 为不熟悉项目的读者提供起点，也为已有目标的读者提供定位入口；侧栏 Top 10 不决定默认画布范围 |
-| 顶部工具栏 | 名称/路径搜索、Node kinds、Relation kinds、最右侧 Reset；筛选以浮层展开 | 将影响图阅读范围的操作集中放在画布上方，给结果列表留出高度 |
+| 顶部工具栏 | 观察层次、布局、名称/路径搜索、Node kinds、Relation kinds、最右侧 Reset；筛选以浮层展开 | 将影响图阅读范围的操作集中放在画布上方，给结果列表留出高度 |
 | 中间画布 | 全局图、Top 10 或选中节点的一跳邻域；配合形状、颜色、线型和大小 | 先看关系结构，再逐步聚焦具体符号；各视觉通道表达不同信息 |
 | 右侧 Details | 节点身份、所属 Component、源码、marker，或关系原始证据 | 图负责导航，详情负责解释，读者可沿证据核对图上的判断 |
 | 画布底部 | 当前绘制数量、候选总数、范围说明和显示上限提示 | 明确当前看到的只是哪个范围，避免把未绘制误读为不存在 |
@@ -125,7 +125,7 @@ Top 10 是独立的阅读视图。点击 Top 10 按钮进入，再次点击返�
 | 点击详情中的 Explore this neighborhood | 聚焦该节点的一跳邻域 |
 | 单击关系边 | 查看聚合关系包含的原始关系与证据 |
 | Fit graph | 调整缩放与居中，让当前已绘制的节点适应画布；筛选与视图模式保持原样 |
-| Reset | 清空搜索、恢复默认筛选、关闭筛选浮层、清除节点详情并回到全局图；使用当前快照 |
+| Reset | 清空搜索、恢复 Auto 布局和默认筛选、关闭筛选浮层、清除节点详情并回到全局图；使用当前快照 |
 | Refresh snapshot | 重新捕获工作区并构图，更新三个 tab 共用的数据 |
 
 全局视图达到绘制预算时，优先展示中心性靠前的节点，并提示数量限制。Top 10 只绘制榜上节点之间
@@ -187,11 +187,22 @@ All facts 使用以下默认筛选。单独选择某个层次时，默认启用�
 
 #### 节点排布
 
-当前按可见节点数量选择排布：不超过 100 个节点使用力导向布局，将有关联的节点拉近；更大视图使用
-网格布局，控制布局成本。Fit graph 在当前排布上调整视角，节点筛选或视图切换会重新排布。
+Layout 默认选择 Auto。先用全局图判断联系密集的区域，再双击具体节点，查看它的一跳邻域。
+手动选择的布局会保留到切换布局或 Reset。Fit graph 只调整缩放与居中。
 
-几何位置用于浏览，不承载中心性排名或组件嵌套语义。读者通过节点大小和排名判断连接程度，通过
-Component 树判断目录层级；当前没有手动选择排布算法的控件。
+| 观察范围 | Auto 布局 | 如何阅读 |
+|---|---|---|
+| 一跳邻域 | Radial | 关注节点居中，邻居围绕它排列。手动选择时以关注节点或排名首位的节点为中心，环按无向跳数排列，不可达节点在最外圈。 |
+| Components 或只勾选 calls | Layered | 从每个入度为零的强连通分量中选一个起点，沿有向边按最短距离分层。宽层可以折行，依赖方向以箭头为准。 |
+| Directories、Documents、Symbols | Grouped | 目录和文件按父目录分组，符号按声明文件分组。先排组内节点，再按组间关系用力导向布局排列各组。 |
+| All facts | Force-directed | 有关联的节点互相吸引，互不连通的子图分开排布。 |
+
+手动选择 Grid 可逐项查看节点。Grouped 只为包含多个可见成员的组画框。如果所有节点都属于同一组，
+或没有可分组的节点，直接使用 Force-directed。分组框只用于排布，原始边仍指向实际节点。
+切换布局保留筛选、排名和关系证据。缩小时优先显示少量组名或关键节点名，悬停可查看具体节点名。
+
+画布最多显示 250 个节点和 800 条聚合关系。达到边数上限时，一跳邻域优先保留与中心节点直接相连的边。
+分组框不占节点名额。底栏的关系总数只计算两端都在当前可见节点内的关系。
 
 #### Details：从图追溯到证据
 

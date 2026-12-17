@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/style.css" />
     <script defer src="/vendor/cytoscape.min.js"></script>
     <script defer src="/reading-map.js"></script>
+    <script defer src="/layout.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -63,6 +64,16 @@
             <option value="Symbol">Symbols</option>
             <option value="All" selected>All facts</option>
           </select>
+          <label class="layout-picker">Layout
+            <select id="layout" aria-label="Graph layout">
+              <option value="auto">Auto</option>
+              <option value="force">Force-directed</option>
+              <option value="grouped">Grouped</option>
+              <option value="layered">Layered</option>
+              <option value="radial">Radial</option>
+              <option value="grid">Grid</option>
+            </select>
+          </label>
           <button id="clear-scope" type="button" hidden></button>
           <label class="sr-only" for="search">Search nodes</label
           ><input
@@ -112,7 +123,10 @@
           <span><i class="shape-other" aria-hidden="true"></i>Other</span>
         </div>
         <div id="relation-legend" class="relation-legend" aria-label="Relation colors"></div>
-        <div id="graph" aria-label="Interactive code graph"></div>
+        <div class="graph-stage">
+          <div id="graph" aria-label="Interactive code graph"></div>
+          <div id="graph-labels" aria-hidden="true"></div>
+        </div>
         <div id="graph-empty" hidden>
           No matching nodes. Try another search or document.
         </div>
