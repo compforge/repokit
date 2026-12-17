@@ -265,15 +265,15 @@ Use `--json` for structured output. The Go library exposes the same analysis; se
 `repocli clean --dry-run --json` previews disk reclamation across recorded repositories.
 Omit `--dry-run` to apply the existing worktree retention policy and reclaim repository state unused for
 30 days. `--inactive-days` changes the state threshold; `--repo` limits the repository. Both cleanup
-commands use the same worktree service, keeping the configured limits (default 10 linked, 3 prepared),
+commands use the same worktree service, keeping the configured limits (default 5 linked, 3 prepared),
 primary source checkouts and branches. Missing repository access times count as oldest.
 See [access tracking, protection and space estimates](docs/home.md#清理与回收).
 
 ## Worktree cleanup
 
 `repocli worktree clean --dry-run` previews repository retention; omit `--dry-run` to apply it.
-Configure `worktree.max_count` and `worktree.max_prepared` in the shared Git metadata's
-`repokit.json`. Unknown creation times count as oldest. The Go command requires only Git. See [policy, protection and PR integration](docs/worktrees.md).
+Configure `worktree.max_count` and `worktree.max_prepared` in `~/.repokit/config.json` or
+`~/.repokit/repositories/<repo-key>/config.json`. Unknown creation times count as oldest. The Go command requires only Git. See [policy, protection and PR integration](docs/worktrees.md).
 
 
 ## Pull requests

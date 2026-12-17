@@ -75,17 +75,46 @@ func TestSharedSourceKeepsConsumerImportsAndFiltersResolverDiagnostics(t *testin
 	}
 }
 
-func TestSharedSourceKeepsConstrainedCallConfidence(t *testing.T) {
-	source := []byte("def work():\n    pass\ndef work():\n    pass\ndef entry():\n    work()\n")
-	sharedFacts, index := sourceFacts(t, "app.py", source)
-	calls := index.Outgoing(SymbolID("app.py", "entry"))
-	if len(calls) == 0 || len(sharedFacts.Diagnostics) != 0 {
-		t.Fatalf("shared facts = %+v", sharedFacts)
-	}
-	for _, call := range calls {
-		if call.Confidence != Constrained {
-			t.Fatalf("candidate became exact: %+v", call)
-		}
+// +case=Sequential definitions leave one binding, while a branch can supply two distinct function values.
+func TestSharedSourcePythonCallConfidence(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		source     string
+		targets    []string
+		confidence Confidence
+	}{
+		{"redefinition", `def work(): pass
+def work(): pass
+def entry():
+    work()
+`, []string{SymbolID("app.py", "work")}, Exact},
+		{"branch", `def left(): pass
+def right(): pass
+def entry(flag):
+    if flag:
+        work = left
+    else:
+        work = right
+    work()
+`, []string{SymbolID("app.py", "left"), SymbolID("app.py", "right")}, Constrained},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			facts, index := sourceFacts(t, "app.py", []byte(tc.source))
+			if len(facts.Diagnostics) != 0 {
+				t.Fatalf("diagnostics: %+v", facts.Diagnostics)
+			}
+			var targets []string
+			for _, call := range index.Outgoing(SymbolID("app.py", "entry")) {
+				if call.Kind != Calls || call.Confidence != tc.confidence {
+					t.Fatalf("want %s call, got %+v", tc.confidence, call)
+				}
+				targets = append(targets, call.To)
+			}
+			slices.Sort(targets)
+			if !slices.Equal(targets, tc.targets) {
+				t.Fatalf("targets = %v, want %v", targets, tc.targets)
+			}
+		})
 	}
 }
 

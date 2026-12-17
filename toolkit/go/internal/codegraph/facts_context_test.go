@@ -68,7 +68,16 @@ func TestFactsContextConfigChangeRebindsWithSharedExtractor(t *testing.T) {
 
 func TestFactsPythonLoopContextAndInitializerSeparation(t *testing.T) {
 	files := map[string][]byte{
-		"main.py":           []byte("from pathlib import Path\nimport sys\nROOT = Path(__file__).parent\nfor root in [ROOT / 'a', ROOT / 'b']:\n    sys.path.insert(0, str(root))\n    from pkg.work import run\ndef caller():\n    return run()\n"),
+		"main.py": []byte(`from pathlib import Path
+import sys
+ROOT = Path(__file__).parent
+for root in [ROOT / 'a', ROOT / 'b']:
+    sys.path.insert(0, str(root))
+    from pkg.work import run
+    run()
+def caller():
+    return run()
+`),
 		"a/pkg/__init__.py": []byte("def run():\n    pass\n"),
 		"a/pkg/work.py":     []byte("def run():\n    pass\n"),
 		"b/pkg/__init__.py": []byte("def run():\n    pass\n"),
@@ -81,14 +90,21 @@ func TestFactsPythonLoopContextAndInitializerSeparation(t *testing.T) {
 	if err := b.Add(context.Background(), "main.py"); err != nil {
 		t.Fatal(err)
 	}
-	calls := b.sourceGraph.RelationsFrom(b.sourceGraph.Find("main.py", shared.Function, "caller")[0].ID, shared.Calls)
-	if len(calls) != 2 {
-		t.Fatalf("loop candidates: %+v; context: %+v", calls, b.resolution)
-	}
-	for _, call := range calls {
-		target, _ := b.sourceGraph.Node(call.Target)
-		if target.Location.Path != "a/pkg/work.py" && target.Location.Path != "b/pkg/work.py" {
-			t.Fatalf("bound an incidental initializer: %+v", target)
+	// The import reaches the call in the loop. After the loop the CFG also
+	// has a zero-iteration path, so the import is not definitely bound.
+	var paths []string
+	for _, call := range b.sourceGraph.Relations() {
+		if call.Kind != shared.Calls || call.Location.Path != "main.py" {
+			continue
 		}
+		target, ok := b.sourceGraph.Node(call.Target)
+		if !ok || target.Location == nil || target.Name != "run" || call.Location.Line != 7 {
+			t.Fatalf("unexpected loop target: %+v", target)
+		}
+		paths = append(paths, target.Location.Path)
+	}
+	slices.Sort(paths)
+	if !slices.Equal(paths, []string{"a/pkg/work.py", "b/pkg/work.py"}) {
+		t.Fatalf("loop candidates: %v, context: %+v", paths, b.resolution)
 	}
 }

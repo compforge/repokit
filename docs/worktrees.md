@@ -64,10 +64,12 @@ CLI 清理、显式删除和 Bin 回收遇到活跃写入者会保留该 checkou
 
 ## Policy and ordering
 
-Configuration lives in `~/.repokit/repositories/<repo-key>/config.json`, shared by every checkout of one repository:
+Each clone defaults to five linked checkouts, with the newest three kept intact.
+`~/.repokit/config.json` can override these defaults. Repository settings in
+`~/.repokit/repositories/<repo-key>/config.json` take precedence across all checkouts of that repository.
 
 ```json
-{"worktree":{"max_count":10,"max_prepared":3,"outputs":[]}}
+{"worktree":{"max_count":5,"max_prepared":3,"outputs":[]}}
 ```
 
 Each clone ranks existing linked checkouts once by creation time, newest first. The primary checkout
@@ -147,7 +149,7 @@ Python provides a toolkit only: the `repokit-worktree` console entry point has b
 
 ```sh
 repocli worktree clean --repo /path/to/repository --dry-run --json
-repocli worktree clean --repo /path/to/repository --max-count 10 --max-prepared 3
+repocli worktree clean --repo /path/to/repository --max-count 5 --max-prepared 3
 ```
 
 Dry-run projects the same actions and paths as execution. The [CLI result envelope](cli-output.md)

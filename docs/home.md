@@ -393,7 +393,7 @@ Python `forge_client(checkout, home=..., timeout=..., target_repository=...)` �
 ### Repository 配置
 
 `~/.repokit/repositories/<repo-key>/config.json` 保存所有 clone 共用的 repository 策略。
-例如 `{"worktree":{"max_count":10,"max_prepared":3,"outputs":["dist"]}}`。缺失时使用默认策略，
+例如 `{"worktree":{"max_count":5,"max_prepared":3,"outputs":["dist"]}}`。缺失时使用默认策略，
 无效配置返回错误；配置、创建来源和登记不随过期观测清理。Git branch/commit/rebase 恢复记录仍归
 Git 操作组件，存放在 common Git directory。完整布局见上文[目录与身份](#目录与身份)。
 
@@ -435,8 +435,8 @@ Go `CleanOptions.WorktreeTimeout` 与 `WorktreeCleanOptions.Timeout` 为 0 时�
 
 worktree 数量沿用 `~/.repokit/repositories/<repo-key>/config.json` 的 `worktree.max_count` 和 `worktree.max_prepared`，
 两个命令均可用 `--max-count`、`--max-prepared` 单独或同时覆盖本次运行的对应值。未指定的值沿用各仓库配置，合并后须满足 `0 <= max-prepared <= max-count`。
-默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 10 个释放符合 Depot 回收规则的依赖和产物，
-第 11 个起整棵删除。未准备依赖的 checkout 同样占用名额，保护项保持原排名。未知创建时间排在最旧端。
+默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 5 个释放符合 Depot 回收规则的依赖和产物，
+第 6 个起删除符合条件的 checkout。未准备依赖的 checkout 同样占用名额，保护项保持原排名。未知创建时间排在最旧端。
 worktree 回收使用本地状态，Forge 查询用于已登记 PR 的评论缓存回收。完整规则见 [worktree retention](worktrees.md)。
 
 primary、当前工作目录所属 checkout、detached、Git lock、进行中的 Git 操作、嵌套 checkout 继续保护。
@@ -525,7 +525,7 @@ Bin 与历史；repokit.Clean 组合 state 和 validation，repocli clean 消费
 由 Home 配置决定；对象清理使用其 repository 覆盖策略。默认值不是容量测量结论。
 
 ```json
-{"cleanup":{"repository":{"max_count":100},"pr":{"max_count":100},"comment":{"max_count":5000},"branch":{"max_count":200},"validation":{"max_count":1000}},"worktree":{"max_count":10,"max_prepared":3}}
+{"cleanup":{"repository":{"max_count":100},"pr":{"max_count":100},"comment":{"max_count":5000},"branch":{"max_count":200},"validation":{"max_count":1000}},"worktree":{"max_count":5,"max_prepared":3}}
 ```
 
 | 预算 | 统计范围 | 默认 max_count |
@@ -534,7 +534,7 @@ Bin 与历史；repokit.Clean 组合 state 和 validation，repocli clean 消费
 | PR 缓存 | 每个 Repository 不同 PR 身份 | 100 |
 | Comment 缓存 | 每个 Repository 全部根评论和回复 | 5,000 |
 | Branch 缓存 | 每个 Repository，按 clone + ref 区分本地身份 | 200 |
-| Linked Checkout | 每个 Clone | 10 |
+| Linked Checkout | 每个 Clone | 5 |
 | Prepared Checkout | 每个 Clone | 3 |
 | Validation Run | 每个 Repository，与保留期限共同生效 | 1,000 |
 

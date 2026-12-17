@@ -75,8 +75,9 @@ type LimitFlags struct {
 }
 
 func (f *LimitFlags) Bind(cmd *cobra.Command) {
-	cmd.Flags().IntVar(&f.count, "max-count", 10, "maximum linked worktrees per clone (repository config by default)")
-	cmd.Flags().IntVar(&f.prepared, "max-prepared", 3, "number of newest linked worktrees per clone to retain intact (repository config by default)")
+	defaults := state.DefaultWorktreePolicy()
+	cmd.Flags().IntVar(&f.count, "max-count", defaults.MaxCount, "maximum linked worktrees per clone (repository config by default)")
+	cmd.Flags().IntVar(&f.prepared, "max-prepared", defaults.MaxPrepared, "number of newest linked worktrees per clone to retain intact (repository config by default)")
 }
 
 func (f *LimitFlags) Overrides(cmd *cobra.Command) state.WorktreeLimits {

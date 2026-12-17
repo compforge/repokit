@@ -185,6 +185,7 @@ def test_invalid_policy_and_shared_repo_config(repo):
     path = linked(repo, "config")
     from repokit.state.persistent import persistent_directory
 
+    assert load_policy(path) == WorktreePolicy() == WorktreePolicy(5, 3)
     config = persistent_directory(repo) / "config.json"
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text('{"worktree":{"max_count":2,"max_prepared":1}}')
