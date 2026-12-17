@@ -137,7 +137,7 @@ func TestGraphAndSourceAPI(t *testing.T) {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
 	}
-	for _, asset := range []string{"/", "/app.js", "/style.css", "/vendor/cytoscape.min.js", "/vendor/LICENSE.cytoscape"} {
+	for _, asset := range []string{"/", "/app.js", "/layout.js", "/reading-map.js", "/style.css", "/vendor/cytoscape.min.js", "/vendor/LICENSE.cytoscape"} {
 		if w = request(h, "GET", asset); w.Code != 200 || w.Body.Len() == 0 {
 			t.Fatal(asset, w.Code)
 		}

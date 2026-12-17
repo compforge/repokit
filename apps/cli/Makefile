@@ -24,6 +24,7 @@ test:
 lint:
 	node --check internal/viewer/static/app.js
 	node --check internal/viewer/static/reading-map.js
+	node --check internal/viewer/static/layout.js
 	@test -z "$$(gofmt -l cmd internal)" || (gofmt -l cmd internal; exit 1)
 	go vet ./...
 lint-ci: lint

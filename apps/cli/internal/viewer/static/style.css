@@ -176,6 +176,20 @@ main {
   background: #f5f7fb;
   z-index: 2;
 }
+.graph-controls > select,
+.layout-picker select {
+  width: auto;
+  max-width: 100%;
+}
+.layout-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.layout-picker select {
+  color: #344663;
+}
 .graph-controls > input {
   flex: 1 1 180px;
   min-width: 0;
@@ -244,7 +258,7 @@ main {
   justify-content: space-between;
   align-items: center;
   gap: 10px;
-  padding: 22px 25px;
+  padding: 14px 25px;
   background: linear-gradient(#f5f7fb 75%, transparent);
   z-index: 1;
 }
@@ -321,9 +335,34 @@ p {
 .node-legend .shape-other {
   clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
 }
-#graph {
+.graph-stage {
   flex: 1;
   min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+#graph,
+#graph-labels {
+  position: absolute;
+  inset: 0;
+}
+#graph-labels {
+  pointer-events: none;
+}
+.graph-caption {
+  position: absolute;
+  transform: translateX(-50%);
+  color: #293958;
+  background: rgba(255,255,255,0.94);
+  border: 1px solid #dae2ef;
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  max-width: 146px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 footer {
   padding: 13px 20px;
@@ -442,7 +481,7 @@ footer {
     grid-template-columns: 200px minmax(200px, 1fr);
   }
   .canvas {
-    height: 65vh;
+    height: max(65vh, 680px);
   }
   .explorer {
     max-height: 65vh;
