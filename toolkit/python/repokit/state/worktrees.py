@@ -26,7 +26,7 @@ CREATED = "repokit-created.json"
 
 @dataclass(frozen=True)
 class WorktreePolicy:
-    max_count: int = 10
+    max_count: int = 5
     max_prepared: int = 3
     outputs: tuple[str, ...] = ()
 
@@ -53,7 +53,11 @@ def load_policy(repo: str | Path, *, home: str | Path | None = None) -> Worktree
     from .policy import policy_documents
     from .repository import repository_location
 
-    value: dict[str, object] = {"max_count": 10, "max_prepared": 3, "outputs": []}
+    value: dict[str, object] = {
+        "max_count": WorktreePolicy.max_count,
+        "max_prepared": WorktreePolicy.max_prepared,
+        "outputs": [],
+    }
     for document in policy_documents(home, repository_location(repo)[0]):
         section = document.get("worktree", {})
         if not isinstance(section, dict) or section.keys() - value.keys():

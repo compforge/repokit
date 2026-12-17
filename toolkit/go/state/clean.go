@@ -25,6 +25,11 @@ type WorktreePolicy struct {
 	Outputs     []string `json:"outputs,omitempty"`
 }
 
+// DefaultWorktreePolicy returns the per-clone limits before configuration overrides.
+func DefaultWorktreePolicy() WorktreePolicy {
+	return WorktreePolicy{MaxCount: 5, MaxPrepared: 3}
+}
+
 // WorktreeLimits overrides individual repository settings for a single cleanup.
 type WorktreeLimits struct {
 	MaxCount    *int
@@ -81,7 +86,7 @@ func safeRelative(path string) bool {
 // LoadWorktreePolicy reads configuration shared by the repository's checkouts.
 func LoadWorktreePolicy(ctx context.Context, repo, home string) (policy WorktreePolicy, err error) {
 	defer func() { err = errs.Wrap(err, "state.policy_failed", "state.policy", repo) }()
-	policy = WorktreePolicy{MaxCount: 10, MaxPrepared: 3}
+	policy = DefaultWorktreePolicy()
 	resolved, err := ResolveHome(home)
 	if err != nil {
 		return policy, err

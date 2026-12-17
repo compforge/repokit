@@ -24,7 +24,11 @@ func TestDurableRepositoryFacts(t *testing.T) {
 	if err != nil || creation == nil || creation.BaseCommit != r.BaseCommit {
 		t.Fatal(creation, err)
 	}
-	policy := WorktreePolicy{MaxCount: 5, MaxPrepared: 2}
+	defaults, err := LoadWorktreePolicy(ctx, root, home)
+	if err != nil || defaults.MaxCount != 5 || defaults.MaxPrepared != 3 {
+		t.Fatalf("worktree defaults = %+v, err = %v", defaults, err)
+	}
+	policy := WorktreePolicy{MaxCount: 7, MaxPrepared: 2}
 	if err = SaveWorktreePolicy(ctx, root, home, policy); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +39,7 @@ func TestDurableRepositoryFacts(t *testing.T) {
 		t.Fatal(other, err)
 	}
 	shared, err := LoadWorktreePolicy(ctx, second, home)
-	if err != nil || shared.MaxCount != 5 {
+	if err != nil || shared.MaxCount != policy.MaxCount || shared.MaxPrepared != policy.MaxPrepared {
 		t.Fatal(shared, err)
 	}
 	directory, _, _, err := stateLocation(ctx, root, home)
@@ -54,7 +58,7 @@ func TestDurableRepositoryFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 		shared, err = LoadWorktreePolicy(ctx, root, home)
-		if err != nil || shared.MaxCount != 5 {
+		if err != nil || shared.MaxCount != policy.MaxCount || shared.MaxPrepared != policy.MaxPrepared {
 			t.Fatal(shared, err)
 		}
 	}
