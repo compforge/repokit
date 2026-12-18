@@ -8,6 +8,19 @@ function graphLayout(request, level, focus, kinds) {
   return level === "All" ? "force" : "grouped";
 }
 
+// +spec=Changing the minimum degree only changes visibility, preserving positions and viewport.
+function applyDegree(graph, minimum) {
+  // Direct display changes keep :visible current for labels in the same frame.
+  const nodes = graph.nodes();
+  const hidden = nodes.filter(node => node.isParent()
+    ? node.children().every(child => child.data("degree") < minimum)
+    : node.data("degree") < minimum);
+  graph.batch(() => {
+    hidden.hide();
+    nodes.difference(hidden).show();
+  });
+}
+
 function groupPath(node) {
   if (node.kind === "Component") return;
   const path = node.location?.path || node.path;

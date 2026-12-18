@@ -166,6 +166,7 @@ function selectLevel(level, scope) {
 function updateReadingMap() {
   if (!model) return;
   readingMap = buildReadingMap(currentGraph.nodes, currentGraph.relations, enabledNodeKinds, accepted, $("include-supporting").checked, $("level").value === "All");
+  $("degree").value = 0;
   if (mode.id && !readingMap.metrics.has(mode.id)) mode = { type: "overview" };
   renderResults();
   renderGraph();
@@ -203,7 +204,7 @@ function focusNode(n) {
 // +spec=`The default graph shows the selected scope; Top 10 is an optional reading view`
 function renderGraph() {
   if (!model || !readingMap || activeTab !== "graph") return;
-  let visible, links, title, total;
+  let visible, title, total;
   if (mode.type === "overview" || mode.type === "top10") {
     total = readingMap.ranked.length;
     visible = readingMap.ranked.slice(0, mode.type === "top10" ? 10 : NODE_LIMIT);
@@ -226,18 +227,21 @@ function renderGraph() {
   const layout = graphLayout($("layout").value, $("level").value, mode.id, enabledKinds);
   const { parents, boxes } = compoundGroups(layout === "grouped" ? visible : []);
   const ids = new Set(visible.map((n) => n.id));
-  links = readingMap.links.filter((r) => ids.has(r.source) && ids.has(r.target));
+  const candidateLinks = readingMap.links.filter((r) => ids.has(r.source) && ids.has(r.target));
   // Keep the edges that explain why a neighbor is here before links among neighbors.
-  if (mode.id && links.length > EDGE_LIMIT) {
+  if (mode.id && candidateLinks.length > EDGE_LIMIT) {
     const incident = edge => edge.source === mode.id || edge.target === mode.id;
-    links.sort((a, b) => Number(incident(b)) - Number(incident(a)));
+    candidateLinks.sort((a, b) => Number(incident(b)) - Number(incident(a)));
   }
-  const totalEdges = links.length;
-  links = links.slice(0, EDGE_LIMIT);
+  const degree = id => readingMap.metrics.get(id)?.neighbors.size ?? 0;
+  const edgeDegree = r => Math.min(degree(r.source), degree(r.target));
+  // Reserve the edge budget for the links that survive the highest thresholds.
+  if (mode.type === "overview" && candidateLinks.length > EDGE_LIMIT)
+    candidateLinks.sort((a, b) => edgeDegree(b) - edgeDegree(a));
+  const links = candidateLinks.slice(0, EDGE_LIMIT);
   $("view-title").textContent = title;
   $("overview").classList.toggle("active", mode.type === "top10");
   $("overview").setAttribute("aria-pressed", String(mode.type === "top10"));
-  const limited = (mode.type !== "top10" && visible.length < total) || links.length < totalEdges;
   const description = mode.type === "symbol"
     ? "One-hop neighborhood. Double-click a symbol to follow it."
     : mode.type === "top10"
@@ -245,8 +249,12 @@ function renderGraph() {
       : "Global view of the selected kinds. Size shows connectivity; click a node to explore.";
   const appliedLayout = layout === "grouped" && !boxes.length ? "force" : layout;
   const layoutName = appliedLayout === "force" ? "force-directed" : appliedLayout;
-  $("scope").textContent =
-    `${visible.length} / ${total} nodes · ${links.length} / ${totalEdges} displayed relationships${limited ? " · Display limit reached. Narrow the selected kinds or focus a node." : ""} · ${layoutName} layout · ${description}`;
+  function showScope(count, edges) {
+    const limited = (mode.type !== "top10" && count > NODE_LIMIT) || edges > EDGE_LIMIT;
+    const displayed = Math.min(visible.length, count);
+    $("scope").textContent =
+      `${displayed} / ${count} nodes · ${Math.min(edges, EDGE_LIMIT)} / ${edges} displayed relationships${limited ? " · Display limit reached. Narrow the selected kinds or focus a node." : ""} · ${layoutName} layout · ${description}`;
+  }
   $("graph-empty").hidden = visible.length !== 0;
   if (cy) cy.destroy();
   cy = cytoscape({
@@ -260,7 +268,8 @@ function renderGraph() {
           caption: graphNodeLabel(n, true),
           label: graphNodeLabel(n, parents.has(n.id)),
           kind: n.kind,
-          size: 28 + 10 * Math.log2(1 + (readingMap.metrics.get(n.id)?.neighbors.size || 0)),
+          degree: degree(n.id),
+          size: 28 + 10 * Math.log2(1 + degree(n.id)),
         },
         classes: n.id === mode.id ? "focus" : "",
       })),
@@ -374,7 +383,8 @@ function renderGraph() {
     maxZoom: 3,
   });
   arrangeGraph(cy, appliedLayout, mode.id || visible[0]?.id);
-  overviewLabels(cy);
+  bindZoom(cy);
+  bindDegree(cy, candidateLinks, edgeDegree, total, showScope);
   cy.on("tap", "node:childless", (event) => {
     const n = nodes.get(event.target.id());
     showNode(n);
@@ -389,21 +399,75 @@ function renderGraph() {
   cy.on("mouseout", "node", () => cy.elements().removeClass("dimmed"));
 }
 
+function bindDegree(graph, links, edgeDegree, total, showScope) {
+  const drawLabels = overviewLabels(graph);
+  const slider = $("degree");
+  $("degree-control").hidden = mode.type !== "overview";
+  $("back-to-graph").hidden = mode.type !== "symbol";
+  slider.oninput = null;
+  if (mode.type !== "overview") {
+    showScope(total, links.length);
+    drawLabels();
+    return;
+  }
+
+  const stops = degreeStops(readingMap);
+  // Count links by the lower endpoint degree once, outside the drag handler.
+  const counts = new Map();
+  for (const link of links) {
+    const degree = edgeDegree(link);
+    counts.set(degree, (counts.get(degree) || 0) + 1);
+  }
+  slider.max = stops.length - 1;
+  slider.disabled = stops.length === 1;
+  slider.oninput = () => {
+    const { degree, count } = stops[slider.valueAsNumber];
+    $("degree-value").textContent = `≥ ${degree}`;
+    $("degree-count").textContent = `${count} / ${total} nodes match`;
+    slider.setAttribute("aria-valuetext", `At least ${degree} neighbors, ${count} matching nodes`);
+    applyDegree(graph, degree);
+    let edges = 0;
+    for (const [minimum, number] of counts) {
+      if (minimum >= degree) edges += number;
+    }
+    showScope(count, edges);
+    drawLabels();
+  };
+  slider.oninput();
+}
+
+function bindZoom(graph) {
+  function update() {
+    const level = graph.zoom();
+    $("zoom-value").textContent = (level * 100).toFixed(level < 0.1 ? 1 : 0) + "%";
+    $("zoom-in").disabled = level >= graph.maxZoom();
+    $("zoom-out").disabled = level <= graph.minZoom();
+  }
+  function zoom(factor) {
+    const level = Math.max(graph.minZoom(), Math.min(graph.maxZoom(), graph.zoom() * factor));
+    graph.zoom({ level, renderedPosition: { x: graph.width() / 2, y: graph.height() / 2 } });
+  }
+  $("zoom-in").onclick = () => zoom(1.25);
+  $("zoom-out").onclick = () => zoom(0.8);
+  graph.on("zoom", update);
+  update();
+}
+
 // When native labels are too small, keep a few readable landmarks at screen
 // size. Inspecting a node takes priority over every other caption.
 function overviewLabels(graph) {
   const overlay = $("graph-labels");
   const groups = graph.nodes(":parent");
   const landmarks = groups.length
-    ? groups.sort((a, b) => b.children().length - a.children().length)
+    ? groups.sort((a, b) => b.children().length - a.children().length).union(graph.nodes(":orphan:childless"))
     : graph.nodes(":childless");
-  const candidates = graph.nodes(".focus").union(landmarks).slice(0, 16);
+  const candidates = graph.nodes(".focus").union(landmarks);
   let hovered;
   function draw() {
     overlay.replaceChildren();
     if (graph.zoom() >= 7 / 11) return;
     const placed = [];
-    for (const node of hovered ? [hovered] : candidates) {
+    for (const node of hovered?.visible() ? [hovered] : candidates.filter(":visible").slice(0, 16)) {
       const { x, y } = node.renderedPosition();
       const offset = node.renderedHeight() / 2;
       const top = node.isParent() || y + offset + 22 > graph.height() ? y - offset - 19 : y + offset + 3;
@@ -421,7 +485,7 @@ function overviewLabels(graph) {
   graph.on("viewport resize drag", draw);
   graph.on("mouseover", "node:childless", e => { hovered = e.target; draw(); });
   graph.on("mouseout", "node:childless", () => { hovered = undefined; draw(); });
-  draw();
+  return draw;
 }
 
 // +spec=`Component, graph and diagnostics have separate panels sharing one snapshot`
@@ -750,7 +814,11 @@ $("overview").addEventListener("click", () => {
   mode = { type: mode.type === "top10" ? "overview" : "top10" };
   renderGraph();
 });
-$("fit").addEventListener("click", () => cy?.fit(undefined, 45));
+$("back-to-graph").addEventListener("click", () => {
+  mode = { type: "overview" };
+  renderGraph();
+});
+$("fit").addEventListener("click", () => cy?.fit(cy.elements(":visible"), 45));
 $("reset-graph").addEventListener("click", () => {
   if (!model) return;
   $("search").value = "";

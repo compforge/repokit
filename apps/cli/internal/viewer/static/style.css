@@ -349,6 +349,61 @@ p {
 #graph-labels {
   pointer-events: none;
 }
+.graph-scales {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: min(188px, 100% - 24px);
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 3px 12px #22304a14;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+#degree-control {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+}
+#degree-value {
+  float: right;
+  color: var(--blue);
+}
+#degree {
+  display: block;
+  margin: 5px 0;
+  padding: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+#degree-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+#back-to-graph {
+  width: 100%;
+  margin-bottom: 8px;
+}
+.zoom-control {
+  display: grid;
+  grid-template-columns: 1fr 26px 52px 26px;
+  align-items: center;
+}
+#zoom-value {
+  text-align: center;
+}
+.zoom-control button {
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+}
+.graph-scales :disabled {
+  cursor: default;
+}
 .graph-caption {
   position: absolute;
   transform: translateX(-50%);

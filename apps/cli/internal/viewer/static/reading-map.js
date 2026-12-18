@@ -63,6 +63,22 @@ function buildReadingMap(allNodes, relations, selectedKinds, acceptRelation, inc
   return { ranked, metrics, links: [...groups.values()] };
 }
 
+// +spec=Degree uses the ranked candidate graph before display limits or thresholding.
+// +why=Hiding a hub's neighbors must not lower the hub's own degree.
+function degreeStops({ ranked, metrics }) {
+  const stops = [{ degree: 0, count: ranked.length }];
+  const highest = ranked.length ? metrics.get(ranked[0].id).neighbors.size : 0;
+  // Walk equal-degree runs from low to high. Keep fine steps near zero and
+  // space larger thresholds geometrically, always including the highest rank.
+  for (let i = ranked.length - 1; i >= 0; i--) {
+    const degree = metrics.get(ranked[i].id).neighbors.size;
+    if (!degree || degree === stops.at(-1).degree) continue;
+    if (degree <= 8 || degree >= stops.at(-1).degree * 1.4 || degree === highest)
+      stops.push({ degree, count: i + 1 });
+  }
+  return stops;
+}
+
 // Select the presentation grain independently of the path the reader took.
 // Component roots are directory roles. Their paths refer to the same layout
 // even if the graph's document budget excluded all files under a root.
