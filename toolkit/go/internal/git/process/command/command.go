@@ -46,8 +46,12 @@ func RunIndex(ctx context.Context, repo, index string, timeout time.Duration, ar
 		code = cmd.ProcessState.ExitCode()
 	}
 	// A failed start has no side effect. Once started, cancellation is indeterminate.
-	uncertain := cmd.Process != nil && ctx.Err() != nil
+	cause := ctx.Err()
+	uncertain := cmd.Process != nil && cause != nil
 	if err != nil {
+		if uncertain {
+			err = fmt.Errorf("%w (%w)", cause, err)
+		}
 		err = fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 		err = errs.Wrap(err, "git.command_failed", "git."+args[0], repo)
 	}

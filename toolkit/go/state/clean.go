@@ -95,7 +95,12 @@ func LoadWorktreePolicy(ctx context.Context, repo, home string) (policy Worktree
 	if err != nil {
 		return policy, err
 	}
-	for _, path := range []string{filepath.Join(resolved, "config.json"), filepath.Join(directory, "config.json")} {
+	return worktreePolicyAt(resolved, directory)
+}
+
+func worktreePolicyAt(home, directory string) (WorktreePolicy, error) {
+	policy := DefaultWorktreePolicy()
+	for _, path := range []string{filepath.Join(home, "config.json"), filepath.Join(directory, "config.json")} {
 		if err := overlayPolicy(path, "worktree", &policy); err != nil {
 			return policy, err
 		}
@@ -299,7 +304,15 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 			}
 			// Protected paths still participate in the newest retention window.
 			// Read their creation time before deciding which older entries exceed it.
-			reason, observeErr := protectionInInventory(ctx, info.Root, entry, entries)
+			reason := registrationProtection(info.Root, entry)
+			var metadata CheckoutInfo
+			var observeErr error
+			if reason == "" || linked > policy.MaxPrepared {
+				metadata, observeErr = worktree.RegisteredLocal(ctx, entry.Path, info.MainRoot)
+				if observeErr == nil && reason == "" {
+					reason, observeErr = checkoutProtection(metadata.GitDir, entry, entries)
+				}
+			}
 			if observeErr != nil {
 				if retireAbsent(ctx, e) {
 					return
@@ -315,23 +328,20 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 			if linked <= policy.MaxPrepared {
 				return
 			}
-			metadata, observeErr := worktree.Local(ctx, e.Path)
-			if observeErr == nil {
-				var data []byte
-				data, observeErr = os.ReadFile(filepath.Join(metadata.GitDir, "repokit-created.json"))
-				if errors.Is(observeErr, os.ErrNotExist) {
-					observeErr = nil
-				} else if observeErr == nil {
-					var record struct {
-						Version int   `json:"version"`
-						Created int64 `json:"created_at"`
-					}
-					observeErr = json.Unmarshal(data, &record)
-					if observeErr == nil && (record.Version != 1 || record.Created <= 0) {
-						observeErr = errors.New("invalid creation record")
-					}
-					e.created = record.Created
+			var data []byte
+			data, observeErr = os.ReadFile(filepath.Join(metadata.GitDir, "repokit-created.json"))
+			if errors.Is(observeErr, os.ErrNotExist) {
+				observeErr = nil
+			} else if observeErr == nil {
+				var record struct {
+					Version int   `json:"version"`
+					Created int64 `json:"created_at"`
 				}
+				observeErr = json.Unmarshal(data, &record)
+				if observeErr == nil && (record.Version != 1 || record.Created <= 0) {
+					observeErr = errors.New("invalid creation record")
+				}
+				e.created = record.Created
 			}
 			if observeErr != nil {
 				if retireAbsent(ctx, e) {
@@ -644,33 +654,37 @@ func worktreeQuery(ctx context.Context, repo string, args ...string) (string, er
 }
 
 func worktreeProtection(ctx context.Context, repo, current string, entry CheckoutEntry) (string, error) {
-	if entry.Path == "" || entry.Primary || entry.Path == current {
-		return "primary_or_current_checkout", nil
+	if reason := registrationProtection(current, entry); reason != "" {
+		return reason, nil
 	}
 	entries, err := ListCheckouts(ctx, repo)
 	if err != nil {
 		return "", err
 	}
-	return protectionInInventory(ctx, current, entry, entries)
-}
-
-// Inventory reuse is limited to planning. The mutation gate calls worktreeProtection again.
-func protectionInInventory(ctx context.Context, current string, entry CheckoutEntry, entries []CheckoutEntry) (string, error) {
-	if entry.Path == "" || entry.Primary || entry.Path == current {
-		return "primary_or_current_checkout", nil
-	}
 	if !slices.Contains(entries, entry) {
 		return "checkout_identity_changed", nil
 	}
-	if entry.Branch == "" {
-		return "detached_checkout", nil
-	}
+	// Resolve again with native Git under the mutation lock, independent of planning.
 	info, err := worktree.Local(ctx, entry.Path)
 	if err != nil {
 		return "", err
 	}
+	return checkoutProtection(info.GitDir, entry, entries)
+}
+
+func registrationProtection(current string, entry CheckoutEntry) string {
+	if entry.Path == "" || entry.Primary || entry.Path == current {
+		return "primary_or_current_checkout"
+	}
+	if entry.Branch == "" {
+		return "detached_checkout"
+	}
+	return ""
+}
+
+func checkoutProtection(gitDir string, entry CheckoutEntry, entries []CheckoutEntry) (string, error) {
 	for _, name := range []string{"locked", "index.lock", "MERGE_HEAD", "rebase-merge", "rebase-apply"} {
-		_, err := os.Lstat(filepath.Join(info.GitDir, name))
+		_, err := os.Lstat(filepath.Join(gitDir, name))
 		if err == nil {
 			if name == "locked" {
 				return "locked", nil

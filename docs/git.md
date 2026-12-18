@@ -168,6 +168,13 @@ SHA-256、reftable 或格式探测失败时，直接选择 process。对于仅�
 对象替换等 SDK 无法确认的情况，SDK 返回 `errors.ErrUnsupported`，由 `internal/git` 将本次查询交给 process。
 缺失由原生 Git 核实，查询错误向上传递，context 已取消时停止查询。
 
+worktree 注册清单由原生 Git 的 `worktree list --porcelain -z` 提供，保留 locked、prunable 和 bare 信息。
+对清单中的常规 checkout，`worktree` 用 go-git v6 的 `CommonFilesystem()` 区分各自的 Git 目录和共享目录，
+核对主 checkout 的 `.git` 和 linked worktree 的反向路径。清理规划复用这次观察来检查锁和读取创建时间。
+独立 Git 目录、配置包含 include 或覆盖 `core.worktree`、路径无法核对时，交给原生 Git 解析。
+初次定位和回退通常用一次 `rev-parse` 读取根目录、Git 目录和共享目录，路径含换行时再逐项查询。
+清理执行前仍在锁内刷新注册清单，并用原生 Git 重新定位目标。worktree 创建和删除继续由 Git 执行。
+
 分支名校验独立于 checkout reader。RepoKit 先检查空名称、`HEAD` 和前导 `-`，再用 SDK 验证完整的
 `refs/heads/<branch>`。SDK 接受时无需启动 Git，SDK 拒绝时交给原生 `check-ref-format` 判定，
 因此 `team/@/one` 等 Git 允许的名称仍可使用。

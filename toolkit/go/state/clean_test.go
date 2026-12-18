@@ -963,3 +963,39 @@ func TestReplacedBinDoesNotBlockSibling(t *testing.T) {
 		}
 	}
 }
+
+// +case=Planning checks locks on registered worktrees without a rev-parse subprocess per checkout.
+func TestWorktreePlanningUsesRegisteredPaths(t *testing.T) {
+	t.Setenv("REPOKIT_HOME", t.TempDir())
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	root, create := retentionFixture(t)
+	create("ready", false)
+	locked := create("pinned", false)
+	fixtureGit(t, root, "worktree", "lock", locked)
+	trace := filepath.Join(t.TempDir(), "trace")
+	t.Setenv("GIT_TRACE2_EVENT", trace)
+	opts := WorktreeCleanOptions{DryRun: true, Policy: &WorktreePolicy{MaxCount: 2, MaxPrepared: 2}}
+	report, err := CleanWorktrees(t.Context(), root, opts)
+	if err != nil || len(report.Errors) != 0 || report.BeforeCount != 2 || len(report.Actions) != 1 || report.Actions[0].Reason != "locked" || report.Actions[0].Path != locked {
+		t.Fatal(report, err)
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if line == "" {
+			continue
+		}
+		var event struct {
+			Event string
+			Argv  []string
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Event == "start" && slices.Contains(event.Argv, "rev-parse") {
+			t.Errorf("unexpected checkout lookup: %v", event.Argv)
+		}
+	}
+}

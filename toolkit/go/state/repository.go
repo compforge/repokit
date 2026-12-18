@@ -75,10 +75,7 @@ func stateLocation(ctx context.Context, repo, home string) (string, CheckoutInfo
 	if err != nil {
 		return "", info, nil, err
 	}
-	repository, err := git.Open(ctx, repo)
-	if err != nil {
-		return "", info, nil, err
-	}
+	repository := git.Repository{Root: info.Root}
 	origin, err := repository.Origin(ctx)
 	if err != nil {
 		return "", info, nil, err

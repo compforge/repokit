@@ -9,8 +9,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	git "github.com/compforge/repokit/toolkit/go/internal/git"
+	"github.com/compforge/repokit/toolkit/go/internal/git/gogit"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 )
@@ -126,5 +128,70 @@ func TestCommitMetadataMissingParent(t *testing.T) {
 		if _, _, err := reader.CommitMetadata(ctx, tip); err == nil {
 			t.Fatal("missing parent accepted")
 		}
+	}
+}
+
+// +case=The SDK distinguishes worktree-local and common directories, including with worktreeConfig enabled.
+func TestRegisteredCheckoutPaths(t *testing.T) {
+	root, err := filepath.EvalSymlinks(fixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	linked := filepath.Join(root, "linked tree")
+	gitCommand(t, root, "worktree", "add", "-b", "topic", linked, "HEAD")
+	gitCommand(t, root, "config", "extensions.worktreeConfig", "true")
+	gitCommand(t, linked, "config", "--worktree", "user.name", "Linked")
+	for _, path := range []string{root, linked} {
+		want, err := worktree.Local(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir, common, err := gogit.RegisteredPaths(path, root)
+		if err != nil || dir != want.GitDir || common != want.CommonDir {
+			t.Fatalf("SDK %q %q %v, native %+v", dir, common, err, want)
+		}
+		want.MainRoot = root
+		got, err := worktree.Checkout(t.Context(), path)
+		if err != nil || got != want {
+			t.Fatalf("checkout %+v %v, want %+v", got, err, want)
+		}
+	}
+	gitCommand(t, linked, "config", "--worktree", "core.worktree", linked)
+	if _, _, err := gogit.RegisteredPaths(linked, root); !errors.Is(err, errors.ErrUnsupported) {
+		t.Fatalf("expected native discovery for overridden worktree, got %v", err)
+	}
+	if got, err := worktree.Checkout(t.Context(), linked); err != nil || got.Root != linked || !got.Linked || got.MainRoot != root {
+		t.Fatal(got, err)
+	}
+}
+
+// +case=A newline in a checkout path cannot be treated as a field delimiter.
+func TestCheckoutPathsNewline(t *testing.T) {
+	root := fixture(t)
+	linked := filepath.Join(root, "line\nbreak")
+	gitCommand(t, root, "worktree", "add", "--detach", linked, "HEAD")
+	got, err := worktree.Local(t.Context(), linked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for flag, value := range map[string]string{"--show-toplevel": got.Root, "--git-dir": got.GitDir, "--git-common-dir": got.CommonDir} {
+		if want, err := process.CheckoutPath(t.Context(), linked, flag); err != nil || value != want {
+			t.Fatalf("%s: got %q, want %q %v", flag, value, want, err)
+		}
+	}
+}
+
+// +case=The caller can distinguish a checkout deadline from an unexplained process kill.
+func TestCheckoutDeadline(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\nexec sleep 5\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
+	defer cancel()
+	_, err := worktree.Local(ctx, dir)
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "--git-common-dir") || !strings.Contains(err.Error(), dir) {
+		t.Fatal(err)
 	}
 }

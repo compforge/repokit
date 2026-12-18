@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/go-git/go-billy/v5/osfs"
-	"github.com/go-git/go-git/v5/plumbing"
-	"github.com/go-git/go-git/v5/plumbing/cache"
-	"github.com/go-git/go-git/v5/storage/filesystem"
-	"github.com/go-git/go-git/v5/storage/filesystem/dotgit"
+	"github.com/go-git/go-billy/v6/osfs"
+	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/cache"
+	"github.com/go-git/go-git/v6/storage/filesystem"
+	"github.com/go-git/go-git/v6/storage/filesystem/dotgit"
 )
 
 // RefReader returns errors.ErrUnsupported when the SDK cannot establish a branch tip.
@@ -25,7 +25,7 @@ type RefReader struct {
 
 // OpenRefReader returns nil for object or ref formats the SDK cannot read.
 func OpenRefReader(gitDir, commonDir, formats string) *RefReader {
-	if len(plumbing.ZeroHash) != 20 || formats != "sha1\nfiles" {
+	if formats != "sha1\nfiles" {
 		return nil
 	}
 	fs := dotgit.NewRepositoryFilesystem(osfs.New(gitDir), osfs.New(commonDir))
@@ -64,6 +64,7 @@ func (reader *RefReader) BranchCommit(ctx context.Context, branch string) (strin
 	if !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return "", false, errors.ErrUnsupported
 	}
+	defer reader.store.CloseIdleDescriptors()
 	if !reader.hasCommit(hash) {
 		// Git also understands peeled tags, partial clones and newly repacked object stores.
 		return "", false, errors.ErrUnsupported
@@ -77,7 +78,7 @@ func (reader *RefReader) BranchCommit(ctx context.Context, branch string) (strin
 // Limit SDK object lookup to the checkout and its immediate alternates. Git
 // handles more complex chains and missing objects with its native traversal.
 func (reader *RefReader) hasCommit(hash plumbing.Hash) bool {
-	if directCommit(&reader.store.ObjectStorage, hash) {
+	if directCommit(reader.store.ObjectStorage, hash) {
 		return true
 	}
 	alternates, err := os.Open(filepath.Join(reader.commonDir, "objects", "info", "alternates"))
@@ -94,7 +95,10 @@ func (reader *RefReader) hasCommit(hash plumbing.Hash) bool {
 			return false
 		}
 		dir := dotgit.New(osfs.New(filepath.Dir(objects)))
-		if directCommit(filesystem.NewObjectStorage(dir, cache.NewObjectLRU(0)), hash) {
+		store := filesystem.NewObjectStorage(dir, cache.NewObjectLRU(0))
+		found := directCommit(store, hash)
+		_ = store.Close()
+		if found {
 			return true
 		}
 	}

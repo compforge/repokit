@@ -322,16 +322,25 @@ func (report *CleanReport) cleanRepository(ctx context.Context, directory string
 				if live != directory || info.CommonDir != access.CommonDir {
 					return fmt.Errorf("checkout identity changed: %s", access.Path)
 				}
-				topology, e := Checkout(ctx, access.Path)
-				if e != nil {
-					return e
-				}
-				control := access.Path
-				if topology.MainRoot != "" {
-					control = topology.MainRoot
+				control := info.Root
+				if info.Linked {
+					topology, err := Checkout(ctx, control)
+					if err != nil {
+						return err
+					}
+					if topology.MainRoot != "" {
+						control = topology.MainRoot
+					}
 				}
 				clones[access.CommonDir] = true
-				policy, err := LoadWorktreePolicy(ctx, control, report.Home)
+				// Reuse the verified Home location only for this same checkout.
+				var policy WorktreePolicy
+				var err error
+				if control == info.Root {
+					policy, err = worktreePolicyAt(report.Home, directory)
+				} else {
+					policy, err = LoadWorktreePolicy(ctx, control, report.Home)
+				}
 				if err != nil {
 					return err
 				}
