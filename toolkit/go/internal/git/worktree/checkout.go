@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compforge/repokit/toolkit/go/internal/git/gogit"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 )
@@ -158,22 +159,14 @@ func equalFoldGitPath(a, b string) bool {
 
 // Local resolves checkout paths without enumerating registered worktrees.
 func Local(ctx context.Context, repo string) (CheckoutInfo, error) {
-	var info CheckoutInfo
-	var err error
-	if info.Root, err = process.CheckoutPath(ctx, repo, "--show-toplevel"); err != nil {
-		return info, err
+	root, dir, common, err := process.CheckoutPaths(ctx, repo)
+	if err != nil {
+		return CheckoutInfo{}, err
 	}
-	if _, err = os.Stat(filepath.Join(info.Root, ".git")); err != nil {
-		return info, fmt.Errorf("not a checkout: %w", err)
+	if _, err := os.Stat(filepath.Join(root, ".git")); err != nil {
+		return CheckoutInfo{}, fmt.Errorf("not a checkout: %w", err)
 	}
-	if info.GitDir, err = process.CheckoutPath(ctx, repo, "--git-dir"); err != nil {
-		return info, err
-	}
-	if info.CommonDir, err = process.CheckoutPath(ctx, repo, "--git-common-dir"); err != nil {
-		return info, err
-	}
-	info.Linked = info.GitDir != info.CommonDir
-	return info, nil
+	return CheckoutInfo{Root: root, GitDir: dir, CommonDir: common, Linked: dir != common}, nil
 }
 
 // Checkout observes the current checkout and shared metadata.
@@ -186,23 +179,44 @@ func Checkout(ctx context.Context, repo string) (CheckoutInfo, error) {
 	return WithEntries(ctx, repo, entries)
 }
 
+// +rule=Only native Git supplies the registrations, including locked and prunable entries.
 func WithEntries(ctx context.Context, repo string, entries []WorktreeEntry) (CheckoutInfo, error) {
-	info, err := Local(ctx, repo)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
+		return CheckoutInfo{}, err
+	}
+	info, err := registeredOrLocal(ctx, repo, entries)
+	if err != nil || len(entries) == 0 {
 		return info, err
 	}
-
-	if len(entries) > 0 {
-		if candidate, err := process.CheckoutPath(ctx, entries[0].Path, "--show-toplevel"); err == nil {
-			// A metadata directory may masquerade as its own work tree, but has no .git entry.
-			if _, err := os.Stat(filepath.Join(candidate, ".git")); err == nil {
-				if common, err := process.CheckoutPath(ctx, candidate, "--git-common-dir"); err == nil && common == info.CommonDir {
-					info.MainRoot = candidate
-				}
-			}
-		}
+	primary := entries[0].Path
+	if info.Root == primary {
+		info.MainRoot = info.Root
+	} else if main, err := Local(ctx, primary); err == nil && main.CommonDir == info.CommonDir {
+		info.MainRoot = main.Root
 	}
-	return info, nil
+	return info, ctx.Err()
+}
+
+func registeredOrLocal(ctx context.Context, repo string, entries []WorktreeEntry) (CheckoutInfo, error) {
+	for _, entry := range entries {
+		if entry.Path != repo || entry.Prunable || entry.SHA == "" {
+			continue
+		}
+		return RegisteredLocal(ctx, repo, entries[0].Path)
+	}
+	return Local(ctx, repo)
+}
+
+// RegisteredLocal resolves a checkout from a live inventory during read-only planning.
+func RegisteredLocal(ctx context.Context, repo, primary string) (CheckoutInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return CheckoutInfo{}, err
+	}
+	dir, common, err := gogit.RegisteredPaths(repo, primary)
+	if err != nil {
+		return Local(ctx, repo)
+	}
+	return CheckoutInfo{Root: repo, GitDir: dir, CommonDir: common, Linked: dir != common}, ctx.Err()
 }
 
 // CheckoutEntry is a checkout registration interpreted as a workspace location.
