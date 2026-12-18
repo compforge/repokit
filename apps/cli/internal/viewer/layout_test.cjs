@@ -4,9 +4,9 @@ const { readFileSync } = require("node:fs");
 const { runInThisContext } = require("node:vm");
 const { join } = require("node:path");
 const cytoscape = require("./static/vendor/cytoscape.min.js");
-const { graphLayout, compoundGroups, arrangeGraph } = runInThisContext(
+const { graphLayout, compoundGroups, arrangeGraph, applyDegree } = runInThisContext(
   "(cytoscape => {\n" + readFileSync(join(__dirname, "static/layout.js"), "utf8") +
-    "\nreturn {graphLayout, compoundGroups, arrangeGraph}; })",
+    "\nreturn {graphLayout, compoundGroups, arrangeGraph, applyDegree}; })",
 )(cytoscape);
 const kinds = new Set(["reads", "calls"]);
 const auto = (level, focus) => graphLayout("auto", level, focus, kinds);
@@ -51,6 +51,27 @@ test("compound bounds isolate documents without changing the edges", t => {
   assert.equal(cy.edges()[0].target().id(), "c");
   const l = a.boundingBox(), r = c.boundingBox();
   assert.ok(l.x2 < r.x1 || r.x2 < l.x1 || l.y2 < r.y1 || r.y2 < l.y1);
+});
+
+// +case=Filtering keeps the hub in place even when all its neighbors disappear.
+test("degree hides incident edges and empty groups without moving the viewport", t => {
+  const nodes = ["hub", "a", "b", "c"].map((id, i) => symbol(id, i < 2 ? "x.js" : "y.js"));
+  const cy = graph(t, nodes, nodes.slice(1).map(n => edge("hub", n.id)), "grouped");
+  for (const n of cy.nodes(":childless")) n.data("degree", n.degree());
+  const positions = () => cy.nodes(":childless").map(n => ({ ...n.position() }));
+  const before = positions(), zoom = cy.zoom(), pan = { ...cy.pan() };
+  applyDegree(cy, 2);
+  assert.deepEqual(cy.nodes(":visible:childless").map(n => n.id()), ["hub"]);
+  assert.equal(cy.nodes(":visible:parent").length, 1);
+  assert.equal(cy.edges(":visible").length, 0);
+  assert.deepEqual(positions(), before);
+  assert.equal(cy.zoom(), zoom);
+  assert.deepEqual(cy.pan(), pan);
+  applyDegree(cy, 0);
+  assert.equal(cy.nodes(":visible:childless").length, 4);
+  assert.equal(cy.nodes(":visible:parent").length, 2);
+  assert.equal(cy.edges(":visible").length, 3);
+  assert.deepEqual(positions(), before);
 });
 
 test("directories and documents group by parent and skip redundant containers", () => {

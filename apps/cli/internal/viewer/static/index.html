@@ -126,6 +126,21 @@
         <div class="graph-stage">
           <div id="graph" aria-label="Interactive code graph"></div>
           <div id="graph-labels" aria-hidden="true"></div>
+          <div class="graph-scales" role="group" aria-label="Graph controls">
+            <div id="degree-control" title="Minimum distinct semantic neighbors in the selected graph">
+              <label for="degree">Degree</label>
+              <output id="degree-value" for="degree"></output>
+              <input id="degree" type="range" min="0" max="0" value="0" />
+              <span id="degree-count"></span>
+            </div>
+            <button id="back-to-graph" type="button" hidden>← Back to graph</button>
+            <div class="zoom-control">
+              <span>Zoom</span>
+              <button id="zoom-out" aria-label="Zoom out">−</button>
+              <span id="zoom-value"></span>
+              <button id="zoom-in" aria-label="Zoom in">+</button>
+            </div>
+          </div>
         </div>
         <div id="graph-empty" hidden>
           No matching nodes. Try another search or document.

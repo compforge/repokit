@@ -3,7 +3,9 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { runInNewContext } = require("node:vm");
 const { join } = require("node:path");
-const build = runInNewContext(readFileSync(join(__dirname, "static/reading-map.js"), "utf8") + "\n buildReadingMap;");
+const { build, degreeStops } = runInNewContext(
+  readFileSync(join(__dirname, "static/reading-map.js"), "utf8") + "\n ({ build: buildReadingMap, degreeStops });"
+);
 const node = (id, kind = "Struct", path = "app.go") => ({ id, name: id, kind, location: { path } });
 const edge = (source, target, kind = "reads") => ({ source, target, kind, confidence: "exact" });
 const kinds = new Set(["Struct"]);
@@ -18,6 +20,17 @@ test("semantic neighbors collapse members and occurrences without inflating degr
   assert.equal(result.metrics.get("B").neighbors.size, 2);
   assert.equal(result.links.find(r => r.source === "A" && r.target === "B").evidence.length, 1);
   assert.equal(result.links.some(r => r.source === r.target), false);
+});
+
+test("degree stops use distinct neighbors before truncation and count tied hubs", () => {
+  const leaves = Array.from({ length: 260 }, (_, i) => node(String(i)));
+  const nodes = [node("A"), node("B"), node("isolated"), ...leaves];
+  const links = leaves.flatMap(n => [edge("A", n.id), edge(n.id, "A"), edge("B", n.id)]);
+  const map = build(nodes, links, kinds, () => true);
+  const stops = degreeStops(map);
+  assert.deepEqual(Array.from(stops, s => [s.degree, s.count]), [[0, 263], [2, 262], [260, 2]]);
+  const empty = degreeStops(build([], [], kinds, () => true));
+  assert.deepEqual(Array.from(empty, s => [s.degree, s.count]), [[0, 0]]);
 });
 
 test("relation filters preserve ownership; kind filters change the projection", () => {
