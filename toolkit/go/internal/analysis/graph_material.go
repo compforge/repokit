@@ -3,6 +3,7 @@ package analysis
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -71,7 +72,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		priority[name] = true
 	}
 	metadata := func(name string) bool {
-		return project.ManifestEcosystem(name) != "" || slices.Contains(matcher.Match(name), shared.ManifestTag)
+		return project.IsGraphConfig(name) || slices.Contains(matcher.Match(name), shared.ManifestTag)
 	}
 	sort.SliceStable(files, func(i, j int) bool {
 		a, b := files[i].Path, files[j].Path
@@ -125,7 +126,26 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	var graph *shared.Graph
 	var report shared.BuildReport
 	n := len(docs)
+	// +spec=Use only admitted snapshot bytes. An explicit environment takes precedence.
+	// +link=repo://docs/codegraph.md#typescript-声明环境
+	summary := -1
+	if cgOpts.ResolutionContext.TypeScriptDeclarations == nil {
+		summary = slices.IndexFunc(docs, func(d shared.Document) bool { return d.Path == project.TypeScriptDeclarationsPath })
+		if summary >= 0 {
+			var declarations *shared.TypeScriptDeclarations
+			if err := json.Unmarshal(docs[summary].Content, &declarations); err != nil {
+				return nil, fmt.Errorf("decode %s: %w", project.TypeScriptDeclarationsPath, err)
+			}
+			if declarations == nil {
+				return nil, fmt.Errorf("decode %s: expected a declaration object", project.TypeScriptDeclarationsPath)
+			}
+			cgOpts.ResolutionContext.TypeScriptDeclarations = declarations
+		}
+	}
 	for {
+		if summary >= n {
+			cgOpts.ResolutionContext.TypeScriptDeclarations = nil
+		}
 		graph, report, err = shared.Build(ctx, source.SnapshotID(), docs[:n], cgOpts)
 		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
 			break
@@ -133,6 +153,9 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		n /= 2
 	}
 	if err != nil {
+		if summary >= 0 && summary < n {
+			return nil, fmt.Errorf("build code graph with %s: %w", project.TypeScriptDeclarationsPath, err)
+		}
 		return nil, fmt.Errorf("build code graph: %w", err)
 	}
 	if n < len(docs) {

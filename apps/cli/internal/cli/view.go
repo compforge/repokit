@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	cg "github.com/compforge/codegraph"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
@@ -11,7 +12,7 @@ import (
 )
 
 func newViewCommand(opts *cmdutil.Options) *cobra.Command {
-	var addr, code string
+	var addr, code, category string
 	var maxDocuments, limit int
 	var diagnostics bool
 	command := &cobra.Command{
@@ -19,10 +20,11 @@ func newViewCommand(opts *cmdutil.Options) *cobra.Command {
 		Long: `Capture tracked and non-ignored working-tree files and build the code graph.
 By default, serve an embedded local web UI. Use Refresh to capture edits.
 With --diagnostics, print one report and exit without starting a server.
-Counts cover the full selected graph. Samples omit dynamic calls unless explicitly requested.
+Counts cover the full selected graph. Samples omit dynamic calls unless filtered by code or category.
 --timeout bounds each build. The web server runs until interrupted.`,
 		Example: `  repocli view
   repocli view --diagnostics
+  repocli view --diagnostics --category unknown --limit 10
   repocli view --diagnostics --code unresolved_import --limit 10 --json`,
 		Args: cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
@@ -33,13 +35,16 @@ Counts cover the full selected graph. Samples omit dynamic calls unless explicit
 				return fmt.Errorf("--max-documents must be positive")
 			}
 			if !diagnostics {
-				if opts.JSON || cmd.Flags().Changed("code") || cmd.Flags().Changed("limit") {
-					return fmt.Errorf("--json, --code and --limit require view --diagnostics")
+				if opts.JSON || cmd.Flags().Changed("code") || cmd.Flags().Changed("category") || cmd.Flags().Changed("limit") {
+					return fmt.Errorf("--json, --code, --category and --limit require view --diagnostics")
 				}
 				return viewer.ValidateAddress(addr)
 			}
 			if cmd.Flags().Changed("addr") {
 				return fmt.Errorf("--addr cannot be used with --diagnostics")
+			}
+			if _, ok := (cg.BuildReport{}).DiagnosticCounts()[cg.DiagnosticCategory(category)]; cmd.Flags().Changed("category") && !ok {
+				return fmt.Errorf("unknown diagnostic category %q", category)
 			}
 			if limit < 0 {
 				return fmt.Errorf("--limit must be nonnegative")
@@ -57,7 +62,7 @@ Counts cover the full selected graph. Samples omit dynamic calls unless explicit
 				if err != nil {
 					return executionFailure(err)
 				}
-				if err := writeViewReport(command.OutOrStdout(), summarizeView(g, code, limit), opts.JSON); err != nil {
+				if err := writeViewReport(command.OutOrStdout(), summarizeView(g, code, cg.DiagnosticCategory(category), limit), opts.JSON); err != nil {
 					return executionFailure(err)
 				}
 				return nil
@@ -72,6 +77,7 @@ Counts cover the full selected graph. Samples omit dynamic calls unless explicit
 	command.Flags().IntVar(&maxDocuments, "max-documents", 2000, "maximum text documents to analyze")
 	command.Flags().BoolVar(&diagnostics, "diagnostics", false, "print one graph diagnostic report and exit (supports --json)")
 	command.Flags().StringVar(&code, "code", "", "filter --diagnostics details by exact code, e.g. dynamic_call")
+	command.Flags().StringVar(&category, "category", "", "filter --diagnostics by internal, external, environment, dynamic, unsupported or unknown")
 	command.Flags().IntVar(&limit, "limit", 5, "maximum --diagnostics details (0 for all matches)")
 	return command
 }

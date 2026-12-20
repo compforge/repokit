@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
@@ -379,5 +380,69 @@ func TestGraphFromSourceOutputMapping(t *testing.T) {
 		if admit && (len(calls) != 1 || calls[0].Confidence != cg.Constrained || calls[0].Target != result.Graph.Find("src/work.ts", cg.Function, "work")[0].ID) {
 			t.Fatalf("output binding: %+v", calls)
 		}
+	}
+}
+
+// +case=TypeScript host declarations are confined to the admitted snapshot and the configured root.
+// +link=repo://docs/codegraph.md#typescript-声明环境
+func TestGraphFromSourceDeclarationEnvironment(t *testing.T) {
+	const summary = ".codegraph/typescript.json"
+	const src = "export function main() { return runtime.label.trim() }"
+	files := map[string]string{
+		summary:       `{"root":"app","globals":{"runtime":{"value":"host"}},"types":{"host":{"properties":{"label":"string"}}}}`,
+		"app/main.ts": src, "elsewhere/main.ts": src,
+	}
+	build := func(opts repokit.GraphOptions, wantInside bool) {
+		t.Helper()
+		source := graphMemory(files)
+		result, err := repokit.GraphFromSource(t.Context(), source, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gaps := map[string]bool{}
+		for _, d := range result.Report.Diagnostics {
+			if d.Message == "runtime" || d.Message == "label" || d.Message == "trim" {
+				gaps[d.Location.Path] = true
+			}
+		}
+		if gaps["app/main.ts"] != wantInside || !gaps["elsewhere/main.ts"] || source.reads[summary] > 1 {
+			t.Fatalf("reads=%v, diagnostics=%+v", source.reads, result.Report.Diagnostics)
+		}
+	}
+	opts := sourceGraphOptions()
+	build(opts, false)
+	opts.CodeGraph.Scope = []string{"app", "elsewhere"}
+	build(opts, true)
+	opts = sourceGraphOptions()
+	opts.Select = func(name string, _ []cg.Tag) bool { return name != summary }
+	build(opts, true)
+	opts = sourceGraphOptions()
+	opts.CodeGraph.MaxDocumentBytes = 100
+	build(opts, true)
+	for _, bad := range []string{"{", "null", `{"globals":{"runtime":{"value":"missing"}}}`} {
+		files[summary] = bad
+		opts = sourceGraphOptions()
+		_, err := repokit.GraphFromSource(t.Context(), graphMemory(files), opts)
+		if err == nil || !strings.Contains(err.Error(), summary) {
+			t.Fatalf("bad summary: %v", err)
+		}
+		opts.CodeGraph.ResolutionContext.TypeScriptDeclarations = &cg.TypeScriptDeclarations{}
+		build(opts, true)
+	}
+}
+
+// +case=Project metadata is admitted before lower-priority source files.
+func TestGraphFromSourceTypeScriptConfigBudget(t *testing.T) {
+	files := map[string]string{"a.ts": "export const a = 0", "src/z.ts": "export const z = 1", "src/tsconfig.json": "{}", ".codegraph/typescript.json": "{}", "src/package.json": "{}"}
+	opts := sourceGraphOptions()
+	opts.CodeGraph.MaxDocuments = 4
+	opts.Prioritize = []string{"src/z.ts"}
+	src := graphMemory(files)
+	r, err := repokit.GraphFromSource(t.Context(), src, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Sources) != 4 || src.reads["a.ts"] != 0 || len(r.InputDiagnostics) != 1 || r.InputDiagnostics[0].Location.Path != "a.ts" {
+		t.Fatalf("reads=%v omissions=%v", src.reads, r.InputDiagnostics)
 	}
 }

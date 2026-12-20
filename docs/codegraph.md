@@ -264,6 +264,27 @@ Go 运行入口只消费 CodeGraph 的声明事实，不能用 `main.go` 文件�
 `Admission.ExcludedTags` 中选择 dependency、test_fixture、generated、tooling、cache 与 build_output；
 所选标签由调用方决定，不能再依赖输入适配器或格式 helper 隐式过滤路径。
 
+### TypeScript 声明环境
+
+`GraphFromSource` 和使用它的 `repocli view` 优先接纳所选的 workspace 清单、`tsconfig.json` 和仓库根下的
+`.codegraph/typescript.json`。最后一项是可选的 CodeGraph 声明摘要，供 TypeScript 和 TSX 使用。
+没有摘要时仍可从源码和清单构图。RepoKit 不扫描本机依赖目录、不安装包，也不执行目标仓库代码。
+
+仓库维护者可在构图前用 [CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)
+从对应版本的声明生成一个 JSON 对象，连同源码一起纳入快照。例如以下摘要只在 `app` 下声明全局对象 `runtime`。
+
+```json
+{
+  "root": "app",
+  "globals": {"runtime": {"value": "Host"}},
+  "types": {"Host": {"properties": {"label": "string"}}}
+}
+```
+
+范围、标签、忽略规则、`Select` 和文档预算同样约束摘要。预算重试只使用保留下来的材料。
+已接纳的摘要格式错误或类型引用无效时，构图报错并标明路径。
+调用方显式传入的 `CodeGraph.ResolutionContext.TypeScriptDeclarations` 优先，不与快照摘要合并。
+
 ## 资源引用
 
 RepoKit 显式启用 CodeGraph 的 `semantics/nodejs.ResourceReferences()`，识别
