@@ -8,10 +8,19 @@ import (
 	shared "github.com/compforge/codegraph"
 )
 
-// IsSourceMaterial recognizes code and manifests without review admission policy.
+// TypeScriptDeclarationsPath is the snapshot's optional CodeGraph declaration summary.
+const TypeScriptDeclarationsPath = ".codegraph/typescript.json"
+
+// IsGraphConfig includes the exact configuration names understood by the graph.
+// Other tsconfig variants can still be useful for source role reporting.
+func IsGraphConfig(name string) bool {
+	return name == TypeScriptDeclarationsPath || path.Base(name) == "tsconfig.json" || ManifestEcosystem(name) != ""
+}
+
+// IsSourceMaterial recognizes code and graph configuration without review admission policy.
 func IsSourceMaterial(name string) bool {
 	tags := materialTags.DocumentTags(shared.Document{Path: name})
-	return ManifestEcosystem(name) != "" || slices.Contains(tags, shared.SourceTag) || slices.Contains(tags, shared.ManifestTag)
+	return IsGraphConfig(name) || slices.Contains(tags, shared.SourceTag) || slices.Contains(tags, shared.ManifestTag)
 }
 
 // SourceRoles combines path conventions and graph facts. Framework/naming roles

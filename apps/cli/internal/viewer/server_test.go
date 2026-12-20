@@ -284,3 +284,19 @@ func TestGraphModuleDeclarationPrecedesSourceWithinDocumentLimit(t *testing.T) {
 		}
 	}
 }
+
+// +case=Loading and refreshing the same graph preserve diagnostic evidence and full category counts.
+func TestDiagnosticCategoriesOnRefresh(t *testing.T) {
+	g := &repokit.GraphSnapshot{Diagnostics: []shared.Diagnostic{{Code: "dynamic_call", Resolution: shared.Resolution{Status: shared.StatusDynamic}, Reason: "receiver_type_unknown"}}}
+	s := &server{current: g, load: func(context.Context) (*repokit.GraphSnapshot, error) { return g, nil }}
+	for method, path := range map[string]string{"GET": "/api/graph", "POST": "/api/refresh"} {
+		w := request(s.handler(), method, path)
+		var got struct {
+			Diagnostics []Diagnostic
+			Categories  map[shared.DiagnosticCategory]int
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Diagnostics) != 1 || got.Diagnostics[0].Code != "dynamic_call" || got.Diagnostics[0].Category != shared.DiagnosticUnknown || got.Categories[shared.DiagnosticUnknown] != 1 || len(got.Categories) != 6 {
+			t.Fatal(err, w.Body.String())
+		}
+	}
+}

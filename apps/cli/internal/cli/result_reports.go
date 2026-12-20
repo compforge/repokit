@@ -97,7 +97,10 @@ func describeResult(r *commandResult, data any) {
 		r.analysisDiagnostics(v.Diagnostics, "tree", "/data/diagnostics")
 	case viewReport:
 		r.Summary = v.summary()
-		r.symbolDiagnostics(v.Snapshot, v.Diagnostics)
+		r.analysisDiagnostics(v.Snapshot.Diagnostics, "snapshot", "/data/snapshot/diagnostics")
+		for i, d := range v.Diagnostics {
+			r.graphDiagnostic(i, d.Diagnostic)
+		}
 	case repokit.SnapshotReport:
 		r.Summary = fmt.Sprintf("Captured %d files; complete=%t", v.FileCount, v.Complete)
 		r.analysisDiagnostics(v.Diagnostics, "snapshot", "/data/diagnostics")
@@ -291,8 +294,12 @@ func (r *commandResult) symbolDiagnostics(snapshot repokit.SnapshotReport, diagn
 
 func (r *commandResult) graphDiagnostics(diagnostics []cg.Diagnostic) {
 	for i, d := range diagnostics {
-		r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "graph", Message: d.Message, Path: d.Location.Path, Line: d.Location.Line, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
+		r.graphDiagnostic(i, d)
 	}
+}
+
+func (r *commandResult) graphDiagnostic(i int, d cg.Diagnostic) {
+	r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "graph", Message: d.Message, Path: d.Location.Path, Line: d.Location.Line, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
 }
 
 func hasFailedRecipe(report depot.Report) bool {

@@ -157,7 +157,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	return result, errs.Wrap(err, "graph.failed", "graph", "")
 }
 
-// IsSourceMaterial recognizes source/manifest formats; GraphOptions controls admission.
+// IsSourceMaterial recognizes source and graph configuration formats; GraphOptions controls admission.
 func IsSourceMaterial(name string) bool { return project.IsSourceMaterial(name) }
 
 // SourceRoles provides conventional file roles and semantic roles from an optional graph.

@@ -70,6 +70,7 @@ function button(text, action) {
 function setModel(data) {
   model = data;
   dynamicCount = data.diagnostics.filter(isDynamicCall).length;
+  setDiagnosticCategories(data.categories);
   proofs = new Map(data.relations.map(r => [r.id, r]));
   // Index once per snapshot: document aggregation visits every relationship.
   sourceContributions = new Map();
@@ -746,7 +747,19 @@ function diagnosticStats() {
   return model.snapshot.diagnostics.length + " capture gaps · " +
     (model.diagnostics.length - dynamicCount) + " graph diagnostics · " + dynamicCount + " dynamic calls";
 }
+function setDiagnosticCategories(counts) {
+  const select = $("diagnostic-category");
+  const previous = select.value;
+  select.replaceChildren();
+  for (const [key, count] of [["", model.diagnostics.length], ...Object.entries(counts)]) {
+    const option = make("option", (key || "All categories") + " (" + count + ")");
+    option.value = key;
+    select.append(option);
+  }
+  select.value = previous;
+}
 function showDiagnostics(path = "", includeDynamic = false) {
+  $("diagnostic-category").value = "";
   $("include-dynamic").checked = includeDynamic;
   $("diagnostic-search").value = path;
   renderDiagnostics();
@@ -757,23 +770,24 @@ function renderDiagnostics() {
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();
-  // +spec=Only graph dynamic calls are opt-in. Capture gaps always stay visible.
+  // +spec=A category includes all its call sites. Graph filters never classify capture gaps.
   // +link=repo://docs/view.md
-  const includeDynamic = $("include-dynamic").checked;
+  const category = $("diagnostic-category").value;
+  const includeDynamic = Boolean(category) || $("include-dynamic").checked;
   $("diagnostic-count").textContent = model.diagnostics.length + model.snapshot.diagnostics.length - (includeDynamic ? 0 : dynamicCount);
   if (activeTab === "diagnostics") $("stats").textContent = diagnosticStats();
-  const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.message}`.toLowerCase().includes(query);
+  const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.reason || ""} ${d.importFailure || ""} ${d.message}`.toLowerCase().includes(query);
   const issues = model.snapshot.diagnostics.filter(matches);
   let dynamic = 0;
   for (const d of model.diagnostics) {
-    if (!matches(d)) continue;
+    if ((category && d.category !== category) || !matches(d)) continue;
     if (isDynamicCall(d)) {
       dynamic++;
       if (!includeDynamic) continue;
     }
     issues.push(d);
   }
-  $("dynamic-coverage").hidden = !dynamic && !includeDynamic;
+  $("dynamic-coverage").hidden = Boolean(category) || (!dynamic && !includeDynamic);
   $("dynamic-count").textContent = dynamic;
   panel.append(
     make(
@@ -784,6 +798,10 @@ function renderDiagnostics() {
   for (const d of issues.slice(0, 200)) {
     const item = make("div", undefined, "item");
     item.append(make("span", d.code, "badge"), make("p", d.message));
+    if (d.category) {
+      const evidence = [d.category, d.reason, d.importFailure].filter(Boolean);
+      item.append(make("p", evidence.join(" · "), "meta"));
+    }
     if (d.location?.path)
       item.append(
         make(
@@ -829,6 +847,7 @@ $("reset-graph").addEventListener("click", () => {
   for (const filter of document.querySelectorAll(".graph-controls details")) filter.open = false;
   setModel(model);
 });
+$("diagnostic-category").addEventListener("change", renderDiagnostics);
 $("diagnostic-search").addEventListener("input", renderDiagnostics);
 $("include-dynamic").addEventListener("change", renderDiagnostics);
 const tabs = [...document.querySelectorAll('[role="tab"]')];

@@ -23,15 +23,17 @@ Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，
 
 ```sh
 repocli view --diagnostics
-repocli view --diagnostics --code unresolved_import --limit 10
+repocli view --diagnostics --category unknown --limit 10
+repocli view --diagnostics --category environment --code unresolved_import --limit 10
 repocli view --diagnostics --code unresolved_import_binding --limit 0 --json
 ```
 
 `--diagnostics` 复用网页的工作树捕获、选材、预算和构图入口，输出报告后退出，不监听端口。
 可用 `--repo`、`--max-documents` 和 `--timeout` 指定范围和预算，不能同时指定 `--addr`。
 
-默认展示前 5 条图诊断，动态调用单独计数。用 `--code` 精确选择一种诊断，例如
-`dynamic_call`，用 `--limit 0` 展示全部匹配项。两者只影响明细，采集缺口与全图统计始终保留。
+默认展示前 5 条图诊断，动态调用单独计数。用 `--code` 精确选择诊断码，用 `--category` 选择
+`internal`、`external`、`environment`、`dynamic`、`unsupported` 或 `unknown`。两个条件同时提供时取交集。
+用 `--limit 0` 展示全部匹配项。筛选与截取只影响明细，采集缺口与全图统计始终保留。
 构图成功时诊断数量不影响退出码。
 
 JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、捕获完整性和采集缺口。
@@ -43,6 +45,11 @@ JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、
 `graphDiagnostics` 不含 `dynamicCalls`。`counts` 按 code 统计全部图诊断（含动态调用），
 `reasons` 按 code 细分已提供的 reason。`matched` 是截取前的匹配数，
 `diagnostics` 保留选中明细的原始位置等证据。顶层 diagnostics 对应采集缺口和选中明细。
+
+`categories` 统计全部图诊断，包含零值与动态调用，不含快照采集缺口。每条明细的 `category`
+由 CodeGraph 按现有证据判定。查看 `reason` 和 `importFailure` 可区分接收者未知、模块未加载和转导出等情况。
+例如 `dynamic_call` 可能源于未知接收者，使用 `--category unknown` 会显示这样的调用。
+`internal` 为零仍可能存在尚未定位到仓内的漏绑。声明材料见 [TypeScript 声明环境](codegraph.md#typescript-声明环境)。
 
 ## 模型与流程
 
@@ -235,7 +242,7 @@ diagnostics 汇总捕获诊断和图解析诊断，支持按路径、代码或�
 及可用的 outline，帮助读者解释某个文件为何缺失、某种关系为何无法确认。
 
 静态目标不确定的动态调用（dynamic_call）默认只显示匹配数量，勾选后可查看逐条位置和消息。
-标签计数跟随勾选状态，搜索仅缩小列表与匹配数量。快照捕获缺口始终参与搜索，原始图诊断保持完整。
+选择图诊断分类时，列表包含该类的所有调用。搜索可按路径、诊断码、消息、绑定原因和导入失败原因缩小范围。快照捕获缺口始终参与搜索，原始图诊断保持完整。
 
 该页与 graph 共用快照，诊断数量不表示代码缺陷数量。confidence 表达静态证据强度，不是改动影响
 概率；没有诊断不证明分析完备，没有边也不证明无依赖。

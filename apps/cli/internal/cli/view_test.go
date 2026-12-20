@@ -18,7 +18,7 @@ func TestViewCommandHelpAndUsage(t *testing.T) {
 	}
 	for _, flags := range [][]string{
 		{"--json"}, {"--timeout", "0s"}, {"--max-documents", "0"}, {"--addr", "0.0.0.0:5484"}, {"extra"},
-		{"--code", "unresolved_import"}, {"--limit", "3"},
+		{"--code", "unresolved_import"}, {"--limit", "3"}, {"--category", "unknown"}, {"--diagnostics", "--category", "invalid"},
 		{"--diagnostics", "--limit", "-1"}, {"--diagnostics", "--addr", "127.0.0.1:0"},
 	} {
 		out.Reset()
@@ -71,6 +71,11 @@ func TestViewDiagnostics(t *testing.T) {
 		len(result.Diagnostics) != 1 || result.Diagnostics[0].Evidence != "/data/diagnostics/0" {
 		t.Fatalf("unexpected result %s: %v", data, err)
 	}
+	data = run("--category", "environment", "--code", "unresolved_import", "--limit", "1", "--json")
+	report = viewReport{}
+	if err := json.Unmarshal(resultData(t, data), &report); err != nil || report.Matched != 2 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Category != cg.DiagnosticEnvironment || report.Categories[cg.DiagnosticEnvironment] < 2 || len(report.Categories) != 6 {
+		t.Fatalf("filtered categories %s: %v", data, err)
+	}
 	data = run("--max-documents", "1", "--code", "unknown", "--json")
 	report = viewReport{}
 	if err := json.Unmarshal(resultData(t, data), &report); err != nil ||
@@ -84,14 +89,26 @@ func TestViewDiagnosticSampling(t *testing.T) {
 		Snapshot:    repokit.SnapshotReport{Diagnostics: []repokit.Diagnostic{{Code: "unavailable"}}},
 		Diagnostics: []cg.Diagnostic{{Code: "dynamic_call"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}},
 	}
-	r := summarizeView(g, "", 0)
+	r := summarizeView(g, "", "", 0)
 	if r.GraphDiagnostics != 2 || r.DynamicCalls != 1 || r.Matched != 2 || len(r.Diagnostics) != 2 ||
 		r.Reasons["unresolved_reference"]["receiver_type_unknown"] != 2 || len(r.Snapshot.Diagnostics) != 1 {
 		t.Fatal(r)
 	}
-	r = summarizeView(g, "dynamic_call", 1)
+	r = summarizeView(g, "dynamic_call", "", 1)
 	if r.Matched != 1 || len(r.Diagnostics) != 1 ||
 		r.Diagnostics[0].Code != "dynamic_call" || r.Counts["unresolved_reference"] != 2 {
+		t.Fatal(r)
+	}
+}
+
+// +case=Filtering for missing evidence includes unresolved callee reads with a dynamic call code.
+func TestViewCategoryIncludesCalleeGaps(t *testing.T) {
+	g := &repokit.GraphSnapshot{Diagnostics: []cg.Diagnostic{
+		{Code: "dynamic_call", Reason: "receiver_type_unknown", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
+		{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
+	}}
+	r := summarizeView(g, "", cg.DiagnosticUnknown, 0)
+	if r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Reason != "receiver_type_unknown" || r.DynamicCalls != 2 || r.Categories[cg.DiagnosticDynamic] != 1 || r.Categories[cg.DiagnosticUnknown] != 1 {
 		t.Fatal(r)
 	}
 }

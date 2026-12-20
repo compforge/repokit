@@ -16,11 +16,30 @@ import (
 	"sync"
 	"time"
 
+	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
 //go:embed static
 var assets embed.FS
+
+// Diagnostic adds the derived category to the original graph evidence on the wire.
+type Diagnostic struct {
+	cg.Diagnostic
+	Category cg.DiagnosticCategory `json:"category"`
+}
+
+func writeGraph(w http.ResponseWriter, graph *repokit.GraphSnapshot) {
+	diagnostics := make([]Diagnostic, len(graph.Diagnostics))
+	for i, d := range graph.Diagnostics {
+		diagnostics[i] = Diagnostic{Diagnostic: d, Category: d.Category()}
+	}
+	writeJSON(w, struct {
+		*repokit.GraphSnapshot
+		Diagnostics []Diagnostic                  `json:"diagnostics"`
+		Categories  map[cg.DiagnosticCategory]int `json:"categories"`
+	}{graph, diagnostics, cg.BuildReport{Diagnostics: graph.Diagnostics}.DiagnosticCounts()})
+}
 
 type Loader func(context.Context) (*repokit.GraphSnapshot, error)
 
@@ -105,7 +124,7 @@ func (s *server) handler() http.Handler {
 		panic(err)
 	} // Embedded directory is a build-time invariant.
 	mux.Handle("GET /", http.FileServer(http.FS(static)))
-	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.snapshot()) })
+	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) { writeGraph(w, s.snapshot()) })
 	mux.HandleFunc("GET /api/source", s.source)
 	mux.HandleFunc("POST /api/refresh", s.reload)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -153,7 +172,7 @@ func (s *server) reload(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.current = next
 	s.mu.Unlock()
-	writeJSON(w, next)
+	writeGraph(w, next)
 }
 
 func (s *server) source(w http.ResponseWriter, r *http.Request) {

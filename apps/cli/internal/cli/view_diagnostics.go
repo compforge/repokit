@@ -9,32 +9,36 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
+	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
 type viewReport struct {
-	Snapshot         repokit.SnapshotReport    `json:"snapshot"`
-	Documents        int                       `json:"documents"`
-	DocumentPairs    int                       `json:"documentPairs"`
-	DirectoryPairs   int                       `json:"directoryPairs"`
-	CrossFileCalls   int                       `json:"crossFileCalls"`
-	GraphDiagnostics int                       `json:"graphDiagnostics"`
-	DynamicCalls     int                       `json:"dynamicCalls"`
-	Counts           map[string]int            `json:"counts"`
-	Reasons          map[string]map[string]int `json:"reasons"`
-	Code             string                    `json:"code,omitempty"`
-	Matched          int                       `json:"matched"`
-	Diagnostics      []cg.Diagnostic           `json:"diagnostics"`
+	Snapshot         repokit.SnapshotReport        `json:"snapshot"`
+	Documents        int                           `json:"documents"`
+	DocumentPairs    int                           `json:"documentPairs"`
+	DirectoryPairs   int                           `json:"directoryPairs"`
+	CrossFileCalls   int                           `json:"crossFileCalls"`
+	GraphDiagnostics int                           `json:"graphDiagnostics"`
+	DynamicCalls     int                           `json:"dynamicCalls"`
+	Counts           map[string]int                `json:"counts"`
+	Reasons          map[string]map[string]int     `json:"reasons"`
+	Code             string                        `json:"code,omitempty"`
+	Matched          int                           `json:"matched"`
+	Categories       map[cg.DiagnosticCategory]int `json:"categories"`
+	Category         cg.DiagnosticCategory         `json:"category,omitempty"`
+	Diagnostics      []viewer.Diagnostic           `json:"diagnostics"`
 }
 
 // +spec=Sampling affects graph diagnostic details only. Keep capture gaps and full graph counts visible.
 // +link=repo://docs/view.md
-func summarizeView(g *repokit.GraphSnapshot, code string, limit int) viewReport {
+func summarizeView(g *repokit.GraphSnapshot, code string, category cg.DiagnosticCategory, limit int) viewReport {
 	r := viewReport{
 		Snapshot: g.Snapshot, Documents: g.Documents,
 		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
-		Code: code, Diagnostics: []cg.Diagnostic{},
+		Categories: cg.BuildReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
+		Code:       code, Category: category, Diagnostics: []viewer.Diagnostic{},
 	}
 	// A call site can belong to a module rather than a located declaration.
 	paths := make(map[string]string, len(g.Nodes))
@@ -58,12 +62,18 @@ func summarizeView(g *repokit.GraphSnapshot, code string, limit int) viewReport 
 			}
 			r.Reasons[d.Code][d.Reason]++
 		}
-		if (code != "" && code != d.Code) || (code == "" && d.Code == "dynamic_call") {
+		group := d.Category()
+		if code != "" && code != d.Code || category != "" && category != group {
+			continue
+		}
+		// Category is independent of the raw code. A failed callee lookup can
+		// have code dynamic_call and still need investigation as unknown.
+		if code == "" && category == "" && d.Code == "dynamic_call" {
 			continue
 		}
 		r.Matched++
 		if limit == 0 || len(r.Diagnostics) < limit {
-			r.Diagnostics = append(r.Diagnostics, d)
+			r.Diagnostics = append(r.Diagnostics, viewer.Diagnostic{Diagnostic: d, Category: group})
 		}
 	}
 	r.DynamicCalls = r.Counts["dynamic_call"]
@@ -86,6 +96,11 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	for _, d := range r.Snapshot.Diagnostics {
 		fmt.Fprintf(&text, "  capture %s %s %q\n", d.Code, d.Path, d.Message)
 	}
+	fmt.Fprint(&text, "Categories (all graph entries)")
+	for _, category := range slices.Sorted(maps.Keys(r.Categories)) {
+		fmt.Fprintf(&text, "  %s=%d", category, r.Categories[category])
+	}
+	text.WriteByte('\n')
 	for _, code := range slices.Sorted(maps.Keys(r.Counts)) {
 		fmt.Fprintf(&text, "  %6d  %s", r.Counts[code], code)
 		for _, reason := range slices.Sorted(maps.Keys(r.Reasons[code])) {
@@ -97,9 +112,16 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	if r.Code != "" {
 		fmt.Fprintf(&text, " (%s)", r.Code)
 	}
+	if r.Category != "" {
+		fmt.Fprintf(&text, " (category=%s)", r.Category)
+	}
 	text.WriteByte('\n')
 	for _, d := range r.Diagnostics {
 		fmt.Fprintf(&text, "  %s:%d:%d  %s  %q", d.Location.Path, d.Location.Line, d.Location.Column, d.Code, d.Message)
+		fmt.Fprintf(&text, " [%s]", d.Category)
+		if d.ImportFailure != "" {
+			fmt.Fprintf(&text, " import=%s", d.ImportFailure)
+		}
 		if d.Reason != "" {
 			fmt.Fprintf(&text, " (%s)", d.Reason)
 		}
