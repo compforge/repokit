@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	shared "github.com/compforge/codegraph"
+	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
 
@@ -48,6 +49,9 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		opts.CodeGraph.Admission = &shared.AdmissionPolicy{ExcludedTags: []shared.Tag{shared.DependencyTag}}
 	}
 	cgOpts := opts.CodeGraph
+	if cgOpts.Analysis.FlowSteps == 0 {
+		cgOpts.Analysis.FlowSteps = codegraph.DefaultFlowSteps
+	}
 	if source == nil {
 		return nil, fmt.Errorf("graph source is required")
 	}

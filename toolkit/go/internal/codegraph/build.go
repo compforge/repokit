@@ -14,6 +14,11 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
+// DefaultFlowSteps bounds control flow and type proofs for one repository graph.
+// +why=A full repository can exhaust the library's flow budget before reaching the publication limits.
+// +link=repo://docs/codegraph.md
+const DefaultFlowSteps = 8_000_000
+
 // BuildOptions supplies a single captured version and bounded extraction needs.
 // Files is a read-only catalog, not an instruction to parse every source.
 type BuildOptions struct {
@@ -131,7 +136,11 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 			return nil, err
 		}
 	}
-	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{Admission: req.Admission, MaxDocuments: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations, MaxResultRows: req.MaxRelations, MaxResultBytes: 64 << 20, TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences()})
+	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{
+		Admission: req.Admission, MaxDocuments: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations,
+		Analysis:      shared.AnalysisLimits{FlowSteps: DefaultFlowSteps},
+		MaxResultRows: req.MaxRelations, MaxResultBytes: 64 << 20, TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences(),
+	})
 	if err != nil {
 		return nil, err
 	}
