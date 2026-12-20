@@ -42,7 +42,9 @@ Go package 关系和测试候选仍由 RepoKit 负责。
 diff 的共享 Builder 显式采用 AnalysisAdmission 的实体粒度，保留核心声明及 dependency bridges，
 按需发布节点；仓库捕获层已确定的材料范围保持不变，包括显式测试候选。view 继续使用完整图。
 省略的局部变量仍参与语言绑定，修改行由保留的所属声明覆盖；无法定位时使用文件级保守种子。
-MaxNodes / MaxRelations 约束共享图的发布规模，内部语义工作由 CodeGraph 的独立分析额度保护。
+`MaxNodes` 和 `MaxRelations` 约束共享图的发布规模。控制流、到达定义和类型收窄单独消耗 `FlowSteps`。
+RepoKit 对每个版本的源码图默认提供 800 万步，覆盖影响分析和完整仓库构图。`GraphFromSource` 的调用方可以通过
+`CodeGraph.Analysis.FlowSteps` 指定其他上限。调整节点或关系数量不会改变这项预算。
 
 ## 概念
 

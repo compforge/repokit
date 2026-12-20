@@ -122,6 +122,40 @@ func TestGraphFromSourceKeepsModulesPriorityAndIgnoreRules(t *testing.T) {
 	}
 }
 
+// +case:id=source_graph_flow_budget,desc=`Narrow a cross-file receiver through a const guard`,expect=`Resolve the method with defaults and honor a smaller explicit flow budget`
+// +link=repo://docs/codegraph.md
+func TestGraphFromSourceFlowBudget(t *testing.T) {
+	source := graphMemory(map[string]string{
+		"model.ts": `export class Ready { kind: "ready" = "ready"; save() {} }
+export type Job = Ready | { kind: "waiting" }`,
+		"run.ts": `import type { Job } from "./model"
+export function run(job: Job) {
+	const ready = job.kind === "ready"
+	if (ready) job.save()
+}`,
+	})
+	opts := sourceGraphOptions()
+	result, err := repokit.GraphFromSource(t.Context(), source, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := slices.ContainsFunc(result.Graph.Relations(), func(r cg.Relation) bool {
+		if r.Kind != cg.Calls || r.Location.Path != "run.ts" {
+			return false
+		}
+		target, ok := result.Graph.Node(r.Target)
+		return ok && target.Location.Path == "model.ts" && target.QualifiedName == "Ready.save"
+	})
+	if !found || result.Report.Analysis.FlowSteps <= 1 {
+		t.Fatalf("call found=%v, flow steps=%d", found, result.Report.Analysis.FlowSteps)
+	}
+
+	opts.CodeGraph.Analysis.FlowSteps = 1
+	if _, err := repokit.GraphFromSource(t.Context(), source, opts); !errors.Is(err, cg.ErrBuildBudget) {
+		t.Fatalf("explicit flow budget lost: %v", err)
+	}
+}
+
 func TestGraphFromSourceBudgetReductionIsExplicit(t *testing.T) {
 	source := graphMemory(map[string]string{"first.go": "package p\nfunc First(){}\n"})
 	opts := sourceGraphOptions()
