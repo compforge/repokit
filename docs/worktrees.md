@@ -51,6 +51,75 @@ Bin 记录 manager、action、错误码、安装器退出码及可识别的原�
 中实际发生的阶段。`ensure` 不隐式安装依赖；调用方决定是否继续运行 `depot prepare` 和验证。
 通用生命周期判断归 state，checkout 拓扑与 worktree 操作归 internal/git/worktree，原生 Git 查询和创建归 internal/git/process，限时命令执行归 internal/git/process/command，refs、push、互斥与恢复记录机制归 internal/git；任务与 session 归属留在调用方。
 
+## 检查工作树之间的重叠
+
+```sh
+repocli worktree overlap --repo .
+repocli worktree overlap primary topic --repo . --json
+repocli worktree overlap api web --repo .
+```
+
+省略名称时列出当前 clone 已登记的 checkout 并两两比较。指定两个名称时只比较这一对。
+`primary` 表示主 checkout，linked worktree 默认用目录名，与分支名无关。目录名重复或与
+`primary` 同名时，使用全量结果中 `data.worktrees[].name` 给出的绝对路径。
+
+每对以双方 HEAD 的唯一 merge base 为基线，观察到各自工作目录的累计变化，含本地提交、
+当前工作文件和 Git 可见的未跟踪文件。暂存后继续编辑时以工作文件为准。命令只读，
+每次调用对同一 checkout 和基线组合只做一次 [impact 分析](diff.md)，各 checkout 依次采集。
+`leftSnapshot` 和 `rightSnapshot` 是分析快照摘要，合并命令校验来源时另取 Git tree ID。
+
+| `data.pairs[]` 中的证据 | 含义 |
+|---|---|
+| `files[].path` | 双方都修改的路径，包括重命名前后的路径。 |
+| `files[].hunks` | 共同基线上的重叠行区间，`start` 为起始行，`count` 为行数。零行表示同一插入点。 |
+| `files[].symbols` | 同一路径下双方改动涉及的同名限定符号，包含修改前后的声明。 |
+| `dependencies` | 从一方变更出发，沿已知依赖影响另一方修改的文件。记录方向、快照侧、置信度和依赖路径。 |
+
+重叠提示供开发者判断是否需要协调，发现重叠仍返回成功。检查 `data.complete`、每对的
+`complete` 和 `data.diagnostics`。缺少唯一基线、快照变化或依赖分析覆盖不足时，空结果
+无法排除风险。实际 Git 冲突用 `worktree merge --dry-run` 检查，合入后仍需验证。
+Go 入口为 `worktree.Overlap(ctx, repo, names...)`。
+
+## 合并未提交的修改
+
+`worktree merge` 将一个具名 worktree 的选定修改合入 `--repo` 指定的目标工作目录。
+两边必须是同一 clone 中不同的已登记 checkout，各自在本地分支上，且 HEAD 指向同一 commit。
+来源名沿用 `ensure` 的解析规则。目标可以是主 checkout，也可以是另一个 linked worktree。
+
+```sh
+repocli worktree merge topic --repo .
+repocli worktree merge topic --repo . --dry-run --json
+repocli worktree merge topic --repo . --tree <source-tree-id>
+```
+
+默认直接合并。目标有 writer 时须传匹配的 `--owner`，空闲时省略。
+成功返回 `status=applied`、`applied=true`。只更新目标工作目录，保留双方 HEAD、真实 index 和来源文件。
+没有差异时 `writeAttempted=false`。验证、提交、推送和回收均由调用方决定。
+
+- `--dry-run` 预览合并，不要求目标 writer 身份，不写工作文件。检查 `status=ready`、
+  `data.paths`（将更新的路径）和 `data.tree`（合并后的树）。
+- `--tree` 校验来源所选内容的完整 Git tree ID，可取自预览的 `data.source.tree`，
+  或在来源 checkout 以相同选择参数运行 `git commit plan` 得到的 `data.tree`。
+  不匹配时返回 `worktree.merge_changed`，不写入。目标始终使用执行时的内容，允许连续合入多份修改。
+
+来源默认 `--mode tracked`。仅取暂存内容用 `--mode staged`。指定路径或引入未跟踪新文件时，
+使用 `--mode files --file src/a.go --file src/new.go`，选择范围遵循 [commit plan](git-commit.md)。
+目标固定用 tracked，保留已有的工作区修改。合入的新文件通常仍是未跟踪文件，后续验证或提交完整成果时要明确纳入。
+目标的未跟踪或忽略文件占用新增路径时停止。合并不支持修改子模块、写入 `.worktrees` 或更新带有
+skip-worktree / assume-unchanged 条目的目标。
+
+合并和预览均在 clone lease 和双方 index 锁内，以共同 HEAD 为基线，用临时 index 生成两棵树，
+再运行支持 `--merge-base` 和 tree 输入的 `git merge-tree --write-tree`。这可能写 Git 对象、
+运行 Git 配置的过滤器和合并驱动。协作锁无法阻止直接编辑文件，执行期间应暂停双方写入。
+
+| 结果 | 后续操作 |
+|---|---|
+| `conflicted` | 非零退出，查看 `data.conflicts`。两个工作目录保留原状，协调修改后重试。 |
+| `blocked` | 查看错误，核对来源选择、writer 和目标路径。 |
+| `unknown` | 写入或核验失败，目标可能部分更新。先检查 `data.paths` 和实际内容，避免自动重试。 |
+
+Go 入口为 `worktree.Merge`，通过 `MergeOptions` 指定 `Selection`、`ExpectedSourceTree`、`Owner` 和 `DryRun`。
+
 ## Checkout writer
 
 主 checkout 和 linked checkout 均可登记一个写入者。调用方提供稳定的 owner 字符串；
