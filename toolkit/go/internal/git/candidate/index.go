@@ -1,10 +1,12 @@
-package commit
+// Package candidate builds a Git tree in an isolated index for commits and local merges.
+package candidate
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/compforge/repokit/toolkit/go/errs"
 	repogit "github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
@@ -15,11 +17,45 @@ import (
 	"time"
 )
 
+type Selection struct {
+	Mode  string   `json:"mode"`  // staged, tracked, or files
+	Paths []string `json:"paths"` // literal checkout-root-relative paths (files mode only)
+}
+type Intent struct {
+	Selection
+	Branch           string `json:"branch"`
+	Head             string `json:"head"` // full commit ID or "unborn"
+	Tree             string `json:"tree"`
+	IndexFingerprint string `json:"indexFingerprint"`
+}
+type Change struct {
+	Path    string `json:"path"`
+	OldMode string `json:"oldMode"`
+	NewMode string `json:"newMode"`
+}
+
+type Snapshot struct {
+	Intent
+	Changes []Change
+}
+
+// Prepare uses a fresh index path while the caller holds the checkout's index lock.
+func Prepare(ctx context.Context, info worktree.CheckoutInfo, index string, selection Selection) (Snapshot, error) {
+	var result Snapshot
+	o := operation{ctx: ctx, info: info, reader: repogit.NewReader(ctx, info), report: &result, index: index}
+	err := o.prepare(selection)
+	return result, err
+}
+
+func failure(code, message string) error {
+	return &errs.Error{Code: "git.commit_" + code, Message: message}
+}
+
 type operation struct {
 	ctx    context.Context
 	info   worktree.CheckoutInfo
 	reader repogit.Reader
-	report *Report
+	report *Snapshot
 	index  string
 }
 
@@ -34,7 +70,7 @@ func (o *operation) query(args ...string) (string, error) {
 	}
 	return strings.TrimSuffix(r.Stdout, "\n"), nil
 }
-func fingerprint(path string) (string, []byte, error) {
+func Fingerprint(path string) (string, []byte, error) {
 	b, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return "missing", nil, nil
@@ -45,11 +81,11 @@ func fingerprint(path string) (string, []byte, error) {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:]), b, nil
 }
-func (o *operation) identity() (string, string, error) {
-	ref, sha, err := o.reader.AttachedHead(o.ctx)
+func Identity(ctx context.Context, reader repogit.Reader) (string, string, error) {
+	ref, sha, err := reader.AttachedHead(ctx)
 	if err != nil {
-		if ref == "" && o.ctx.Err() == nil {
-			return "", "", failure("detached", "commit requires an attached local branch")
+		if ref == "" && ctx.Err() == nil {
+			return "", "", failure("detached", "candidate requires an attached local branch")
 		}
 		return "", "", err
 	}
@@ -81,7 +117,7 @@ func (o *operation) prepare(selection Selection) error {
 		paths = append(paths, filepath.ToSlash(path))
 	}
 	o.report.Selection = Selection{selection.Mode, paths}
-	branch, head, e := o.identity()
+	branch, head, e := Identity(o.ctx, o.reader)
 	if e != nil {
 		return e
 	}
@@ -90,14 +126,14 @@ func (o *operation) prepare(selection Selection) error {
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"} {
 		_, e := os.Stat(filepath.Join(o.info.GitDir, name))
 		if e == nil {
-			return failure("in_progress", "finish or abort the active Git operation before committing")
+			return failure("in_progress", "finish or abort the active Git operation before preparing a candidate")
 		}
 		if !os.IsNotExist(e) {
 			return e
 		}
 	}
 	original := filepath.Join(o.info.GitDir, "index")
-	digest, b, e := fingerprint(original)
+	digest, b, e := Fingerprint(original)
 	if e != nil {
 		return e
 	}
@@ -105,6 +141,14 @@ func (o *operation) prepare(selection Selection) error {
 	if b != nil {
 		if e = os.WriteFile(o.index, b, 0600); e != nil {
 			return e
+		}
+		// +why=Copying the index with a newer mtime disables Git's racy-clean check for edits made during the original timestamp tick.
+		info, err := os.Stat(original)
+		if err != nil {
+			return err
+		}
+		if err = os.Chtimes(o.index, info.ModTime(), info.ModTime()); err != nil {
+			return err
 		}
 	}
 	base := head
@@ -181,7 +225,6 @@ func (o *operation) prepare(selection Selection) error {
 		return e
 	}
 	o.report.Changes = changes
-	o.report.Empty = len(changes) == 0
 	if selection.Mode == "files" {
 		for _, c := range changes {
 			if !matches(c.Path, paths) {
@@ -204,6 +247,11 @@ func (o *operation) changes(base string) ([]Change, error) {
 	if e != nil {
 		return nil, e
 	}
+	return ParseChanges(raw)
+}
+
+// ParseChanges reads the raw NUL-delimited, rename-disabled Git diff format.
+func ParseChanges(raw string) ([]Change, error) {
 	parts := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
 	out := []Change{}
 	if raw == "" {

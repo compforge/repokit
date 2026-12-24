@@ -50,22 +50,10 @@ func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (repo
 		operationCtx, cancel = context.WithTimeout(ctx, options.Timeout)
 		defer cancel()
 	}
-	if strings.TrimSpace(repo) == "" || strings.TrimSpace(name) == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") || filepath.IsAbs(name) {
-		return report, &errs.Error{Code: "worktree.invalid_argument", Message: "repository and a single directory name are required"}
-	}
-
-	info, e := gitworktree.Checkout(operationCtx, repo)
+	info, destination, e := namedCheckout(operationCtx, repo, name)
 	if e != nil {
 		return report, e
 	}
-	primary := info.MainRoot
-	if !info.Linked {
-		primary = info.Root
-	}
-	if primary == "" {
-		return report, &errs.Error{Code: "worktree.primary_unknown", Message: "primary checkout cannot be located", Hint: "Select the primary checkout with --repo."}
-	}
-	destination := filepath.Join(primary, ".worktrees", name)
 	slog.DebugContext(ctx, "Worktree destination selected", "repository", repo, "name", name, "path", destination)
 	report.EnsureWorktreeReport, err = state.EnsureWorktree(operationCtx, repo, destination, options.EnsureWorktreeOptions)
 	if report.Confirmed && (report.Action == "created" || report.Action == "resumed") && (options.Writer == "" || report.WriterClaimed) {
@@ -106,4 +94,23 @@ func Ensure(ctx context.Context, repo, name string, options EnsureOptions) (repo
 	}
 	slog.InfoContext(ctx, "Worktree preparation completed", "checkout", report.Checkout, "confirmed", report.Confirmed, "ready", report.Ready, "failed", prepareErr != nil)
 	return report, prepareErr
+}
+
+func namedCheckout(ctx context.Context, repo, name string) (gitworktree.CheckoutInfo, string, error) {
+	if strings.TrimSpace(repo) == "" || strings.TrimSpace(name) == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\") || filepath.IsAbs(name) {
+		return gitworktree.CheckoutInfo{}, "", &errs.Error{Code: "worktree.invalid_argument", Message: "repository and a single directory name are required"}
+	}
+
+	info, e := gitworktree.Checkout(ctx, repo)
+	if e != nil {
+		return gitworktree.CheckoutInfo{}, "", e
+	}
+	primary := info.MainRoot
+	if !info.Linked {
+		primary = info.Root
+	}
+	if primary == "" {
+		return gitworktree.CheckoutInfo{}, "", &errs.Error{Code: "worktree.primary_unknown", Message: "primary checkout cannot be located", Hint: "Select the primary checkout with --repo."}
+	}
+	return info, filepath.Join(primary, ".worktrees", name), nil
 }

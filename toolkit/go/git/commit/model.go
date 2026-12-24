@@ -1,27 +1,17 @@
 // Package commit prepares explicit index content and confirms native Git commits.
 package commit
 
-import "github.com/compforge/repokit/toolkit/go/errs"
+import (
+	"github.com/compforge/repokit/toolkit/go/errs"
+	"github.com/compforge/repokit/toolkit/go/internal/git/candidate"
+)
 
-type Selection struct {
-	Mode  string   `json:"mode"`  // staged, tracked, or files
-	Paths []string `json:"paths"` // literal checkout-root-relative paths (files mode only)
-}
-type Intent struct {
-	Selection
-	Branch           string `json:"branch"`
-	Head             string `json:"head"` // full commit ID or "unborn"
-	Tree             string `json:"tree"`
-	IndexFingerprint string `json:"indexFingerprint"`
-}
+type Selection = candidate.Selection
+type Intent = candidate.Intent
+type Change = candidate.Change
 type Options struct {
 	Intent
 	Message string
-}
-type Change struct {
-	Path    string `json:"path"`
-	OldMode string `json:"oldMode"`
-	NewMode string `json:"newMode"`
 }
 type Phase struct {
 	Name            string  `json:"name"`

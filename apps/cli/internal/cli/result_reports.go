@@ -174,6 +174,13 @@ func describeResult(r *commandResult, data any) {
 		}
 	case repokit.ValidationHistory:
 		r.Summary = "Read retained validation history"
+	case worktree.OverlapReport:
+		r.Summary = fmt.Sprintf("Compared %d worktree pairs, complete=%t", len(v.Pairs), v.Complete)
+		for i, d := range v.Diagnostics {
+			r.Diagnostics = append(r.Diagnostics, diagnostic{Code: d.Code, Severity: "warning", Phase: "overlap", Path: d.Path, Message: d.Worktree + ": " + d.Message, Evidence: fmt.Sprintf("/data/diagnostics/%d", i)})
+		}
+	case worktree.MergeReport:
+		r.Summary = fmt.Sprintf("Worktree merge %s, %d changes, %d conflicts", v.Status, len(v.Paths), len(v.Conflicts))
 	case worktree.EnsureReport:
 		describeResult(r, v.EnsureWorktreeReport)
 		if v.Preparation != nil {

@@ -38,7 +38,12 @@ func FetchBranch(ctx context.Context, repo, remote, branch string) (string, erro
 
 // MergeBase returns the unique best common ancestor for two local revisions.
 func MergeBase(ctx context.Context, repo, target string) (string, error) {
-	result := command.Run(ctx, repo, 10*time.Second, "merge-base", "--all", "--", "HEAD", target)
+	return MergeBaseBetween(ctx, repo, "HEAD", target)
+}
+
+// MergeBaseBetween compares two explicit revisions, independent of the invoking checkout.
+func MergeBaseBetween(ctx context.Context, repo, left, target string) (string, error) {
+	result := command.Run(ctx, repo, 10*time.Second, "merge-base", "--all", "--", left, target)
 	if result.Err != nil {
 		return "", result.Err
 	}

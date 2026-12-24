@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	repogit "github.com/compforge/repokit/toolkit/go/internal/git"
+	"github.com/compforge/repokit/toolkit/go/internal/git/candidate"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	"github.com/compforge/repokit/toolkit/go/internal/git/worktree"
 	"log/slog"
@@ -63,7 +64,7 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 		return report, e
 	}
 	report.Checkout = info.Root
-	o := operation{ctx: ctx, info: info, reader: repogit.NewReader(ctx, info), report: &report}
+	o := operation{ctx: ctx, reader: repogit.NewReader(ctx, info), report: &report}
 	if action == "check" {
 		err = measure("observe", func() error { return o.observe(opts.Intent) })
 		return report, err
@@ -101,8 +102,16 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	o.index = filepath.Join(dir, "index")
-	if err = measure("prepare", func() error { return o.prepare(opts.Selection) }); err != nil {
+	candidateIndex := filepath.Join(dir, "index")
+	if err = measure("prepare", func() error {
+		snapshot, err := candidate.Prepare(ctx, info, candidateIndex, opts.Selection)
+		report.Intent = snapshot.Intent
+		if snapshot.Changes != nil {
+			report.Changes = snapshot.Changes
+			report.Empty = len(snapshot.Changes) == 0
+		}
+		return err
+	}); err != nil {
 		return report, err
 	}
 	if action == "plan" {
@@ -125,7 +134,7 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 	if e = os.WriteFile(filepath.Join(dir, "message"), []byte(opts.Message), 0600); e != nil {
 		return report, e
 	}
-	b, h, e := o.identity()
+	b, h, e := candidate.Identity(o.ctx, o.reader)
 	if e != nil {
 		return report, e
 	}
@@ -146,7 +155,7 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 	}
 	var result command.Result
 	_ = measure("commit", func() error {
-		result = command.RunIndex(ctx, info.Root, o.index, budget, "commit", "--file", filepath.Join(dir, "message"))
+		result = command.RunIndex(ctx, info.Root, candidateIndex, budget, "commit", "--file", filepath.Join(dir, "message"))
 		return result.Err
 	})
 	err = measure("verify", func() error { return o.observe(opts.Intent) })
@@ -167,14 +176,14 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 	}
 	// A confirmed commit is never retracted by a later local index installation failure.
 	err = measure("install_index", func() error {
-		digest, _, e := fingerprint(index)
+		digest, _, e := candidate.Fingerprint(index)
 		if e != nil {
 			return e
 		}
 		if digest != opts.IndexFingerprint {
 			return failure("index_changed", "real index changed despite its writer lock")
 		}
-		candidate, e := os.ReadFile(o.index)
+		candidate, e := os.ReadFile(candidateIndex)
 		if e != nil {
 			return e
 		}
@@ -198,8 +207,15 @@ func execute(ctx context.Context, repo, action string, opts Options) (report Rep
 	report.RecoveryPath = ""
 	return report, nil
 }
+
+type operation struct {
+	ctx    context.Context
+	reader repogit.Reader
+	report *Report
+}
+
 func (o *operation) observe(intent Intent) error {
-	branch, tip, e := o.identity()
+	branch, tip, e := candidate.Identity(o.ctx, o.reader)
 	if e != nil {
 		return e
 	}

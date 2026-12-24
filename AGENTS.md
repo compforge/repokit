@@ -73,6 +73,8 @@ Component 在自己的 Makefile 中声明 `depot`、`format`、`lint`、`test`�
 | format / lint / test / validate | 仅匹配各 Component 本地 Makefile 的候选 target，缺失则跳过；显式 format 后重新规划检查。默认规划 lint/test/build，组件按需声明 build，三项共享并发上限。lint/test 成功 Run 按组件及显式扩展输入复用，执行仍核对整轮一致性。 |
 | depot inspect / prepare | 按 Component 选择、按物理 Bin 聚合；只读观察或显式锁定安装，保留逐项结果和阶段耗时。validate 不触发安装。 |
 | worktree ensure | 按显式 repo、名称、分支和基线，在主 checkout 的 `.worktrees` 下创建或复用 checkout；核验身份、登记状态；显式 `--prepare` 组合依赖准备并保留逐阶段结果。 |
+| worktree overlap | 只读比较两个或全部 checkout，报告共同基线上的文件、行、符号重叠与依赖影响，保留分析缺口。 |
+| worktree merge | 合并相同 HEAD 的两个 checkout 中未提交的修改，保留双方 index，支持预览和来源 tree 校验。 |
 | clean | 遍历已登记仓库，协调 worktree、Bin、各领域缓存与 validation 清理；数量为软上限，保护候选允许超额，维护不续期访问。 |
 | stats / upgrade | stats 只读汇总保留历史、日志与容量并报告读取缺口；upgrade 由 CLI 显式查询和安装 Release，不访问目标仓库。 |
 
