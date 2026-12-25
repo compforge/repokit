@@ -62,7 +62,7 @@ def remove_worktree(
 ) -> GitResult:
     """Default removal preserves dirty and locked worktrees."""
     from ..git import state
-    from .worktrees import _writer_in_use, worktree_lease
+    from .worktrees import worktree_lease
 
     try:
         with worktree_lease(repo, timeout=30):
@@ -89,10 +89,6 @@ def remove_worktree(
                     target = Path(matches[0])
                 elif len(matches) > 1:
                     return GitResult(-1, "", "ambiguous worktree selector")
-            if target.is_dir():
-                info = state.checkout_info(target)
-                if _writer_in_use(info.git_dir):
-                    return GitResult(-1, "", f"checkout_in_use: {target}")
             result = git(
                 repo,
                 "worktree",

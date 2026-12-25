@@ -16,13 +16,11 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/git/candidate"
 	"github.com/compforge/repokit/toolkit/go/internal/git/process/command"
 	gitworktree "github.com/compforge/repokit/toolkit/go/internal/git/worktree"
-	"github.com/compforge/repokit/toolkit/go/state"
 )
 
 type MergeOptions struct {
 	Selection          commit.Selection // Defaults to tracked.
 	ExpectedSourceTree string           // Optional full tree ID for the selected source content.
-	Owner              string           // Required for writes when the target has an active writer.
 	DryRun             bool
 }
 
@@ -120,13 +118,6 @@ func Merge(ctx context.Context, repo, name string, options MergeOptions) (r Merg
 	if options.DryRun {
 		r.Status = "ready"
 		return r, nil
-	}
-	writer, err := state.CheckoutWriterState(ctx, target.Root, "status", "", 0, 0)
-	if err != nil {
-		return r, err
-	}
-	if (writer.Writer != nil && writer.Writer.Owner != options.Owner) || (writer.Writer == nil && options.Owner != "") {
-		return r, &errs.Error{Code: "worktree.merge_writer", Message: "target writer does not match the supplied owner"}
 	}
 	if len(r.Paths) > 0 {
 		r.WriteAttempted = true

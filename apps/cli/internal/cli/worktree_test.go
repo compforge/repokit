@@ -51,12 +51,74 @@ func TestWorktreeCleanRepositoryDefaultsAndPartialOverrides(t *testing.T) {
 		}
 	}
 }
+
+// +case=Inherited zero retention requires a single affirmative answer before removing a dirty checkout.
+func TestZeroRetentionConfirmation(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		ctx := context.Background()
+		home, root := t.TempDir(), fixture(t)
+		linked := filepath.Join(t.TempDir(), "topic")
+		gitCommand(t, root, "worktree", "add", "-b", "topic", linked)
+		put(t, linked, "notes", "unsaved")
+		if err := state.SaveWorktreePolicy(ctx, root, home, state.WorktreePolicy{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := state.Observe(ctx, root, home, false); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"worktree", "clean", "--repo", root, "--home", home}
+		if global {
+			args = []string{"clean", "--home", home}
+		}
+		for _, input := range []string{"n\n", "", "y\n"} {
+			var out, stderr bytes.Buffer
+			flags := append([]string{}, args...)
+			if input == "y\n" {
+				flags = append(flags, "--json")
+			}
+			code := Execute(ctx, flags, bytes.NewBufferString(input), &out, &stderr)
+			if code == 0 || !bytes.Contains(append(out.Bytes(), stderr.Bytes()...), []byte("--yes")) {
+				t.Fatalf("%s %s", out.String(), stderr.String())
+			}
+			if _, err := os.Stat(filepath.Join(linked, "notes")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out, stderr bytes.Buffer
+		if global {
+			args = append(args, "--yes", "--json")
+		}
+		if code := Execute(ctx, args, bytes.NewBufferString("yes\n"), &out, &stderr); code != 0 {
+			t.Fatalf("%s %s", out.String(), stderr.String())
+		}
+		if _, err := os.Stat(linked); !os.IsNotExist(err) {
+			t.Fatalf("checkout not removed: %v", err)
+		}
+	}
+}
+
+func TestGlobalCleanExplicitZeroLimitsRequireConfirmation(t *testing.T) {
+	var out, stderr bytes.Buffer
+	args := []string{"clean", "--home", t.TempDir(), "--max-count", "0", "--max-prepared", "0", "--json"}
+	if code := Execute(t.Context(), args, nil, &out, &stderr); code != 2 || !bytes.Contains(out.Bytes(), []byte("--yes")) {
+		t.Fatalf("exit %d: %s %s", code, &out, &stderr)
+	}
+}
+
 func TestWorktreeCleanUsageAndExecutionExitCodes(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	for _, test := range []struct {
 		args []string
 		code int
-	}{{[]string{"worktree", "clean", "--provider", "bitbucket"}, 2}, {[]string{"worktree", "clean", "--repo", "/missing-repokit-checkout"}, 1}, {[]string{"pr", "merge", "1"}, 2}} {
+	}{
+		{[]string{"worktree", "writer", "status", "--json"}, 2},
+		{[]string{"worktree", "ensure", "topic", "--owner", "session"}, 2},
+		{[]string{"worktree", "ensure", "topic", "--pid", "1"}, 2},
+		{[]string{"worktree", "merge", "topic", "--owner", "session"}, 2},
+		{[]string{"worktree", "clean", "--provider", "bitbucket"}, 2},
+		{[]string{"worktree", "clean", "--repo", "/missing-repokit-checkout"}, 1},
+		{[]string{"pr", "merge", "1"}, 2},
+	} {
 		var out, stderr bytes.Buffer
 		if code := Execute(context.Background(), test.args, nil, &out, &stderr); code != test.code {
 			t.Fatalf("%v: %d %s", test.args, code, &stderr)

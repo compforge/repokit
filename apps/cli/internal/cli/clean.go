@@ -41,6 +41,11 @@ func newCleanCommand(opts *cmdutil.Options) *cobra.Command {
 			if cmd.Flags().Changed("repo") {
 				selected = opts.Repository
 			}
+			if !dry {
+				if err := flags.ConfirmSweep(cmd, selected, opts.Home, opts.JSON); err != nil {
+					return err
+				}
+			}
 			report, err := repokit.Clean(ctx, state.CleanOptions{MergedPR: func(ctx context.Context, repository common.Repository, number int) (bool, error) {
 				return connection.MergedPR(ctx, repository, number, opts.Home)
 			}, WorktreeLimits: limits, Home: opts.Home, Repository: selected, InactiveDays: days, DryRun: dry, CurrentDirectory: cwd, WorktreeTimeout: opts.Timeout})

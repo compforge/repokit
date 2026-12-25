@@ -69,15 +69,16 @@ func TestAutomaticMaintenanceBudget(t *testing.T) {
 	root, create := retentionFixture(t)
 	first := create("first", false)
 	second := create("second", false)
+	create("retained", false)
 	onWorktreeAction(t, func(ctx context.Context, _ slog.Record) {
 		if _, ok := ctx.Deadline(); !ok {
 			t.Fatal("missing sweep deadline")
 		}
 		<-ctx.Done()
 	})
-	opts := WorktreeCleanOptions{AutomaticBudget: 2 * time.Second, Policy: &WorktreePolicy{}}
+	opts := WorktreeCleanOptions{AutomaticBudget: 2 * time.Second, Policy: &WorktreePolicy{MaxCount: 1, MaxPrepared: 1}}
 	report, err := CleanWorktrees(t.Context(), root, opts)
-	if !errors.Is(err, context.DeadlineExceeded) || report.RemainingCount != 1 || report.OverCount != 1 || len(report.Actions) != 1 || report.Actions[0].Path != first || report.Actions[0].Status != "completed" {
+	if !errors.Is(err, context.DeadlineExceeded) || report.RemainingCount != 2 || report.OverCount != 1 || len(report.Actions) != 1 || report.Actions[0].Path != first || report.Actions[0].Status != "completed" {
 		t.Fatal(report, err)
 	}
 	if _, err := os.Stat(second); err != nil {

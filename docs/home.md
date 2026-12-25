@@ -435,6 +435,8 @@ Go `CleanOptions.WorktreeTimeout` 与 `WorktreeCleanOptions.Timeout` 为 0 时�
 
 worktree 数量沿用 `~/.repokit/repositories/<repo-key>/config.json` 的 `worktree.max_count` 和 `worktree.max_prepared`，
 两个命令均可用 `--max-count`、`--max-prepared` 单独或同时覆盖本次运行的对应值。未指定的值沿用各仓库配置，合并后须满足 `0 <= max-prepared <= max-count`。
+当两个生效值均为 0 时，显式清理前统一确认一次。可用 `--dry-run` 预览，自动化调用用 `--yes` 确认。此时 `worktree ensure` 跳过自动回收。
+RepoKit 不检查 AI 会话占用。保留数量仅按创建顺序生效，长期使用的 checkout 可通过 `git worktree lock` 保护。
 默认按每个 clone 的创建时间从新到旧排序。第 1 至 3 个完整保留，第 4 至 5 个释放符合 Depot 回收规则的依赖和产物，
 第 6 个起删除符合条件的 checkout。未准备依赖的 checkout 同样占用名额，保护项保持原排名。未知创建时间排在最旧端。
 worktree 回收使用本地状态，Forge 查询用于已登记 PR 的评论缓存回收。完整规则见 [worktree retention](worktrees.md)。
@@ -560,7 +562,7 @@ observed_at 控制事实新鲜度，last_access_at 参与淘汰排序，保留�
 全局 clean 的协调流程由工具包拥有，repocli 负责参数和展示：
 
 1. 发现 Home 登记，回收已失效的空锁记录，按 repository 访问时间固定超额候选。
-2. 各 clone 通过现有 worktree owner 核验并回收 checkout / Bin；错误保留在报告中。
+2. 各 clone 按保留策略和 Git 保护条件核验并回收 checkout / Bin；错误保留在报告中。
 3. 在访问 lease 之外查询已有评论集合的 PR merged 状态。
 4. Validation owner 独立按 TTL 与 Run 数量维护历史。
 5. 按 activity → resources 获取 lease，重读访问事实；顺序清理 PR、Comment、Branch 缓存和失效登记，汇总数量与部分失败。

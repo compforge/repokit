@@ -15,12 +15,10 @@ import (
 func newEnsureCommand(opts *cmdutil.Options) *cobra.Command {
 	var branch, base, remote string
 	var prepare bool
-	var writer string
-	var pid int
 	defaults := state.DefaultWorktreePolicy()
 	cmd := &cobra.Command{Use: "ensure <name>", Short: "Create or reuse a named worktree under the primary checkout", Long: fmt.Sprintf(`Create or reuse <primary-checkout>/.worktrees/<name>. Pass the required --repo even when invoking ensure from a linked checkout or symlink. The name must be a single directory name and is independent of --branch.
 
-To limit disk use, adding a checkout (created or resumed) applies this clone's retention policy after optional preparation. Reusing an existing checkout skips maintenance. By creation time, the newest max_prepared worktrees (default %d) remain intact. Older worktrees through max_count (default %d) release their owned Depot dependencies. Eligible worktrees beyond max_count are removed.
+To limit disk use, adding a checkout (created or resumed) applies this clone's retention policy after optional preparation. Reusing a checkout or configuring both limits to zero skips automatic removal. By creation time, the newest max_prepared worktrees (default %d) remain intact. Older worktrees through max_count (default %d) release their owned Depot dependencies. Eligible worktrees beyond max_count are removed.
 
 Automatic maintenance has a separate 5s budget. An in-flight Git removal can finish beyond it. Run worktree clean to continue incomplete cleanup.
 
@@ -42,7 +40,7 @@ Removal includes uncommitted, untracked and ignored files. Local branches and co
 		if err != nil {
 			return cmdutil.ExecutionFailure(err)
 		}
-		report, err := worktree.Ensure(cmd.Context(), opts.Repository, args[0], worktree.EnsureOptions{EnsureWorktreeOptions: state.EnsureWorktreeOptions{Branch: branch, Base: base, Remote: remote, Home: home, Writer: writer, WriterPID: pid}, Prepare: prepare, Timeout: opts.Timeout, ProtectedPaths: []string{current}})
+		report, err := worktree.Ensure(cmd.Context(), opts.Repository, args[0], worktree.EnsureOptions{EnsureWorktreeOptions: state.EnsureWorktreeOptions{Branch: branch, Base: base, Remote: remote, Home: home}, Prepare: prepare, Timeout: opts.Timeout, ProtectedPaths: []string{current}})
 		if opts.JSON {
 			if e := cmdutil.JSON(cmd.OutOrStdout(), report); e != nil {
 				return e
@@ -78,8 +76,6 @@ Removal includes uncommitted, untracked and ignored files. Local branches and co
 		}
 		return cmdutil.ExecutionFailure(err)
 	}}
-	cmd.Flags().StringVar(&writer, "owner", "", "claim the confirmed checkout for this writer before preparation")
-	cmd.Flags().IntVar(&pid, "pid", 0, "process holding the writer claim")
 	cmd.Flags().String("output", "", "save the complete result as JSON; stdout format is unchanged")
 	cmd.Flags().BoolVar(&prepare, "prepare", false, "Prepare declared dependency Bins after confirming the checkout")
 	cmd.Flags().StringVar(&branch, "branch", "", "Exact local branch to create or resume")
