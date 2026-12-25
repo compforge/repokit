@@ -92,11 +92,11 @@ repocli worktree merge topic --repo . --dry-run --json
 repocli worktree merge topic --repo . --tree <source-tree-id>
 ```
 
-默认直接合并。目标有 writer 时须传匹配的 `--owner`，空闲时省略。
+默认直接合并。调用方在合入前协调目标 checkout 的写入。
 成功返回 `status=applied`、`applied=true`。只更新目标工作目录，保留双方 HEAD、真实 index 和来源文件。
 没有差异时 `writeAttempted=false`。验证、提交、推送和回收均由调用方决定。
 
-- `--dry-run` 预览合并，不要求目标 writer 身份，不写工作文件。检查 `status=ready`、
+- `--dry-run` 预览合并，不写工作文件。检查 `status=ready`、
   `data.paths`（将更新的路径）和 `data.tree`（合并后的树）。
 - `--tree` 校验来源所选内容的完整 Git tree ID，可取自预览的 `data.source.tree`，
   或在来源 checkout 以相同选择参数运行 `git commit plan` 得到的 `data.tree`。
@@ -115,23 +115,18 @@ skip-worktree / assume-unchanged 条目的目标。
 | 结果 | 后续操作 |
 |---|---|
 | `conflicted` | 非零退出，查看 `data.conflicts`。两个工作目录保留原状，协调修改后重试。 |
-| `blocked` | 查看错误，核对来源选择、writer 和目标路径。 |
+| `blocked` | 查看错误，核对来源选择和目标路径。 |
 | `unknown` | 写入或核验失败，目标可能部分更新。先检查 `data.paths` 和实际内容，避免自动重试。 |
 
-Go 入口为 `worktree.Merge`，通过 `MergeOptions` 指定 `Selection`、`ExpectedSourceTree`、`Owner` 和 `DryRun`。
-
-## Checkout writer
-
-主 checkout 和 linked checkout 均可登记一个写入者。调用方提供稳定的 owner 字符串；
-`repocli worktree writer claim --repo <checkout> --owner <id> [--pid <pid>] [--ttl 30m]`
-原子返回 `claimed` 或 `busy`，相同 owner 再认领会续期。
-`writer status` 返回当前持有者，`writer release --owner <id>` 只释放匹配的认领。
-写入者 PID 存活或 TTL 仍有效时保留记录。纯查询无需认领。
-`worktree ensure --owner <id> [--pid <pid>]` 在同一次拓扑加锁期间认领目标，然后准备依赖。
-CLI 清理、显式删除和 Bin 回收遇到活跃写入者会保留该 checkout。
-操作期间使用的共享目录锁仍保护验证和准备过程。
+Go 入口为 `worktree.Merge`，通过 `MergeOptions` 指定 `Selection`、`ExpectedSourceTree` 和 `DryRun`。
 
 ## Policy and ordering
+
+The caller coordinates editing sessions. Retention uses creation order and Git protections.
+An active editing session alone does not protect an older checkout outside the retention window.
+When both effective limits are zero, `ensure` skips automatic reclamation. Explicit
+`clean` and `worktree clean` ask once before proceeding. Preview with `--dry-run`.
+Use `--yes` for unattended confirmation, required with `--json` for zero retention.
 
 Each clone defaults to five linked checkouts, with the newest three kept intact.
 `~/.repokit/config.json` can override these defaults. Repository settings in

@@ -7,7 +7,10 @@ import (
 )
 
 func NewCommand(opts *command.Options) *cobra.Command {
-	root := &cobra.Command{Use: "worktree", Short: "Maintain linked worktrees"}
-	root.AddCommand(newEnsureCommand(opts), newMergeCommand(opts), newOverlapCommand(opts), newObserveCommand(opts), newCleanCommand(opts), newWriterCommand(opts))
+	root := &cobra.Command{
+		Use: "worktree", Short: "Maintain linked worktrees", Args: cobra.NoArgs,
+		Run: func(cmd *cobra.Command, _ []string) { _ = cmd.Help() },
+	}
+	root.AddCommand(newEnsureCommand(opts), newMergeCommand(opts), newOverlapCommand(opts), newObserveCommand(opts), newCleanCommand(opts))
 	return root
 }

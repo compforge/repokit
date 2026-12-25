@@ -108,6 +108,40 @@ func worktreePolicyAt(home, directory string) (WorktreePolicy, error) {
 	return policy, policy.Validate()
 }
 
+// ZeroRetentionRepositories lists configured repositories where the effective
+// policy would retain no linked checkouts. This reads configuration only.
+func (l WorktreeLimits) ZeroRetentionRepositories(home string) ([]string, error) {
+	resolved, err := ResolveHome(home)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(resolved, "repositories")
+	entries, err := os.ReadDir(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		policy, err := worktreePolicyAt(resolved, filepath.Join(root, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if err := l.Apply(&policy); err != nil {
+			return nil, err
+		}
+		if policy.MaxCount == 0 {
+			keys = append(keys, entry.Name())
+		}
+	}
+	return keys, nil
+}
+
 type WorktreeAction struct {
 	Action          string   `json:"action"`
 	Status          string   `json:"status"`
@@ -215,7 +249,9 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 		linked--
 	}
 	// +why=Automatic maintenance only enforces capacity. Explicit clean still reports protections and reconciles stale registrations.
-	if options.AutomaticBudget > 0 && linked <= policy.MaxPrepared {
+	// +spec=Zero retention requires explicit cleanup. Creating a checkout never purges all siblings.
+	if options.AutomaticBudget > 0 && (policy.MaxCount == 0 || linked <= policy.MaxPrepared) {
+		report.OverCount = max(0, linked-policy.MaxCount)
 		report.BeforeCount, report.RemainingCount = linked, linked
 		return report, nil
 	}
@@ -374,15 +410,6 @@ func CleanWorktrees(ctx context.Context, repo string, options WorktreeCleanOptio
 				return
 			}
 			defer release()
-			busy, err := writerInUse(ctx, e.Path)
-			if err != nil {
-				failure(e, kind, err)
-				return
-			}
-			if busy {
-				action(e, kind, "skipped", checkoutInUse)
-				return
-			}
 			fn(ctx)
 		})
 	}

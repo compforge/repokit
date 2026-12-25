@@ -62,6 +62,5 @@ func newMergeCommand(opts *cmdutil.Options) *cobra.Command {
 	cmd.Flags().StringArrayVar(&selection.Paths, "file", nil, "literal source path relative to its root (repeat for files mode)")
 	cmd.Flags().BoolVar(&options.DryRun, "dry-run", false, "preview changes and conflicts without updating working files")
 	cmd.Flags().StringVar(&options.ExpectedSourceTree, "tree", "", "require the selected source content to match this full Git tree ID")
-	cmd.Flags().StringVar(&options.Owner, "owner", "", "target writer identity, required to update a claimed checkout")
 	return cmd
 }

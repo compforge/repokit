@@ -8,11 +8,9 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/compforge/repokit/toolkit/go/git/commit"
-	"github.com/compforge/repokit/toolkit/go/state"
 )
 
 func mergeGit(t *testing.T, dir string, args ...string) string {
@@ -108,7 +106,7 @@ func TestMergeConflict(t *testing.T) {
 }
 
 // +case=The source tree is independently verifiable while the target may already contain other contributions.
-func TestMergeSourceTreeAndWriter(t *testing.T) {
+func TestMergeSourceTree(t *testing.T) {
 	root, other := mergeFixture(t)
 	ctx := context.Background()
 	writeMergeFile(t, other, "b", "incoming\n")
@@ -116,20 +114,13 @@ func TestMergeSourceTreeAndWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = state.CheckoutWriterState(ctx, root, "claim", "owner", 0, time.Minute); err != nil {
-		t.Fatal(err)
-	}
 	preview, err := Merge(ctx, root, "side", MergeOptions{DryRun: true, ExpectedSourceTree: source.Tree})
 	if err != nil || preview.Source.Tree != source.Tree || preview.Applied || preview.WriteAttempted {
 		t.Fatal(preview, err)
 	}
-	for _, owner := range []string{"", "other"} {
-		r, e := Merge(ctx, root, "side", MergeOptions{Owner: owner})
-		wantMergeError(t, r, e, "worktree.merge_writer")
-	}
 	writeMergeFile(t, other, "b", "later\n")
 	for _, dryRun := range []bool{true, false} {
-		r, e := Merge(ctx, root, "side", MergeOptions{DryRun: dryRun, Owner: "owner", ExpectedSourceTree: source.Tree})
+		r, e := Merge(ctx, root, "side", MergeOptions{DryRun: dryRun, ExpectedSourceTree: source.Tree})
 		wantMergeError(t, r, e, "worktree.merge_changed")
 		if r.Source.Tree == "" || r.Source.Tree == source.Tree || mergeFile(t, root, "b") != "old\n" {
 			t.Fatal(r)
@@ -138,7 +129,7 @@ func TestMergeSourceTreeAndWriter(t *testing.T) {
 	writeMergeFile(t, other, "b", "incoming\n")
 	writeMergeFile(t, root, "a", "another contribution\n")
 	mergeGit(t, root, "add", "a")
-	r, e := Merge(ctx, root, "side", MergeOptions{Owner: "owner", ExpectedSourceTree: source.Tree})
+	r, e := Merge(ctx, root, "side", MergeOptions{ExpectedSourceTree: source.Tree})
 	if e != nil || !r.Applied || r.Tree == preview.Tree || mergeFile(t, root, "b") != "incoming\n" || mergeFile(t, root, "a") != "another contribution\n" {
 		t.Fatal(r, e)
 	}

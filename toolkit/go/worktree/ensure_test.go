@@ -56,16 +56,6 @@ func TestEnsurePreparationAndRecovery(t *testing.T) {
 	if e != nil || !r.Ready || r.Preparation.Bins[0].Action != "reused" {
 		t.Fatal(r, e)
 	}
-	opts.Writer = "first"
-	r, e = Ensure(context.Background(), root, "topic", opts)
-	if e != nil || !r.WriterClaimed || !r.Ready {
-		t.Fatal(r, e)
-	}
-	opts.Writer = "guest"
-	r, e = Ensure(context.Background(), root, "topic", opts)
-	if e == nil || !r.Confirmed || r.WriterClaimed || r.Preparation != nil || r.Maintenance != nil {
-		t.Fatal(r, e)
-	}
 
 }
 
@@ -118,7 +108,7 @@ func TestEnsureMaintainsCloneCapacity(t *testing.T) {
 		}
 	}
 	capacityPolicy(t, home, 0)
-	// +case=Reusing a checkout leaves excess siblings untouched. Restoring a branch adds a checkout and re-applies both limits.
+	// +case=Reusing a checkout leaves excess siblings untouched. Zero retention also leaves siblings intact on resume.
 	reused := ensureCapacity(t, root, "newest")
 	if reused.Action != "reused" || reused.Maintenance != nil {
 		t.Fatal(reused)
@@ -127,11 +117,11 @@ func TestEnsureMaintainsCloneCapacity(t *testing.T) {
 		t.Fatal("reuse reclaimed sibling", err)
 	}
 	resumed := ensureCapacity(t, source.Checkout, "old")
-	if resumed.Action != "resumed" || resumed.Maintenance == nil || resumed.Maintenance.OverCount != 2 {
+	if resumed.Action != "resumed" || resumed.Maintenance == nil || resumed.Maintenance.OverCount != 3 {
 		t.Fatal(resumed)
 	}
-	if _, err := os.Stat(newest.Checkout); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("resume did not reclaim excess checkout", err)
+	if _, err := os.Stat(newest.Checkout); err != nil {
+		t.Fatal("resume reclaimed a sibling with zero retention", err)
 	}
 }
 
