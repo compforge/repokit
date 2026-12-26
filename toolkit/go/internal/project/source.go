@@ -8,6 +8,27 @@ import (
 	shared "github.com/compforge/codegraph"
 )
 
+// GraphComponents projects only ownership and manifest paths into CodeGraph.
+// Identity, product membership, tools and installation paths stay in RepoKit.
+// +link=repo://docs/codegraph.md
+func (r Repository) GraphComponents() []shared.Component {
+	out := make([]shared.Component, 0, len(r.Components))
+	for _, component := range r.Components {
+		out = append(out, shared.Component{Root: component.Root, Manifests: component.Manifests})
+	}
+	return out
+}
+
+// SourceComponents discovers ownership from admitted documents without
+// inspecting tooling or installation metadata during graph budget retries.
+func SourceComponents(docs []shared.Document) []shared.Component {
+	files := make(map[string][]byte, len(docs))
+	for _, doc := range docs {
+		files[doc.Path] = doc.Content
+	}
+	return Repository{Components: discover(files)}.GraphComponents()
+}
+
 // TypeScriptDeclarationsPath is the snapshot's optional CodeGraph declaration summary.
 const TypeScriptDeclarationsPath = ".codegraph/typescript.json"
 

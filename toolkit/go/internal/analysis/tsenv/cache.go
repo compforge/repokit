@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -37,7 +38,7 @@ type Cache struct {
 	files map[string]entry
 }
 
-// Report records the evidence used by a single view build.
+// Report records one installation directory in a working-tree view.
 type Report struct {
 	Bin         string `json:"bin,omitempty"`
 	Packages    int    `json:"packages"`
@@ -51,7 +52,8 @@ type build struct {
 	report                 Report
 	previous, current      map[string]entry
 	bytes, entries, reused int
-	project                cg.TypeScriptProject
+	library                cg.TypeScriptLibrary
+	roots                  map[string]string
 }
 
 var errLimit = errors.New("TypeScript dependency limit exceeded")
@@ -145,12 +147,12 @@ func (b *build) add(ctx context.Context, pkg *os.Root, name, pin string, ambient
 		return nil, err
 	}
 	files[name+"/package.json"] = data
-	maps.Copy(b.project.Files, files)
+	maps.Copy(b.library.Files, files)
 	if ambient {
 		for _, file := range []string{m.Types, m.Typings, "index.d.ts"} {
 			root := path.Join(name, file)
 			if _, ok := files[root]; ok && path.Base(root) != "package.json" {
-				b.project.Roots = append(b.project.Roots, root)
+				b.roots[name] = root
 				break
 			}
 		}
@@ -166,19 +168,17 @@ func (b *build) add(ctx context.Context, pkg *os.Root, name, pin string, ambient
 	return slices.Sorted(maps.Keys(m.Dependencies)), nil
 }
 
+// Load returns libraries by component root and one report per installation.
 // +spec=Only manifest dependencies can supply external declarations. The Bun
 // cache requires an exact lockfile identity. No install or package code runs.
 // +link=repo://docs/view.md
-func (c *Cache) Load(ctx context.Context, checkout string, layout project.Repository, files map[string][]byte) (*cg.TypeScriptProject, *Report, error) {
+func (c *Cache) Load(ctx context.Context, checkout string, layout project.Repository, files map[string][]byte) (map[string]*cg.TypeScriptLibrary, []Report, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	p := discover(layout, files)
-	previous := c.files
+	plans := discover(layout, files)
+	b := build{previous: c.files, current: map[string]entry{}}
 	c.files = nil
-	if p.multiple {
-		return nil, &Report{Skipped: "multiple dependency bins"}, nil
-	}
-	if len(p.names) == 0 {
+	if len(plans) == 0 {
 		return nil, nil, nil
 	}
 	repo, err := os.OpenRoot(checkout)
@@ -186,6 +186,45 @@ func (c *Cache) Load(ctx context.Context, checkout string, layout project.Reposi
 		return nil, nil, err
 	}
 	defer repo.Close()
+	libraries := map[string]*cg.TypeScriptLibrary{}
+	var reports []Report
+	// The refresh budget and file cache span all bins. Only virtual package
+	// paths and ambient roots are local to the current installation.
+	for _, p := range plans {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
+		b.report = Report{Bin: p.bin}
+		b.library = cg.TypeScriptLibrary{Files: map[string]string{}}
+		b.roots = map[string]string{}
+		err := b.loadBin(ctx, repo, p, files)
+		if errors.Is(err, errLimit) {
+			b.report = Report{Bin: p.bin, Skipped: errLimit.Error()}
+		} else if err != nil {
+			return nil, nil, err
+		} else if len(b.library.Files) == 0 {
+			b.report.Skipped = "no local declarations"
+		} else {
+			b.report.Files = len(b.library.Files)
+			for root, types := range p.components {
+				library := b.library
+				for name, entry := range b.roots {
+					if ambient(name, types) {
+						library.Roots = append(library.Roots, entry)
+					}
+				}
+				slices.Sort(library.Roots)
+				libraries[root] = &library
+			}
+		}
+		slog.DebugContext(ctx, "TypeScript declarations inspected", "bin", p.bin, "components", len(p.components), "files", b.report.Files, "skipped", b.report.Skipped)
+		reports = append(reports, b.report)
+	}
+	c.files = b.current
+	return libraries, reports, nil
+}
+
+func (b *build) loadBin(ctx context.Context, repo *os.Root, p *plan, files map[string][]byte) error {
 	var l locations
 	l.installed, _ = repo.OpenRoot(filepath.FromSlash(p.bin))
 	if l.installed != nil {
@@ -198,7 +237,6 @@ func (c *Cache) Load(ctx context.Context, checkout string, layout project.Reposi
 			defer l.bun.Close()
 		}
 	}
-	b := build{previous: previous, current: map[string]entry{}, project: cg.TypeScriptProject{Files: map[string]string{}}, report: Report{Bin: p.bin}}
 	// Follow dependencies of ambient types first. Limit ordinary imports to
 	// direct packages to avoid walking the full runtime dependency tree.
 	var ambient, direct []string
@@ -212,7 +250,7 @@ func (c *Cache) Load(ctx context.Context, checkout string, layout project.Reposi
 	seen := p.local
 	for len(ambient)+len(direct) > 0 {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return err
 		}
 		var name string
 		follow := len(ambient) > 0
@@ -231,20 +269,15 @@ func (c *Cache) Load(ctx context.Context, checkout string, layout project.Reposi
 		}
 		deps, err := b.add(ctx, pkg, name, pin, p.roots[name], follow)
 		if ctx.Err() != nil {
-			return nil, nil, ctx.Err()
+			return ctx.Err()
 		}
 		if errors.Is(err, errLimit) {
-			return nil, &Report{Bin: p.bin, Skipped: errLimit.Error()}, nil
+			return err
 		}
 		if err != nil {
 			continue
 		}
 		ambient = append(ambient, deps...)
 	}
-	if len(b.project.Files) == 0 {
-		return nil, &Report{Bin: p.bin, Skipped: "no local declarations"}, nil
-	}
-	c.files = b.current
-	b.report.Files = len(b.project.Files)
-	return &b.project, &b.report, nil
+	return nil
 }

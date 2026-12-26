@@ -105,6 +105,6 @@ def caller():
 	}
 	slices.Sort(paths)
 	if !slices.Equal(paths, []string{"a/pkg/work.py", "b/pkg/work.py"}) {
-		t.Fatalf("loop candidates: %v, context: %+v", paths, b.resolution)
+		t.Fatalf("loop candidates: %v, context: %+v", paths, b.imports)
 	}
 }

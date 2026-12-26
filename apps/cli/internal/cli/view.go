@@ -61,19 +61,18 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 			load := func(ctx context.Context) (*repokit.GraphSnapshot, error) {
 				buildCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 				defer cancel()
-				var resolution cg.ResolutionContext
-				if environment == "" {
-					return session.Graph(buildCtx, opts.Repository, maxDocuments)
+				if environment == "off" {
+					return repokit.Graph(buildCtx, repokit.InputRequest{Repository: opts.Repository}, maxDocuments)
 				}
-				if environment != "off" {
+				if environment != "" {
 					env, err := readTypeScriptEnvironment(environment)
 					if err != nil {
 						return nil, fmt.Errorf("load TypeScript environment %q: %w", environment, err)
 					}
-					resolution.TypeScriptDeclarations = &env.Declarations
-					resolution.TypeScriptProject = &env.Project
+					explicit := repokit.ViewSession{TypeScript: env}
+					return explicit.Graph(buildCtx, opts.Repository, maxDocuments)
 				}
-				return repokit.GraphWithResolution(buildCtx, repokit.InputRequest{Repository: opts.Repository}, maxDocuments, resolution)
+				return session.Graph(buildCtx, opts.Repository, maxDocuments)
 			}
 			if diagnostics {
 				g, err := load(command.Context())

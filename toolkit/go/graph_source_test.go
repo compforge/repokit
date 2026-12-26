@@ -319,7 +319,7 @@ func TestGraphFromSourcePackageEntryScope(t *testing.T) {
 	if err != nil || len(facts.Imports) != 1 {
 		t.Fatalf("extract import: %v %+v", err, facts.Imports)
 	}
-	opts.CodeGraph.ResolutionContext.Imports = []cg.ImportResolution{{Document: "caller.ts", Import: facts.Imports[0], Confidence: cg.Exact}}
+	opts.CodeGraph.Imports = []cg.ImportResolution{{Document: "caller.ts", Import: facts.Imports[0], Confidence: cg.Exact}}
 	check := func(want ...string) {
 		t.Helper()
 		input := graphMemory(files)
@@ -426,11 +426,11 @@ func TestGraphFromSourceDeclarationEnvironment(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), summary) {
 			t.Fatalf("bad summary: %v", err)
 		}
-		opts.CodeGraph.ResolutionContext.TypeScriptDeclarations = &cg.TypeScriptDeclarations{}
+		opts.CodeGraph.Components = []cg.Component{{Root: ".", TypeScriptDeclarations: &cg.TypeScriptDeclarations{}}}
 		build(opts, true)
-		opts.CodeGraph.ResolutionContext = cg.ResolutionContext{TypeScriptProject: &cg.TypeScriptProject{
+		opts.CodeGraph.Components = []cg.Component{{Root: ".", TypeScriptLibrary: &cg.TypeScriptLibrary{
 			Files: map[string]string{"lib/index.d.ts": "export {}"},
-		}}
+		}}}
 		build(opts, true)
 	}
 }
@@ -448,5 +448,28 @@ func TestGraphFromSourceTypeScriptConfigBudget(t *testing.T) {
 	}
 	if len(r.Sources) != 4 || src.reads["a.ts"] != 0 || len(r.InputDiagnostics) != 1 || r.InputDiagnostics[0].Location.Path != "a.ts" {
 		t.Fatalf("reads=%v omissions=%v", src.reads, r.InputDiagnostics)
+	}
+}
+
+// +case=A supplied manifest path scopes external imports in a sparse graph.
+// It cannot create a document or classify a sibling's unresolved import.
+// +link=repo://docs/codegraph.md
+func TestSparseComponentManifests(t *testing.T) {
+	const src = `import {Client} from "sdk"; export function run(c:Client){ c.send() }`
+	source := graphMemory(map[string]string{"app/use.ts": src, "application/use.ts": src})
+	opts := sourceGraphOptions()
+	opts.CodeGraph.Components = []cg.Component{{Root: "app", Manifests: []string{"app/package.json"}}}
+	result, err := repokit.GraphFromSource(t.Context(), source, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var missing []string
+	for _, d := range result.Report.Diagnostics {
+		if d.Code == "unresolved_import" {
+			missing = append(missing, d.Location.Path)
+		}
+	}
+	if !slices.Equal(missing, []string{"application/use.ts"}) || result.Documents != 2 || source.reads["app/package.json"] != 0 {
+		t.Fatalf("missing=%v reads=%v report=%+v", missing, source.reads, result.Report.Diagnostics)
 	}
 }

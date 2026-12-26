@@ -19,7 +19,7 @@ module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbo
 全图构建时，RepoKit 将选定的 Document 一次交给 CodeGraph。CodeGraph 解释 `package.json`
 中的静态包入口和子路径，以及 `tsconfig.json` 中显式的 `rootDir` 和 `outDir`。
 例如，测试导入的 `dist/work.js` 尚未生成时，可以沿输出布局定位到唯一的 `src/work.ts`。
-调用方在 `ResolutionContext` 中按导入位置给出的目标优先，包括显式空目标。
+调用方在 `Options.Imports` 中按导入位置给出的目标优先，包括显式空目标。
 
 局部构图时，RepoKit 复用同一快照的配置提取结果和候选路径创建 CodeGraph `ImportResolver`。
 命中的目标按原有范围和预算入队，保留 `package_entry` 或 `typescript_output` 证据及
@@ -36,7 +36,7 @@ CodeGraph 构建并查询带证据的局部代码关系图。RepoKit 负责仓�
 不能把两侧的边拼成一条证据路径。CodeGraph 聚合文件和目录依赖，消费者决定工程归属、路径排序、测试推荐及 Web 布局。
 
 RepoKit 通过共享 [`compforge/codegraph`](https://github.com/compforge/codegraph) 获取跨语言声明类别、
-源码范围、细分语义依赖。公开值模型来自 `codegraph/pkg`，影响查询保留原始 relation kind 与证据，仅投影仓库查询所需的节点身份。仓库级模块解析通过 ResolutionContext 提供给构图；import 的探索与影响关系、配置继承、
+源码范围、细分语义依赖。公开值模型来自 `codegraph/pkg`，影响查询保留原始 relation kind 与证据，仅投影仓库查询所需的节点身份。构图时通过 `Options.Components` 提供组件根和清单，通过 `Options.Imports` 提供导入候选；import 的探索与影响关系、配置继承、
 Go package 关系和测试候选仍由 RepoKit 负责。
 
 diff 的共享 Builder 显式采用 AnalysisAdmission 的实体粒度，保留核心声明及 dependency bridges，
@@ -101,7 +101,7 @@ Evidence 记录各自的 basis、confidence 和可选支撑位置；仓库解析
   → 调用方加入待探索文件
   → 将预算内文件提交共享 Extractor，按队列顺序消费 Facts，解析仓库内目标
   → 按需展开确定目标、有限歧义候选和 Go package 成员，继续提交新发现的文件
-  → 将 Facts 与有路径或配置依据的 ResolutionContext 交给共享 Builder，统一构图
+  → 将 Facts、组件和有路径或配置依据的导入候选交给共享 Builder，统一构图
   → 从共享图取得声明和静态调用，组合仓库上下文关系
   → 返回共享 Graph、ImpactIndex、实际解析文件及 Diagnostic
   → 沿有目标的关系反向查询，返回候选节点的稳定置信度优先 Path
@@ -117,7 +117,7 @@ Facts 保存完整单文件材料，探索过程中不构图。before / after �
 各自的 Builder 依据该版本的材料与上下文重新绑定，目标删除或配置变化不会复用旧关系。
 声明及原始关系直接取自共享 Graph。文件级影响分析按需通过 Cypher 查询 Document 依赖，同一快照复用查询索引。
 
-Go 模块根和有路径、配置依据的 Python / JS / TS 模块目标进入 ResolutionContext；
+Go 模块根和有路径、配置依据的 Python / JS / TS 模块目标分别进入 `Components` 和 `Imports`；
 Python 祖先初始化文件仍是加载依赖，只有模块目标参与符号绑定。
 全目录同名匹配的弱候选服务于影响探索，语言绑定继续依据自身规则及局部诊断。
 
@@ -223,6 +223,9 @@ observations; the generic builder has no Component or test-discovery policy.
 ## 从调用方的只读视图构图（Go）
 
 `GraphFromSource(ctx, source, GraphOptions)` 消费一个已有的 `GraphSource`，不重新捕获仓库。
+调用方可在 `GraphOptions.CodeGraph.Components` 指定组件。省略时，每轮按接纳的 Makefile 和 manifest
+确定组件边界。`view` 使用同一份捕获的组件目录，`impact` 使用前后各自的目录。
+`Repository.GraphComponents()` 只向 CodeGraph 提供组件根和清单路径，调用方再按需补入 Go 模块名和 TypeScript 声明。
 视图通过 `SnapshotID`、`ReadDirectory` 和 `ReadSource` 提供身份、直接子项和内容；调用方保证固定视图的身份与字节一致。`OpenGraphSource` 可用于
 独立分析：commit/index 输入固定捕获，未指定版本时支持工作目录及没有 `.git` 的源码目录；
 目录读取是调用期间的观察，可能遇到并发变更。子仓库和子模块的工作目录是父仓视图的边界。
@@ -284,14 +287,14 @@ Go 运行入口只消费 CodeGraph 的声明事实，不能用 `main.go` 文件�
 
 范围、标签、忽略规则、`Select` 和文档预算同样约束摘要。预算重试只使用保留下来的材料。
 已接纳的摘要格式错误或类型引用无效时，构图报错并标明路径。
-调用方显式传入的 `ResolutionContext.TypeScriptDeclarations` 或 `TypeScriptProject` 优先，不与快照摘要合并。
-`repokit.GraphWithResolution` 支持对一次捕获传入上述信息。[view 的声明环境文件](view.md#使用-typescript-第三方声明)
+调用方在组件上指定的 `TypeScriptDeclarations`、`TypeScriptLibrary` 或自定义 checker 优先于快照摘要。
+`repokit.ViewSession.TypeScript` 可以显式指定所有组件共用的声明。[view 的声明环境文件](view.md#使用-typescript-第三方声明)
 同时提供两者。声明摘要供名称绑定使用，内置 checker 在同一轮查询外部成员和仓内属性。
 外部文件既不占用仓内文档数，也不进入图节点、依赖端点或源码预览。
 
 `repokit.ViewSession.Graph` 在工作树捕获后复用同一份 Repository 布局。构图前，根据 Component
-的 Depot 准备 `TypeScriptProject`。构图后，根据相同布局将 Document 依赖归属到 Component。
-安装目录选择和本机缓存读取由 RepoKit 负责。`Graph`、`GraphWithResolution` 和 `GraphFromSource`
+的 Depot 准备 `TypeScriptLibrary`。构图后，根据相同布局将 Document 依赖归属到 Component。
+安装目录选择和本机缓存读取由 RepoKit 负责。`Graph` 和 `GraphFromSource`
 仍只使用指定输入。
 
 ## 资源引用

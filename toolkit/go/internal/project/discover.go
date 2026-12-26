@@ -23,22 +23,18 @@ var ecosystems = []struct {
 // +spec=`Manifest and Makefile Component boundaries remain discoverable at every nesting depth`
 // +link=component://docs/repository.md
 func discover(files map[string][]byte) []Component {
-	candidates := map[string]struct{}{}
+	candidates := map[string][]string{}
 	// A packaging marker is a Component candidate, not a parsed project identity.
 	// The same policy serves lightweight inspection and fully captured versions.
 	for name := range files {
 		if skipManifest(name) {
 			continue
 		}
-		if path.Base(name) == "Makefile" {
-			candidates[path.Dir(name)] = struct{}{}
-		}
-		for _, ecosystem := range ecosystems {
-			for _, marker := range ecosystem.manifests {
-				if path.Base(name) == marker {
-					candidates[path.Dir(name)] = struct{}{}
-				}
-			}
+		root := path.Dir(name)
+		if ManifestEcosystem(name) != "" {
+			candidates[root] = append(candidates[root], name)
+		} else if path.Base(name) == "Makefile" && candidates[root] == nil {
+			candidates[root] = nil
 		}
 	}
 	roots := make([]string, 0, len(candidates))
@@ -48,7 +44,11 @@ func discover(files map[string][]byte) []Component {
 	sort.Strings(roots)
 	out := []Component{}
 	for _, root := range roots {
-		out = append(out, Component{Component: common.Component{Name: root, Language: detectLanguage(files, root)}, Root: root, Products: []common.Product{}})
+		sort.Strings(candidates[root])
+		out = append(out, Component{
+			Component: common.Component{Name: root, Language: detectLanguage(files, root)},
+			Root:      root, Manifests: candidates[root], Products: []common.Product{},
+		})
 	}
 
 	return out

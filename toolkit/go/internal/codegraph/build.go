@@ -22,6 +22,7 @@ const DefaultFlowSteps = 8_000_000
 // BuildOptions supplies a single captured version and bounded extraction needs.
 // Files is a read-only catalog, not an instruction to parse every source.
 type BuildOptions struct {
+	Components      []shared.Component
 	Admission       *shared.AdmissionPolicy // Publication policy chosen by the consumer.
 	TagRules        []shared.TagRule        // Optional path classification for the published source graph.
 	Snapshot        string                  // Publication identity for consumers comparing source versions.
@@ -71,7 +72,8 @@ type Builder struct {
 	sourceGraph   *shared.Graph
 	sourceBuilder *shared.Builder
 	extractor     *shared.Extractor
-	resolution    shared.ResolutionContext
+	components    []shared.Component
+	imports       []shared.ImportResolution
 }
 
 // +spec=Dependency material cannot supply source declarations or import candidates.
@@ -146,7 +148,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 	}
 	return &Builder{req: req, result: BuildResult{Index: NewImpactIndex()}, enabled: enabled, resolver: resolver,
 		configIssues: configIssues, depths: map[string]int{}, dependencies: map[string][]string{}, visited: map[string]bool{},
-		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, resolution: shared.ResolutionContext{GoModules: modules}}, nil
+		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, components: moduleComponents(req.Components, modules)}, nil
 }
 
 func (b *Builder) link(from, to string, kind Kind, file string, line int) {
@@ -415,7 +417,7 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 	if pending {
 		// Exploration consumes Facts only. Bind once the admitted workset and
 		// repository context are known, then project the immutable read model.
-		if err := b.sourceBuilder.SetResolutionContext(b.resolution); err != nil {
+		if err := b.sourceBuilder.SetInputs(b.components, b.imports); err != nil {
 			return err
 		}
 		graph, _, err := b.sourceBuilder.Build(ctx)

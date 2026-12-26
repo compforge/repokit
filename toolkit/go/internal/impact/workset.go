@@ -85,7 +85,7 @@ func buildWorksets(ctx context.Context, req Request, testset []string) ([]codegr
 		}
 		buildCtx, stage := observation.Begin(ctx, ref.TimelineID, "workset."+version, timeline.WithParent(ref.StageID))
 		built, err := codegraph.Build(buildCtx, codegraph.BuildRequest{
-			BuildOptions: codegraph.BuildOptions{Files: catalog, SourceFiles: allowed, Resources: resources, Gitlinks: req.Gitlinks,
+			BuildOptions: codegraph.BuildOptions{Components: layout.GraphComponents(), Files: catalog, SourceFiles: allowed, Resources: resources, Gitlinks: req.Gitlinks,
 				Admission: impactAdmission(), Kinds: kinds, MaxDepth: 32, MaxFiles: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations, Extractor: extractor},
 			FilesToExpand: append(changeset, testset...),
 		})

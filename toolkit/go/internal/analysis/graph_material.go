@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	shared "github.com/compforge/codegraph"
@@ -129,22 +130,33 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	// +spec=Use only admitted snapshot bytes. An explicit environment takes precedence.
 	// +link=repo://docs/codegraph.md#typescript-声明环境
 	summary := -1
-	if cgOpts.ResolutionContext.TypeScriptDeclarations == nil && cgOpts.ResolutionContext.TypeScriptProject == nil {
+	var declarations *struct {
+		Root string `json:"root"`
+		shared.TypeScriptDeclarations
+	}
+	if !slices.ContainsFunc(cgOpts.Components, func(c shared.Component) bool {
+		return c.TypeScriptDeclarations != nil || c.TypeScriptLibrary != nil || c.TypeScriptProvider != nil
+	}) {
 		summary = slices.IndexFunc(docs, func(d shared.Document) bool { return d.Path == project.TypeScriptDeclarationsPath })
 		if summary >= 0 {
-			var declarations *shared.TypeScriptDeclarations
 			if err := json.Unmarshal(docs[summary].Content, &declarations); err != nil {
 				return nil, fmt.Errorf("decode %s: %w", project.TypeScriptDeclarationsPath, err)
 			}
 			if declarations == nil {
 				return nil, fmt.Errorf("decode %s: expected a declaration object", project.TypeScriptDeclarationsPath)
 			}
-			cgOpts.ResolutionContext.TypeScriptDeclarations = declarations
+			if declarations.Root == "" {
+				declarations.Root = "."
+			}
 		}
 	}
 	for {
-		if summary >= n {
-			cgOpts.ResolutionContext.TypeScriptDeclarations = nil
+		cgOpts.Components = opts.CodeGraph.Components
+		if cgOpts.Components == nil {
+			cgOpts.Components = project.SourceComponents(docs[:n])
+		}
+		if summary >= 0 && summary < n {
+			cgOpts.Components = withTypeScript(cgOpts.Components, declarations.Root, &declarations.TypeScriptDeclarations, nil)
 		}
 		graph, report, err = shared.Build(ctx, source.SnapshotID(), docs[:n], cgOpts)
 		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
@@ -166,4 +178,24 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		sources[doc.Path] = doc.Content
 	}
 	return &GraphResult{Graph: graph, Report: report, InputDiagnostics: diagnostics, Documents: n, Sources: sources}, nil
+}
+
+// A supplied summary can cover several components or a subtree of one.
+// Preserve the discovered ownership facts and never mutate caller options.
+func withTypeScript(components []shared.Component, root string, d *shared.TypeScriptDeclarations, library *shared.TypeScriptLibrary) []shared.Component {
+	out := slices.Clone(components)
+	found := false
+	for i, c := range out {
+		if c.Root == root {
+			found = true
+		}
+		if root == "." || c.Root == root || strings.HasPrefix(c.Root, root+"/") {
+			out[i].TypeScriptDeclarations = d
+			out[i].TypeScriptLibrary = library
+		}
+	}
+	if !found {
+		out = append(out, shared.Component{Root: root, TypeScriptDeclarations: d, TypeScriptLibrary: library})
+	}
+	return out
 }

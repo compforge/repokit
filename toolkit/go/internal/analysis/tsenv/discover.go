@@ -23,20 +23,20 @@ type manifest struct {
 var packageName = regexp.MustCompile("^(?:@[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)?[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$")
 var version = regexp.MustCompile("^[0-9]+[.][0-9]+[.][0-9]+(?:[-+][a-zA-Z0-9.+-]+)?$")
 
-// A TypeScriptProject has one virtual /node_modules. Only components
-// sharing the same Depot bin can safely contribute to that environment.
+// A Depot bin supplies one set of package versions. Each component still
+// selects its own ambient entries with compilerOptions.types.
 type plan struct {
-	bin          string
-	multiple     bool
-	local, roots map[string]bool
-	names        []string
+	bin                string
+	local, deps, roots map[string]bool
+	components         map[string]map[string]bool
+	names              []string
 }
 
-func discover(layout project.Repository, files map[string][]byte) plan {
-	p := plan{local: map[string]bool{}, roots: map[string]bool{}}
-	explicit := false
-	deps := map[string]bool{}
-	for _, component := range layout.Components {
+func discover(repo project.Repository, files map[string][]byte) []*plan {
+	bins := map[string]*plan{}
+	packages := map[string]*plan{}
+	local := map[string]bool{}
+	for _, component := range repo.Components {
 		file := path.Join(component.Root, "package.json")
 		if !slices.Contains(component.Manifests, file) {
 			continue
@@ -45,7 +45,7 @@ func discover(layout project.Repository, files map[string][]byte) plan {
 		if json.Unmarshal(files[file], &m) != nil {
 			continue
 		}
-		p.local[m.Name] = true
+		local[m.Name] = true
 		if component.Depot == nil {
 			continue
 		}
@@ -53,38 +53,81 @@ func discover(layout project.Repository, files map[string][]byte) plan {
 			if path.Base(bin.Path) != "node_modules" {
 				continue
 			}
-			if p.bin != "" && p.bin != bin.Path {
-				return plan{multiple: true}
+			p := bins[bin.Path]
+			if p == nil {
+				p = &plan{bin: bin.Path, deps: map[string]bool{}, roots: map[string]bool{}, components: map[string]map[string]bool{}}
+				bins[bin.Path] = p
 			}
-			p.bin = bin.Path
 			for _, group := range m.Groups() {
 				for name, spec := range group {
 					if !strings.HasPrefix(spec, "workspace:") {
-						deps[name] = true
+						p.deps[name] = true
 					}
 				}
 			}
-			var config struct{ CompilerOptions struct{ Types []string } }
-			data := files[path.Join(component.Root, "tsconfig.json")]
-			if json.Unmarshal(pretty.Spec(data), &config) == nil && config.CompilerOptions.Types != nil {
-				explicit = true
-				for _, name := range config.CompilerOptions.Types {
-					p.roots[name] = true
-					p.roots["@types/"+strings.ReplaceAll(strings.TrimPrefix(name, "@"), "/", "__")] = true
+			packages[component.Root] = p
+		}
+	}
+	// A Makefile creates an ownership boundary, but only a package.json
+	// changes which Node installation is visible to scripts in that subtree.
+	for _, component := range repo.Components {
+		var config []byte
+		for dir := component.Root; ; dir = path.Dir(dir) {
+			if config == nil {
+				config = files[path.Join(dir, "tsconfig.json")]
+			}
+			if _, ok := files[path.Join(dir, "package.json")]; ok {
+				if p := packages[dir]; p != nil {
+					p.components[component.Root] = ambientTypes(config)
 				}
+				break
+			}
+			if dir == "." {
+				break
 			}
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(deps)) {
-		if p.local[name] || !packageName.MatchString(name) {
-			continue
+	var plans []*plan
+	for _, bin := range slices.Sorted(maps.Keys(bins)) {
+		p := bins[bin]
+		p.local = maps.Clone(local)
+		for _, name := range slices.Sorted(maps.Keys(p.deps)) {
+			if local[name] || !packageName.MatchString(name) {
+				continue
+			}
+			p.names = append(p.names, name)
+			for _, types := range p.components {
+				if ambient(name, types) {
+					p.roots[name] = true
+					break
+				}
+			}
 		}
-		if !explicit && strings.HasPrefix(name, "@types/") {
-			p.roots[name] = true
+		if len(p.names) > 0 {
+			plans = append(plans, p)
 		}
-		p.names = append(p.names, name)
 	}
-	return p
+	return plans
+}
+
+func ambient(name string, types map[string]bool) bool {
+	if types == nil {
+		return strings.HasPrefix(name, "@types/")
+	}
+	return types[name]
+}
+
+func ambientTypes(data []byte) map[string]bool {
+	var config struct{ CompilerOptions struct{ Types []string } }
+	if json.Unmarshal(pretty.Spec(data), &config) != nil || config.CompilerOptions.Types == nil {
+		return nil
+	}
+	types := map[string]bool{}
+	for _, name := range config.CompilerOptions.Types {
+		types[name] = true
+		types["@types/"+strings.ReplaceAll(strings.TrimPrefix(name, "@"), "/", "__")] = true
+	}
+	return types
 }
 
 type bunLock struct{ Packages map[string][]json.RawMessage }
