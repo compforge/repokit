@@ -176,7 +176,7 @@ func TestDiffUsesCompleteDocumentTags(t *testing.T) {
 		"runtime.d.ts.map":                  {cg.GeneratedTag},
 		"service.pb.gw.go":                  {cg.GeneratedTag, cg.SourceTag},
 		"service_pb2.py":                    {cg.GeneratedTag, cg.SourceTag},
-		"service.pb.cc":                     {cg.GeneratedTag, cg.SourceTag},
+		"service.pb.cc":                     {cg.GeneratedTag},
 		"runtime.d.ts":                      {cg.SourceTag},
 		"world.map":                         {cg.UnknownTag},
 	}

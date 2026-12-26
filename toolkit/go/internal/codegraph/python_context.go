@@ -177,11 +177,15 @@ func (p *pythonAnalysis) statements(statements []shared.Statement, s *pythonStat
 			if stmt.Kind == "function_definition" && nested.mutated {
 				s.values[stmt.Name] = pythonValue{kind: "path_effect", text: stmt.Name}
 			}
-		case "opaque":
+		case "opaque", "with_statement", "match_statement", "case_clause":
 			branch := s.clone()
 			branch.mutated = false
 			branch.deferred = true
 			p.invalidatePaths(branch)
+			for _, expression := range stmt.Prelude {
+				p.eval(expression, branch, stmt.Line)
+			}
+			p.eval(stmt.Value, branch, stmt.Line)
 			p.statements(stmt.Body, branch)
 			// Control flow alone is not an unresolved dependency. Its imports
 			// and path effects already carry their own uncertainty.
@@ -196,9 +200,9 @@ func (p *pythonAnalysis) statements(statements []shared.Statement, s *pythonStat
 }
 
 func (p *pythonAnalysis) assign(target shared.Expression, value pythonValue, s *pythonState, line int) {
-	if target.Kind == "delete_statement" {
+	if target.Kind == "targets" {
 		for _, child := range target.Children {
-			p.assign(child, pythonValue{}, s, line)
+			p.assign(child, value, s, line)
 		}
 		return
 	}
@@ -206,7 +210,7 @@ func (p *pythonAnalysis) assign(target shared.Expression, value pythonValue, s *
 		s.values[target.Text] = value
 		return
 	}
-	if (target.Kind == "tuple_pattern" || target.Kind == "pattern_list" || target.Kind == "tuple" || target.Kind == "list_pattern") && value.kind == "list" && len(target.Children) == len(value.items) {
+	if (target.Kind == "tuple" || target.Kind == "list") && value.kind == "list" && len(target.Children) == len(value.items) {
 		for i, child := range target.Children {
 			p.assign(child, value.items[i], s, line)
 		}

@@ -11,7 +11,7 @@ import (
 
 func TestLanguageRequiresDeclarationCapability(t *testing.T) {
 	for file, want := range map[string]string{
-		"main.go": "go", "Main.java": "java", "main.rs": "rust",
+		"main.go": "go", "Main.java": "", "main.rs": "",
 		"data.json": "", "README.md": "", "unknown.repokit": "",
 	} {
 		if got := Language(file); got != want {
@@ -20,13 +20,11 @@ func TestLanguageRequiresDeclarationCapability(t *testing.T) {
 	}
 }
 
-func TestSharedSourceExposesOutlineLanguagesAsPartial(t *testing.T) {
+// +case=Files without a language frontend have no speculative outline.
+func TestSharedSourceWithoutFrontend(t *testing.T) {
 	source, _ := sourceFacts(t, "Main.java", []byte("class Main { void run() {} }"))
-	if source.Language != "java" || len(source.Symbols) != 2 || source.Symbols[0].Kind != "class" || source.Symbols[1].Kind != "method" {
+	if source.Language != "" || len(source.Symbols) != 0 || len(source.Diagnostics) != 0 {
 		t.Fatalf("source = %+v", source)
-	}
-	if len(source.Diagnostics) != 1 || source.Diagnostics[0].Code != "unsupported_resolution" {
-		t.Fatalf("issues = %+v", source.Diagnostics)
 	}
 }
 

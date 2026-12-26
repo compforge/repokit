@@ -24,10 +24,6 @@ func (p *pythonAnalysis) eval(e shared.Expression, s *pythonState, line int) pyt
 		return pythonValue{kind: e.Kind, text: e.Text}
 	case "true", "false":
 		return pythonValue{kind: "bool", text: e.Kind}
-	case "parenthesized_expression":
-		if len(e.Children) == 1 {
-			return p.eval(e.Children[0], s, line)
-		}
 	case "list", "tuple":
 		v := pythonValue{kind: "list"}
 		if len(e.Children) > 32 {
@@ -86,7 +82,7 @@ func (p *pythonAnalysis) eval(e shared.Expression, s *pythonState, line int) pyt
 		if e.Text == "+" && left.kind == "string" && right.kind == "string" {
 			return pythonValue{kind: "string", text: left.text + right.text}
 		}
-	case "boolean_operator", "conditional_expression", "list_comprehension", "dictionary_comprehension", "set_comprehension", "generator_expression":
+	case "boolean_operator", "conditional_expression", "comprehension", "generator":
 		branch := s.clone()
 		branch.deferred = true
 		for _, child := range e.Children {
