@@ -143,7 +143,7 @@ export function unknown(expect:any) { expect(0).not.equal(2) }`)
 	put(t, root, "node_modules/checks/index.d.ts", `interface Match<T> { not: Match<T>; equal(value:T): void } export declare function expect<T>(actual:T): Match<T>`)
 	before := query("--typescript-environment", "off")
 	automatic := query()
-	if automatic.TypeScript == nil || automatic.TypeScript.Packages != 1 ||
+	if len(automatic.TypeScript) != 1 || automatic.TypeScript[0].Packages != 1 ||
 		automatic.Documents != before.Documents || automatic.Snapshot.Snapshot != before.Snapshot.Snapshot ||
 		automatic.CrossFileCalls != 1 || automatic.DynamicCalls >= before.DynamicCalls || automatic.DynamicCalls == 0 {
 		t.Fatalf("automatic=%+v before=%+v", automatic, before)
@@ -176,5 +176,42 @@ func TestViewRejectsInvalidTypeScriptEnvironment(t *testing.T) {
 		if exit := Execute(t.Context(), args, nil, &out, &stderr); exit == 0 || !strings.Contains(stderr.String(), "env.json") {
 			t.Fatalf("exit=%d %s %s", exit, out.String(), stderr.String())
 		}
+	}
+}
+
+// +case=Two components import the same dependency with incompatible result
+// types. Each checker must retain only its own invalid call.
+// +link=repo://docs/view.md
+func TestViewTypeScriptBins(t *testing.T) {
+	root := fixture(t)
+	put(t, root, ".gitignore", "node_modules/\n")
+	for dir, typ := range map[string]string{"web": "string", "tool": "number"} {
+		put(t, root, dir+"/package.json", `{"dependencies":{"checks":"*"}}`)
+		put(t, root, dir+"/node_modules/checks/package.json", `{"name":"checks"}`)
+		put(t, root, dir+"/node_modules/checks/index.d.ts", "export declare function read(): "+typ)
+		put(t, root, dir+"/use.ts", `import {read} from "checks"; read().trim(); read().toFixed()`)
+	}
+	var out, stderr bytes.Buffer
+	if exit := Execute(t.Context(), []string{"view", "--diagnostics", "--repo", root, "--json", "--code", "dynamic_call", "--limit", "0"}, nil, &out, &stderr); exit != 0 {
+		t.Fatalf("%d %s %s", exit, out.String(), stderr.String())
+	}
+	var r viewReport
+	if err := json.Unmarshal(resultData(t, out.Bytes()), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.TypeScript) != 2 || r.TypeScript[0].Bin != "tool/node_modules" || r.TypeScript[1].Bin != "web/node_modules" {
+		t.Fatal(r.TypeScript)
+	}
+	want := map[string]string{"web/use.ts": "toFixed", "tool/use.ts": "trim"}
+	for _, d := range r.Diagnostics {
+		if d.Location.Path == "web/use.ts" || d.Location.Path == "tool/use.ts" {
+			if d.Message != want[d.Location.Path] {
+				t.Errorf("unexpected diagnostic %+v", d)
+			}
+			delete(want, d.Location.Path)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing diagnostics %v: %+v", want, r.Diagnostics)
 	}
 }

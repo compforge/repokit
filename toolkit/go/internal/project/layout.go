@@ -2,8 +2,6 @@ package project
 
 import (
 	"net/url"
-	"path"
-	"sort"
 	"strings"
 
 	"github.com/compforge/quality-harness/sdks/go/common"
@@ -29,12 +27,6 @@ func Load(files map[string][]byte, origin string) (Repository, error) {
 			}
 			c.Tools = &tools
 		}
-		for name := range files {
-			if path.Dir(name) == c.Root && ManifestEcosystem(name) != "" {
-				c.Manifests = append(c.Manifests, name)
-			}
-		}
-		sort.Strings(c.Manifests)
 	}
 	return l, nil
 }

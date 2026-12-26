@@ -768,13 +768,12 @@ function showDiagnostics(path = "", includeDynamic = false) {
 function renderDiagnostics() {
   if (!model) return;
   const evidence = $("typescript-evidence");
-  const ts = model.typeScript;
-  evidence.hidden = !ts;
-  if (ts) {
-    evidence.textContent = ts.skipped
-      ? `Local TypeScript declarations skipped (${ts.skipped})`
-      : `TypeScript · ${ts.bin} · ${ts.packages} packages (${ts.bunPackages} from Bun cache) · ${ts.files} files (${ts.reusedFiles} reused)`;
-  }
+  const bins = model.typeScript ?? [];
+  evidence.hidden = bins.length === 0;
+  evidence.textContent = bins.map(ts => ts.skipped
+    ? `TypeScript · ${ts.bin} · skipped (${ts.skipped})`
+    : `TypeScript · ${ts.bin} · ${ts.packages} packages (${ts.bunPackages} from Bun cache) · ${ts.files} files (${ts.reusedFiles} reused)`
+  ).join(" | ");
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();

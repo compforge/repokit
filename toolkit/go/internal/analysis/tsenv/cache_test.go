@@ -23,7 +23,7 @@ func put(t *testing.T, dir, name, data string) {
 	}
 }
 
-func load(t *testing.T, c *Cache, dir string, files map[string][]byte) (*cg.TypeScriptProject, *Report) {
+func load(t *testing.T, c *Cache, dir string, files map[string][]byte) (*cg.TypeScriptLibrary, *Report) {
 	t.Helper()
 	layout, err := project.Load(files, "")
 	if err != nil {
@@ -33,7 +33,13 @@ func load(t *testing.T, c *Cache, dir string, files map[string][]byte) (*cg.Type
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p, r
+	if len(r) != 1 {
+		t.Fatalf("expected one bin: %+v", r)
+	}
+	for _, library := range p {
+		return library, &r[0]
+	}
+	return nil, &r[0]
 }
 
 // +case=Workspace Components share a Depot. Workspace packages, fixtures,
@@ -79,9 +85,44 @@ func TestWorkspaceRefresh(t *testing.T) {
 	if p, r = load(t, &c, dir, files); p != nil || r.Skipped == "" {
 		t.Fatal(p, r)
 	}
-	files["separate/package.json"] = []byte(`{"dependencies":{"@lib/ui":"2"}}`)
-	if p, r = load(t, &c, dir, files); p != nil || r.Skipped != "multiple dependency bins" {
-		t.Fatal(p, r)
+}
+
+// +case=Shared installations keep per-component ambient types. A second
+// installation can supply a different version of the same package.
+// +link=repo://docs/view.md
+func TestComponentLibraries(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string][]byte{
+		"tools/Makefile":             []byte("test:"),
+		"tools/empty/package.json":   []byte(`{"name":"empty"}`),
+		"package.json":               []byte(`{"workspaces":["packages/*"],"dependencies":{"@types/env":"1"}}`),
+		"packages/app/package.json":  []byte(`{"name":"app"}`),
+		"packages/app/tsconfig.json": []byte(`{"compilerOptions":{"types":[]}}`),
+		"separate/package.json":      []byte(`{"dependencies":{"@types/env":"2"}}`),
+	}
+	for bin, typ := range map[string]string{"node_modules": "number", "separate/node_modules": "string"} {
+		put(t, dir, bin+"/@types/env/package.json", `{"name":"@types/env"}`)
+		put(t, dir, bin+"/@types/env/index.d.ts", "declare const value: "+typ)
+	}
+	repo, err := project.Load(files, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Cache
+	for i := range 2 {
+		libs, reports, err := c.Load(t.Context(), dir, repo, files)
+		if err != nil || len(reports) != 2 || len(libs) != 4 {
+			t.Fatalf("libraries %v reports %+v err %v", libs, reports, err)
+		}
+		const file = "@types/env/index.d.ts"
+		if libs["tools"] == nil || len(libs["tools"].Roots) != 1 || libs["tools/empty"] != nil ||
+			len(libs["packages/app"].Roots) != 0 || len(libs["."].Roots) != 1 ||
+			libs["."].Files[file] != "declare const value: number" || libs["separate"].Files[file] != "declare const value: string" {
+			t.Fatal(libs)
+		}
+		if reports[0].ReusedFiles != 2*i || reports[1].ReusedFiles != 2*i {
+			t.Fatal(reports)
+		}
 	}
 }
 

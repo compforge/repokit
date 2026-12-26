@@ -8,6 +8,7 @@ import (
 	"context"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis/tsenv"
@@ -107,13 +108,7 @@ func AnalyzeImpact(ctx context.Context, req DiffRequest) (ImpactReport, error) {
 // Graph captures source bytes and builds a graph from the same version.
 // maxDocuments must be positive; omitted documents are reported as diagnostics.
 func Graph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnapshot, error) {
-	return GraphWithResolution(ctx, req, maxDocuments, cg.ResolutionContext{})
-}
-
-// GraphWithResolution builds the same captured graph with caller-supplied
-// binding evidence. Library declarations do not contribute source documents.
-func GraphWithResolution(ctx context.Context, req InputRequest, maxDocuments int, resolution cg.ResolutionContext) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, resolution, nil)
+	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, nil, nil)
 	return result, errs.Wrap(err, "graph.failed", "graph", req.Repository)
 }
 
@@ -123,13 +118,15 @@ type TypeScriptReport = tsenv.Report
 // ViewSession discovers local TypeScript dependency declarations for working-tree
 // graphs and reuses unchanged library files on refresh. Its zero value is ready.
 type ViewSession struct {
+	// TypeScript overrides automatic discovery for all components.
+	TypeScript   *tsgo.Environment
 	declarations tsenv.Cache
 }
 
 // Graph captures a fresh working tree. A snapshot declaration summary takes
 // precedence over local package discovery.
 func (v *ViewSession) Graph(ctx context.Context, repository string, maxDocuments int) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, InputRequest{Repository: repository}, maxDocuments, cg.ResolutionContext{}, &v.declarations)
+	result, err := analysis.CaptureGraph(ctx, InputRequest{Repository: repository}, maxDocuments, v.TypeScript, &v.declarations)
 	return result, errs.Wrap(err, "graph.failed", "graph", repository)
 }
 

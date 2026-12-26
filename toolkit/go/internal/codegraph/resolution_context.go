@@ -1,6 +1,24 @@
 package codegraph
 
-import shared "github.com/compforge/codegraph"
+import (
+	shared "github.com/compforge/codegraph"
+	"maps"
+	"slices"
+)
+
+// Catalog-only Go manifests still supply import roots for sparse worksets.
+func moduleComponents(components []shared.Component, modules map[string]string) []shared.Component {
+	out := slices.Clone(components)
+	remaining := maps.Clone(modules)
+	for i, c := range out {
+		out[i].GoModule = modules[c.Root]
+		delete(remaining, c.Root)
+	}
+	for _, root := range slices.Sorted(maps.Keys(remaining)) {
+		out = append(out, shared.Component{Root: root, GoModule: remaining[root]})
+	}
+	return out
+}
 
 type importKey struct {
 	start                         int
@@ -56,6 +74,6 @@ func (b *Builder) addResolutions(name, language string, resolved []resolvedImpor
 		if !input.Confidence.AtLeast(shared.Constrained) {
 			continue
 		}
-		b.resolution.Imports = append(b.resolution.Imports, input)
+		b.imports = append(b.imports, input)
 	}
 }

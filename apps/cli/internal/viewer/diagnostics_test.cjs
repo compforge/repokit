@@ -28,13 +28,13 @@ test("diagnostics separates dynamic call coverage and supports document navigati
   runInNewContext("model = data; dynamicCount = model.diagnostics.filter(isDynamicCall).length; renderDiagnostics()", context);
   const evidence = get("typescript-evidence");
   assert.equal(evidence.hidden, true);
-  context.data.typeScript = {bin: "node_modules", packages: 2, bunPackages: 1, files: 4, reusedFiles: 3};
+  context.data.typeScript = [{bin: "node_modules", packages: 2, bunPackages: 1, files: 4, reusedFiles: 3}];
   context.renderDiagnostics();
   assert.equal(evidence.hidden, false);
   assert.match(evidence.textContent, /node_modules · 2 packages .*4 files .*3 reused/);
-  context.data.typeScript = {skipped: "multiple dependency bins"};
+  context.data.typeScript.push({bin:"app/node_modules",skipped:"no local declarations"});
   context.renderDiagnostics();
-  assert.match(evidence.textContent, /multiple dependency bins/);
+  assert.match(evidence.textContent, /app\/node_modules · skipped .*no local declarations/);
   const codes = () => get("diagnostic-list").children.slice(1).map(row => row.children[0].textContent);
   assert.deepEqual(codes(), ["capture_error", "unresolved_reference"]);
   assert.equal(get("diagnostic-count").textContent, 2);

@@ -14,7 +14,7 @@ import (
 )
 
 type viewReport struct {
-	TypeScript       *repokit.TypeScriptReport     `json:"typeScript,omitempty"`
+	TypeScript       []repokit.TypeScriptReport    `json:"typeScript,omitempty"`
 	Snapshot         repokit.SnapshotReport        `json:"snapshot"`
 	Documents        int                           `json:"documents"`
 	DocumentPairs    int                           `json:"documentPairs"`
@@ -94,9 +94,9 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s\n%s captureComplete=%t\n", r.summary(), r.Snapshot.Snapshot, r.Snapshot.Complete)
 	fmt.Fprintf(&text, "Document pairs: %d · Directory pairs: %d · Cross-file calls: %d\n", r.DocumentPairs, r.DirectoryPairs, r.CrossFileCalls)
-	if t := r.TypeScript; t != nil {
+	for _, t := range r.TypeScript {
 		if t.Skipped != "" {
-			fmt.Fprintf(&text, "Local TypeScript declarations skipped (%s)\n", t.Skipped)
+			fmt.Fprintf(&text, "TypeScript %s skipped (%s)\n", t.Bin, t.Skipped)
 		} else {
 			fmt.Fprintf(&text, "TypeScript %s · %d packages (%d from Bun cache) · %d files (%d reused)\n", t.Bin, t.Packages, t.BunPackages, t.Files, t.ReusedFiles)
 		}

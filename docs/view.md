@@ -30,13 +30,15 @@ Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，
 名称和版本都匹配的包。只提供包清单和类型声明，不联网、不安装依赖、不执行项目代码。
 
 Component 根目录 `tsconfig.json` 的 `compilerOptions.types` 指定全局类型，未指定时使用直接依赖的
-`@types/*`。全局类型额外跟踪其声明依赖。一次构图共享一个 TypeScript 环境，适合共享安装版本和全局类型的项目。
-多个独立的 `node_modules` 或超出扫描预算（10 万个目录项、1 万个输入文件、64 MiB）时跳过自动环境。
+`@types/*`。全局类型额外跟踪其声明依赖。同一依赖目录只扫描一次，各组件按自己的配置选择全局类型。
+仅由 Makefile 划分的子组件按最近的 `package.json` 选择依赖目录。
+独立的 `node_modules` 可以提供同名包的不同版本，按目录路径排序加载。一次刷新合计最多扫描
+10 万个目录项、1 万个输入文件和 64 MiB。超出预算时丢弃当前目录的不完整声明，保留已加载的其他目录。
 存在嵌套版本覆盖、特殊模块映射或需要完整名称绑定时，建议提供显式环境文件。
 
 Refresh 重新解析依赖，只在本次进程内复用文件身份、大小和修改时间均未变的材料。
 Diagnostics 页面和 `view --diagnostics` 报告展示依赖目录、包数、Bun 缓存来源和文件复用量，
-或跳过原因。JSON 中对应 `data.typeScript`。快照标识只覆盖仓库材料。
+或跳过原因。JSON 中的 `data.typeScript` 是按依赖目录排列的数组。快照标识只覆盖仓库材料。
 
 如需显式提供环境，先用匹配依赖版本的
 [CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)

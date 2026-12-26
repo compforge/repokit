@@ -96,3 +96,16 @@ func TestOriginHostnameIsCaseInsensitive(t *testing.T) {
 		}
 	}
 }
+
+// +case=Makefile discovery and multiple manifests produce one stable component.
+// +link=repo://docs/codegraph.md
+func TestComponentManifestProjection(t *testing.T) {
+	r, err := Load(map[string][]byte{"app/Makefile": nil, "app/package.json": []byte("{}"), "app/go.mod": nil, "app/testdata/go.mod": nil, "tools/Makefile": nil}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := r.GraphComponents()
+	if len(got) != 2 || got[0].Root != "app" || len(got[0].Manifests) != 2 || got[0].Manifests[0] != "app/go.mod" || got[0].Manifests[1] != "app/package.json" || got[1].Root != "tools" || len(got[1].Manifests) != 0 {
+		t.Fatalf("unexpected component evidence %+v", got)
+	}
+}
