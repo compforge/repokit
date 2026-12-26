@@ -284,7 +284,10 @@ Go 运行入口只消费 CodeGraph 的声明事实，不能用 `main.go` 文件�
 
 范围、标签、忽略规则、`Select` 和文档预算同样约束摘要。预算重试只使用保留下来的材料。
 已接纳的摘要格式错误或类型引用无效时，构图报错并标明路径。
-调用方显式传入的 `CodeGraph.ResolutionContext.TypeScriptDeclarations` 优先，不与快照摘要合并。
+调用方显式传入的 `ResolutionContext.TypeScriptDeclarations` 或 `TypeScriptProject` 优先，不与快照摘要合并。
+`repokit.GraphWithResolution` 支持对一次捕获传入上述信息。[view 的声明环境文件](view.md#使用-typescript-第三方声明)
+同时提供两者。声明摘要供名称绑定使用，内置 checker 在同一轮查询外部成员和仓内属性。
+外部文件既不占用仓内文档数，也不进入图节点、依赖端点或源码预览。
 
 ## 资源引用
 

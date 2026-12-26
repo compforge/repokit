@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -110,5 +111,55 @@ func TestViewCategoryIncludesCalleeGaps(t *testing.T) {
 	r := summarizeView(g, "", cg.DiagnosticUnknown, 0)
 	if r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Reason != "receiver_type_unknown" || r.DynamicCalls != 2 || r.Categories[cg.DiagnosticDynamic] != 1 || r.Categories[cg.DiagnosticUnknown] != 1 {
 		t.Fatal(r)
+	}
+}
+
+// +case=External declarations explain a fluent assertion without admitting the library or hiding a shadowed receiver.
+// +link=repo://docs/view.md
+func TestViewTypeScriptEnvironment(t *testing.T) {
+	root, lib := fixture(t), t.TempDir()
+	put(t, root, "use.ts", `import {expect} from "checks"
+import {run} from "./model"
+export function test() { expect(run().id).not.equal(1) }
+export function unknown(expect:any) { expect(0).not.equal(2) }`)
+	put(t, root, "model.ts", "export function run(){ return {id: 1} }")
+	put(t, lib, "env.json", `{"declarations":{"modules":{"checks":{"expect":{"value":"?","call":"?"}}}},"project":{"files":{"checks/index.d.ts":"interface Match<T> { not: Match<T>; equal(value:T): void } export declare function expect<T>(actual:T): Match<T>"}}}`)
+	query := func(extra ...string) viewReport {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		args := []string{"view", "--diagnostics", "--repo", root, "--code", "dynamic_call", "--limit", "0", "--json"}
+		if exit := Execute(t.Context(), append(args, extra...), nil, &out, &stderr); exit != 0 {
+			t.Fatalf("exit=%d %s %s", exit, out.String(), stderr.String())
+		}
+		var report viewReport
+		if err := json.Unmarshal(resultData(t, out.Bytes()), &report); err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	before := query()
+	after := query("--typescript-environment", filepath.Join(lib, "env.json"))
+	if after.Documents != before.Documents || after.Snapshot.Snapshot != before.Snapshot.Snapshot || after.CrossFileCalls != 1 || before.DynamicCalls <= after.DynamicCalls {
+		t.Fatalf("before=%+v after=%+v", before, after)
+	}
+	for _, d := range after.Diagnostics {
+		if d.Location.Path == "use.ts" && d.Location.Line == 3 {
+			t.Fatalf("missed external call: %+v", d)
+		}
+	}
+	if after.DynamicCalls == 0 {
+		t.Fatal("lost shadowed receiver")
+	}
+}
+
+func TestViewRejectsInvalidTypeScriptEnvironment(t *testing.T) {
+	root, lib := fixture(t), t.TempDir()
+	for _, invalid := range []string{"{", "null", `{"globals":{}}`, `{"declarations":{},"project":{"files":{}}}`} {
+		put(t, lib, "env.json", invalid)
+		var out, stderr bytes.Buffer
+		args := []string{"view", "--diagnostics", "--repo", root, "--typescript-environment", filepath.Join(lib, "env.json")}
+		if exit := Execute(t.Context(), args, nil, &out, &stderr); exit == 0 || !strings.Contains(stderr.String(), "env.json") {
+			t.Fatalf("exit=%d %s %s", exit, out.String(), stderr.String())
+		}
 	}
 }

@@ -2,9 +2,13 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
 
 	cg "github.com/compforge/codegraph"
+	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
@@ -12,7 +16,7 @@ import (
 )
 
 func newViewCommand(opts *cmdutil.Options) *cobra.Command {
-	var addr, code, category string
+	var addr, code, category, environment string
 	var maxDocuments, limit int
 	var diagnostics bool
 	command := &cobra.Command{
@@ -24,6 +28,7 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 --timeout bounds each build. The web server runs until interrupted.`,
 		Example: `  repocli view
   repocli view --diagnostics
+  repocli view --typescript-environment /tmp/typescript-environment.json
   repocli view --diagnostics --category unknown --limit 10
   repocli view --diagnostics --code unresolved_import --limit 10 --json`,
 		Args: cobra.NoArgs,
@@ -55,7 +60,16 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 			load := func(ctx context.Context) (*repokit.GraphSnapshot, error) {
 				buildCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 				defer cancel()
-				return repokit.Graph(buildCtx, repokit.InputRequest{Repository: opts.Repository}, maxDocuments)
+				var resolution cg.ResolutionContext
+				if environment != "" {
+					env, err := readTypeScriptEnvironment(environment)
+					if err != nil {
+						return nil, fmt.Errorf("load TypeScript environment %q: %w", environment, err)
+					}
+					resolution.TypeScriptDeclarations = &env.Declarations
+					resolution.TypeScriptProject = &env.Project
+				}
+				return repokit.GraphWithResolution(buildCtx, repokit.InputRequest{Repository: opts.Repository}, maxDocuments, resolution)
 			}
 			if diagnostics {
 				g, err := load(command.Context())
@@ -74,10 +88,37 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 		},
 	}
 	command.Flags().StringVar(&addr, "addr", "127.0.0.1:5484", "loopback listen address (port 0 chooses a free port)")
+	command.Flags().StringVar(&environment, "typescript-environment", "", "read external declarations from a CodeGraph --environment JSON file on each build")
 	command.Flags().IntVar(&maxDocuments, "max-documents", 2000, "maximum text documents to analyze")
 	command.Flags().BoolVar(&diagnostics, "diagnostics", false, "print one graph diagnostic report and exit (supports --json)")
 	command.Flags().StringVar(&code, "code", "", "filter --diagnostics details by exact code, e.g. dynamic_call")
 	command.Flags().StringVar(&category, "category", "", "filter --diagnostics by internal, external, environment, dynamic, unsupported or unknown")
 	command.Flags().IntVar(&limit, "limit", 5, "maximum --diagnostics details (0 for all matches)")
 	return command
+}
+
+// +spec=Only an explicit input can provide dependency files outside the capture.
+// +link=repo://docs/view.md
+func readTypeScriptEnvironment(path string) (*tsgo.Environment, error) {
+	const maxBytes = 128 << 20
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxBytes {
+		return nil, fmt.Errorf("declaration environment exceeds %d bytes", maxBytes)
+	}
+	var env tsgo.Environment
+	if err := json.Unmarshal(data, &env); err != nil {
+		return nil, err
+	}
+	if env.Project.Files == nil || (env.Declarations.Globals == nil && env.Declarations.Modules == nil) {
+		return nil, fmt.Errorf("expected declarations and project.files from CodeGraph --environment")
+	}
+	return &env, nil
 }
