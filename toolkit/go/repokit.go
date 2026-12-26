@@ -106,7 +106,13 @@ func AnalyzeImpact(ctx context.Context, req DiffRequest) (ImpactReport, error) {
 // Graph captures source bytes and builds a graph from the same version.
 // maxDocuments must be positive; omitted documents are reported as diagnostics.
 func Graph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, req, maxDocuments)
+	return GraphWithResolution(ctx, req, maxDocuments, cg.ResolutionContext{})
+}
+
+// GraphWithResolution builds the same captured graph with caller-supplied
+// binding evidence. Library declarations do not contribute source documents.
+func GraphWithResolution(ctx context.Context, req InputRequest, maxDocuments int, resolution cg.ResolutionContext) (*GraphSnapshot, error) {
+	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, resolution)
 	return result, errs.Wrap(err, "graph.failed", "graph", req.Repository)
 }
 

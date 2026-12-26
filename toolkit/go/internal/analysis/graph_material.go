@@ -129,7 +129,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	// +spec=Use only admitted snapshot bytes. An explicit environment takes precedence.
 	// +link=repo://docs/codegraph.md#typescript-声明环境
 	summary := -1
-	if cgOpts.ResolutionContext.TypeScriptDeclarations == nil {
+	if cgOpts.ResolutionContext.TypeScriptDeclarations == nil && cgOpts.ResolutionContext.TypeScriptProject == nil {
 		summary = slices.IndexFunc(docs, func(d shared.Document) bool { return d.Path == project.TypeScriptDeclarationsPath })
 		if summary >= 0 {
 			var declarations *shared.TypeScriptDeclarations

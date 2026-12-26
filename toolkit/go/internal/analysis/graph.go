@@ -30,7 +30,7 @@ type GraphSnapshot struct {
 	Sources               map[string][]byte     `json:"-"`
 }
 
-func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnapshot, error) {
+func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, resolution shared.ResolutionContext) (*GraphSnapshot, error) {
 	if maxDocuments <= 0 {
 		return nil, fmt.Errorf("document limit must be positive")
 	}
@@ -42,8 +42,9 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int) (*Gra
 	// general-purpose CodeGraph defaults can exhaust these before binding ends.
 	return captured.Graph(ctx, maxDocuments, shared.Options{
 		// Each full projection scans the published graph within the capture deadline.
-		QueryTimeout: 30 * time.Second,
-		MaxNodes:     250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
+		ResolutionContext: resolution,
+		QueryTimeout:      30 * time.Second,
+		MaxNodes:          250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
 	})
 }
 

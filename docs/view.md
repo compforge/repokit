@@ -19,6 +19,29 @@ Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，
 同时受本次构图的剩余时间限制。单项查询超出预算时，保留已发布的图，并用
 `dependency_query_budget` 标明缺失的投影。缺失的投影不能用来断定没有依赖。
 
+## 使用 TypeScript 第三方声明
+
+`--typescript-environment` 为网页和一次性诊断提供相同的声明输入。先用匹配依赖版本的
+[CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)
+选择目标项目实际引用的包。从项目根运行以下命令，其中 `CODEGRAPH` 指向已执行
+`make setup-typescript-corpus` 的 CodeGraph 源码目录。
+
+```sh
+envfile=$(mktemp)
+node "$CODEGRAPH/semantics/typescript/declarations.mjs" --environment \
+  --project ./tsconfig.json --node-modules ./node_modules > "$envfile"
+repocli view --diagnostics --typescript-environment "$envfile"
+repocli view --typescript-environment "$envfile"
+```
+
+生成器支持重复指定 `--project`。请让同一组项目使用相同的全局类型环境。
+生成文件包含依赖的声明内容，应放在仓库外。路径相对命令的工作目录解析，文件上限 128 MiB。
+每次构图和 Refresh 重新读取该文件，依赖变更后需先更新文件。
+`view` 不自动扫描安装目录、安装依赖或执行被分析项目。
+
+显式环境优先于仓内的[声明摘要](codegraph.md#typescript-声明环境)。已证明来自第三方的成员不会产生仓内依赖边。
+未知接收者仍会产生诊断。快照标识只覆盖仓库材料，比较结果时需同时记录声明环境。
+
 ## 一次性诊断报告
 
 ```sh

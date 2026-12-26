@@ -428,6 +428,10 @@ func TestGraphFromSourceDeclarationEnvironment(t *testing.T) {
 		}
 		opts.CodeGraph.ResolutionContext.TypeScriptDeclarations = &cg.TypeScriptDeclarations{}
 		build(opts, true)
+		opts.CodeGraph.ResolutionContext = cg.ResolutionContext{TypeScriptProject: &cg.TypeScriptProject{
+			Files: map[string]string{"lib/index.d.ts": "export {}"},
+		}}
+		build(opts, true)
 	}
 }
 
