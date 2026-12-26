@@ -7,9 +7,8 @@ import (
 	"github.com/compforge/quality-harness/sdks/go/common"
 )
 
-// Binding separates a component's stable identity from directory layout and
-// many-to-many product membership. Neither belongs inside Product's identity.
-type Binding struct {
+// Component combines shared identity with the root and evidence observed in one snapshot.
+type Component struct {
 	common.Component
 	Manifests    []string            `json:"manifests,omitempty"`
 	Root         string              `json:"root"`
@@ -17,9 +16,10 @@ type Binding struct {
 	ToolEvidence map[string][]string `json:"toolEvidence,omitempty"`
 }
 
-type Layout struct {
-	Repository *common.Repository `json:"repository"`
-	Components []Binding          `json:"components"`
+// Repository owns the component catalog even when origin cannot supply an identity.
+type Repository struct {
+	Identity   *common.Repository `json:"repository"`
+	Components []Component        `json:"components"`
 }
 
 // ImpactSummary describes owned or unowned files in a repository comparison.

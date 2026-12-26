@@ -24,13 +24,13 @@ type InputRequest = analysis.InputRequest
 // identifies retained contents when obtained through DiffReport.Inspect.
 type InspectReport = analysis.InspectReport
 
-// Layout describes repository identity and component boundaries. Owner accepts a
+// Repository describes repository identity and component boundaries. Owner accepts a
 // repository-relative path, including a deleted path, and returns its deepest component.
-type Layout = project.Layout
+type Repository = project.Repository
 
-// ComponentBinding extends common.Component with its observed root, products and tool evidence.
+// Component extends common.Component with its observed root, products and tool evidence.
 // Repository, Component and Product identities remain quality-harness common types.
-type ComponentBinding = project.Binding
+type Component = project.Component
 
 // Diagnostic records an observed gap; a successful call need not be complete.
 type Diagnostic = analysis.Diagnostic

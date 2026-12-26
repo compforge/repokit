@@ -1,8 +1,8 @@
-go 1.26.0
+go 1.27.0
 
 use (
 	./apps/cli
 	./toolkit/go
 )
 
-replace github.com/compforge/repokit/toolkit/go v0.125.2 => ./toolkit/go
+replace github.com/compforge/repokit/toolkit/go v0.126.0 => ./toolkit/go

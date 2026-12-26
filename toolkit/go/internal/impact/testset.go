@@ -12,7 +12,7 @@ import (
 // Explicit directories replace default discovery, not production source scope.
 // +spec=`Test location and Component ownership are independent; an empty Testset is valid`
 // +link=repo://docs/diff.md#test-discovery
-func discoverTests(files map[string][]byte, layout project.Layout, components componentScope, dirs []string) []string {
+func discoverTests(files map[string][]byte, layout project.Repository, components componentScope, dirs []string) []string {
 	tests := []string{}
 	for name := range files {
 		if !IsTest(name) || codegraph.IsDependencyMaterial(name) {

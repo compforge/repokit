@@ -22,7 +22,7 @@ var ecosystems = []struct {
 
 // +spec=`Manifest and Makefile Component boundaries remain discoverable at every nesting depth`
 // +link=component://docs/repository.md
-func discover(files map[string][]byte) []Binding {
+func discover(files map[string][]byte) []Component {
 	candidates := map[string]struct{}{}
 	// A packaging marker is a Component candidate, not a parsed project identity.
 	// The same policy serves lightweight inspection and fully captured versions.
@@ -46,9 +46,9 @@ func discover(files map[string][]byte) []Binding {
 		roots = append(roots, root)
 	}
 	sort.Strings(roots)
-	out := []Binding{}
+	out := []Component{}
 	for _, root := range roots {
-		out = append(out, Binding{Component: common.Component{Name: root, Language: detectLanguage(files, root)}, Root: root, Products: []common.Product{}})
+		out = append(out, Component{Component: common.Component{Name: root, Language: detectLanguage(files, root)}, Root: root, Products: []common.Product{}})
 	}
 
 	return out

@@ -141,7 +141,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 		if name == "" || filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name || name == ".." || strings.HasPrefix(name, "../") {
 			return ValidationPlan{}, fmt.Errorf("selected file %q must be normalized and repository-relative", name)
 		}
-		owner := layout.Layout.Owner(name)
+		owner := layout.Repository.Owner(name)
 		if owner == nil {
 			return ValidationPlan{}, fmt.Errorf("selected file %q has no Component owner", name)
 		}
@@ -153,7 +153,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 	if len(req.Files) > 0 {
 		slog.DebugContext(ctx, "validation file owners selected", "files", len(req.Files), "components", len(filesByComponent))
 	}
-	targets, err := discoverTargets(ctx, req, layout.Layout, plan.Checkout, checks, filesByComponent)
+	targets, err := discoverTargets(ctx, req, layout.Repository, plan.Checkout, checks, filesByComponent)
 	if err != nil {
 		return ValidationPlan{}, err
 	}
@@ -174,7 +174,7 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 		tags = []string{"source", "test", "config", "manifest", "lockfile"}
 	}
 	planner := actionPlanner{
-		checkout: plan.Checkout, layout: layout.Layout, selection: selection,
+		checkout: plan.Checkout, layout: layout.Repository, selection: selection,
 		mode: plan.Mode, explicitComponents: req.Components != nil, tags: tags, workers: budgets,
 	}
 	for _, entry := range targets {
@@ -198,15 +198,15 @@ func PlanValidation(ctx context.Context, req ValidationRequest) (result Validati
 			}
 			declaration := req.Inputs[group.Component.Root][spec.Check]
 			spec.Inputs = declaration
-			spec.Witnesses, err = validateDeclaration(plan.Checkout, layout.Layout, group.Component.Root, declaration)
+			spec.Witnesses, err = validateDeclaration(plan.Checkout, layout.Repository, group.Component.Root, declaration)
 			if err != nil {
 				return ValidationPlan{}, fmt.Errorf("%s %s inputs: %w", group.Component.Root, spec.Check, err)
 			}
-			spec.InputFiles, spec.InputReason = selectInputs(plan.manifest, layout.Layout, group.Component.Root, declaration)
-			if err := attachDepotInputs(plan.Checkout, layout.Layout, group.Component.Root, spec, captured.Contents.Files); err != nil {
+			spec.InputFiles, spec.InputReason = selectInputs(plan.manifest, layout.Repository, group.Component.Root, declaration)
+			if err := attachDepotInputs(plan.Checkout, layout.Repository, group.Component.Root, spec, captured.Contents.Files); err != nil {
 				return ValidationPlan{}, err
 			}
-			spec.ExplicitVersions = explicitVersions(plan.manifest, layout.Layout, *spec)
+			spec.ExplicitVersions = explicitVersions(plan.manifest, layout.Repository, *spec)
 			fp, fpErr := action.Identify(action.Resolve(spec.Check), plan.actionInput(group.Component.Root, *spec))
 			if fpErr != nil {
 				slog.WarnContext(ctx, "Action fingerprint unavailable", "component", group.Component.Root, "action", spec.Check, "error", fpErr)
@@ -223,7 +223,7 @@ func (plan *ValidationPlan) actionInput(root string, spec CheckSpec) action.Inpu
 	return action.Input{Checkout: plan.Checkout, Component: root, Spec: spec, Materials: plan.manifest.Files, Environment: plan.environment}
 }
 
-func validationFiles(root, component string, layout project.Layout, candidates []string) ([]string, string) {
+func validationFiles(root, component string, layout project.Repository, candidates []string) ([]string, string) {
 	files := []string{}
 	for _, path := range candidates {
 		if filepath.IsAbs(path) || filepath.ToSlash(filepath.Clean(path)) != path || path == ".." || strings.HasPrefix(path, "../") {

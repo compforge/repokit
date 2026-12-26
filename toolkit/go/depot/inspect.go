@@ -186,7 +186,7 @@ func inspect(ctx context.Context, repo string, options Options, includePhysical 
 }
 
 // +spec=Directory tags identify existing Bins on first inspection. Declarations retain shared ownership and preparation semantics.
-func addPhysicalBins(ctx context.Context, report *Report, layout project.Layout, declared map[string]*Bin, selected map[string]bool) error {
+func addPhysicalBins(ctx context.Context, report *Report, layout project.Repository, declared map[string]*Bin, selected map[string]bool) error {
 	kinds, err := depotdata.CheckoutDirectories(ctx, report.Checkout)
 	if err != nil {
 		return err

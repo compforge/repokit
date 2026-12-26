@@ -36,7 +36,7 @@ func TestPrepareContextAcrossCommandsAndVersions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			inspection := inspectJSON(t, dir, tc.flags...)
-			if inspection.Repository == nil || inspection.Repository.Path != "example/repo" || len(inspection.Components) != 1 {
+			if inspection.Identity == nil || inspection.Identity.Path != "example/repo" || len(inspection.Components) != 1 {
 				t.Fatalf("wrong context: %+v", inspection)
 			}
 			component := inspection.Components[0]
@@ -44,7 +44,7 @@ func TestPrepareContextAcrossCommandsAndVersions(t *testing.T) {
 				t.Fatalf("wrong component: %+v", component)
 			}
 			report := runJSON(t, append([]string{"impact", "--repo", dir, "--json"}, tc.flags...), "")
-			if !reflect.DeepEqual(report.Repository, inspection.Repository) || report.Snapshot != snapshotJSON(t, dir, tc.flags...).Snapshot {
+			if !reflect.DeepEqual(report.Repository, inspection.Identity) || report.Snapshot != snapshotJSON(t, dir, tc.flags...).Snapshot {
 				t.Fatalf("diff/snapshot mismatch: %+v / %+v", report, inspection)
 			}
 			found := false
@@ -66,7 +66,7 @@ func TestPrepareContextAcrossCommandsAndVersions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(graph.Layout, inspection.Layout) || graph.Snapshot.Snapshot != snapshotJSON(t, dir).Snapshot {
+	if !reflect.DeepEqual(graph.Repository, inspection.Repository) || graph.Snapshot.Snapshot != snapshotJSON(t, dir).Snapshot {
 		t.Fatalf("graph context must precede graph limits: %+v", graph.Snapshot)
 	}
 	digest := snapshotJSON(t, dir).Snapshot
@@ -87,7 +87,7 @@ func TestPrepareDiscoveryWithoutChanges(t *testing.T) {
 	gitCommand(t, dir, "add", ".")
 	gitCommand(t, dir, "commit", "-qm", "components")
 	inspection := inspectJSON(t, dir)
-	if inspection.Repository != nil {
+	if inspection.Identity != nil {
 		t.Fatal("invented repository identity")
 	}
 	got := map[string]string{}
@@ -109,7 +109,7 @@ func TestPrepareDiscoveryWithoutChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	var roundtrip struct {
-		Components []repokit.ComponentBinding `json:"components"`
+		Components []repokit.Component `json:"components"`
 	}
 	if err := json.Unmarshal(raw, &roundtrip); err != nil || len(roundtrip.Components) != 3 {
 		t.Fatal(string(raw), err)
@@ -151,7 +151,7 @@ func TestMakefileComponentImpactAndVersionSelection(t *testing.T) {
 	put(t, dir, "quality/check.py", "def check():\n    return 2\n")
 	inspection := inspectJSON(t, dir)
 	if len(inspection.Components) != 1 || inspection.Components[0].Root != "quality" || inspection.Components[0].Language != "" {
-		t.Fatalf("unexpected Makefile layout: %+v", inspection.Layout)
+		t.Fatalf("unexpected Makefile layout: %+v", inspection.Repository)
 	}
 	report := runJSON(t, []string{"impact", "--repo", dir, "--json"}, "")
 	if len(report.Components) != 1 || report.Components[0].Component.Name != "quality" || report.Components[0].Component.Language != "" || !reflect.DeepEqual(report.Components[0].SourceFiles, []string{"quality/check.py"}) {

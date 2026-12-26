@@ -73,13 +73,14 @@ func TestLibraryAndCLIShareReports(t *testing.T) {
 				t.Fatalf("wrong organization: %+v", inspect)
 			}
 			// Public results retain common identity types, without a conversion DTO.
-			var binding *repokit.ComponentBinding = inspect.Owner("main.go")
-			var identity common.Component = binding.Component
-			var repository *common.Repository = inspect.Repository
-			var products []common.Product = binding.Products
+			var repo repokit.Repository = inspect.Repository
+			var component *repokit.Component = repo.Owner("main.go")
+			var identity common.Component = component.Component
+			var repository *common.Repository = inspect.Identity
+			var products []common.Product = component.Products
 			_ = repository
 			_ = products
-			if identity.Name != binding.Name {
+			if identity.Name != component.Name {
 				t.Fatal("component identity drift")
 			}
 			snapshot, err := repokit.Snapshot(context.Background(), tc.req)

@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func groupFixture(before, after project.Layout, changes []diff.Change, sources, tests []string) []project.ComponentImpact {
+func groupFixture(before, after project.Repository, changes []diff.Change, sources, tests []string) []project.ComponentImpact {
 	groups, _ := componentResults(before, after, &comparison{changes: changes}, impact.Result{SourceFiles: sources, TestFiles: tests}, nil)
 	return groups
 }

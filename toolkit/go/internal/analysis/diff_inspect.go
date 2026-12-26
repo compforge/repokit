@@ -31,7 +31,7 @@ func (d DiffReport) Inspect(before bool) (InspectReport, error) {
 	if err != nil {
 		return InspectReport{}, fmt.Errorf("inspect snapshot %s: %w", snapshot, err)
 	}
-	report := InspectReport{Layout: layout, SchemaVersion: 1, Checkout: d.Checkout, Input: input, Head: head, Snapshot: snapshot, Complete: true, Diagnostics: []Diagnostic{}}
+	report := InspectReport{Repository: layout, SchemaVersion: 1, Checkout: d.Checkout, Input: input, Head: head, Snapshot: snapshot, Complete: true, Diagnostics: []Diagnostic{}}
 	for _, issue := range contents.Issues {
 		report.Diagnostics = append(report.Diagnostics, diagnostic("snapshot_incomplete", issue))
 	}

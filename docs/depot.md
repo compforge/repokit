@@ -1,7 +1,7 @@
 # Component 的 Depot
 
 Component 的 `language`、`tools` 和可选 `depot` 均复用 common。
-RepoKit 的 `ComponentBinding` 另保存 root、manifests 和 `toolEvidence`；发现证据不进入 Tool。
+RepoKit Go 的 `Component` 另保存 root、manifests 和 `toolEvidence`；发现证据不进入 Tool。
 `Tool` 表示项目声明的开发工具，不代表该工具已经安装或可执行。
 
 一个 Component 在当前 checkout 对应零个或一个逻辑 Depot，Depot 包含多个 Bin。
