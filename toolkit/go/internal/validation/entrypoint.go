@@ -37,7 +37,7 @@ func validationMakeContract(ctx context.Context, checkout, component string) (ma
 }
 
 // Each selected Component/check is planned once; Makefile recipes own any further orchestration.
-func appendValidationCheck(plan *ValidationPlan, component project.Binding, spec CheckSpec) {
+func appendValidationCheck(plan *ValidationPlan, component project.Component, spec CheckSpec) {
 	for i := range plan.Components {
 		if plan.Components[i].Component.Root == component.Root {
 			plan.Components[i].Checks = append(plan.Components[i].Checks, spec)
@@ -48,14 +48,14 @@ func appendValidationCheck(plan *ValidationPlan, component project.Binding, spec
 }
 
 type checkTarget struct {
-	component     project.Binding
+	component     project.Component
 	contract      makefile.Contract
 	check, target string
 }
 
 // +spec=Only runnable local checks can request a comparison. A check with no Makefile entry has a final reason before any baseline lookup.
 // +link=component://docs/validation.md
-func discoverTargets(ctx context.Context, req ValidationRequest, layout project.Layout, checkout string, checks []string, files map[string][]string) ([]checkTarget, error) {
+func discoverTargets(ctx context.Context, req ValidationRequest, layout project.Repository, checkout string, checks []string, files map[string][]string) ([]checkTarget, error) {
 	selected := map[string]bool{}
 	for _, root := range req.Components {
 		selected[root] = false

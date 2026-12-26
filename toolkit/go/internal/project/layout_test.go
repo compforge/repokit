@@ -36,8 +36,8 @@ func TestDiscoverComponentsAndLanguages(t *testing.T) {
 	if l.Owner("server/embedded/a.ts").Root != "server/embedded" {
 		t.Fatal("nested manifest did not establish its own component")
 	}
-	if l.Repository.Path != "example/mono" || l.Repository.Forge.Name != "github" {
-		t.Fatal(l.Repository)
+	if l.Identity.Path != "example/mono" || l.Identity.Forge.Name != "github" {
+		t.Fatal(l.Identity)
 	}
 }
 
@@ -50,7 +50,7 @@ func TestRootComponentAndUnownedSources(t *testing.T) {
 		t.Fatal(l.Components)
 	}
 	l, err = Load(map[string][]byte{"a.ts": []byte("export const a = 1;")}, "")
-	if err != nil || len(l.Components) != 0 || l.Repository != nil {
+	if err != nil || len(l.Components) != 0 || l.Identity != nil {
 		t.Fatalf("%+v %v", l, err)
 	}
 }
@@ -68,7 +68,7 @@ func TestOriginIdentityDoesNotExposeCredentials(t *testing.T) {
 func TestLegacyConfigurationIsIgnored(t *testing.T) {
 	for _, config := range []string{`{`, `{"components":[]}`, `{"repository":{"path":"override"}}`} {
 		l, err := Load(map[string][]byte{".repokit.json": []byte(config), "Makefile": nil}, "")
-		if err != nil || len(l.Components) != 1 || l.Components[0].Root != "." || l.Components[0].Language != "" || l.Repository != nil {
+		if err != nil || len(l.Components) != 1 || l.Components[0].Root != "." || l.Components[0].Language != "" || l.Identity != nil {
 			t.Fatalf("configuration affected discovery: %+v, %v", l, err)
 		}
 	}

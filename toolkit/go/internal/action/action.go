@@ -75,8 +75,8 @@ type CheckSpec struct {
 }
 
 type ComponentPlan struct {
-	Component project.Binding `json:"component"`
-	Checks    []CheckSpec     `json:"checks"`
+	Component project.Component `json:"component"`
+	Checks    []CheckSpec       `json:"checks"`
 }
 
 // Result records command outcome separately from input consistency.
@@ -100,8 +100,8 @@ type Result struct {
 }
 
 type ComponentResult struct {
-	Component project.Binding `json:"component"`
-	Checks    []Result        `json:"checks"`
+	Component project.Component `json:"component"`
+	Checks    []Result          `json:"checks"`
 }
 
 // InputDeclaration extends the owning Component inputs independently of

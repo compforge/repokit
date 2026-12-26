@@ -169,7 +169,7 @@ func (b *build) add(ctx context.Context, pkg *os.Root, name, pin string, ambient
 // +spec=Only manifest dependencies can supply external declarations. The Bun
 // cache requires an exact lockfile identity. No install or package code runs.
 // +link=repo://docs/view.md
-func (c *Cache) Load(ctx context.Context, checkout string, layout project.Layout, files map[string][]byte) (*cg.TypeScriptProject, *Report, error) {
+func (c *Cache) Load(ctx context.Context, checkout string, layout project.Repository, files map[string][]byte) (*cg.TypeScriptProject, *Report, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p := discover(layout, files)

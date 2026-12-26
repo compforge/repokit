@@ -67,10 +67,10 @@ func (b *impactBucket) finish() project.ImpactSummary {
 // +spec=An unchanged component identity combines both versions, while moves and deletions retain old owners.
 // +spec=Grouping changes neither graph admission nor test discovery; before-side paths are not runnable-file promises.
 // +link=component://docs/diff.md
-func componentResults(before, after project.Layout, c *comparison, result impact.Result, diagnostics []Diagnostic) ([]project.ComponentImpact, project.ImpactSummary) {
+func componentResults(before, after project.Repository, c *comparison, result impact.Result, diagnostics []Diagnostic) ([]project.ComponentImpact, project.ImpactSummary) {
 	buckets := map[componentKey]*impactBucket{}
 	unowned := newImpactBucket()
-	ensure := func(binding *project.Binding, version string) *impactBucket {
+	ensure := func(binding *project.Component, version string) *impactBucket {
 		if binding == nil {
 			return unowned
 		}
@@ -206,7 +206,7 @@ func componentResults(before, after project.Layout, c *comparison, result impact
 type ComponentDiff struct {
 	comparison    *comparison
 	request       Request
-	before, after project.Layout
+	before, after project.Repository
 	Components    []project.ComponentImpact
 }
 

@@ -48,7 +48,7 @@ func TestDiffInspectRetainsCapturedLayouts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !report.Complete || report.Snapshot != tc.snapshot || report.Repository.Path != "example/original" {
+		if !report.Complete || report.Snapshot != tc.snapshot || report.Identity.Path != "example/original" {
 			t.Fatalf("report: %+v", report)
 		}
 		owner := report.Owner(tc.root + "/app.py")

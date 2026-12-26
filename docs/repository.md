@@ -4,14 +4,23 @@ Go API `repokit.Inspect`、TypeScript/Python API `inspect` 与命令 `repocli in
 quality-harness 各语言的 common；布局发现、文件归属和包工具识别由 RepoKit 负责。
 
 Repository 是稳定身份，Checkout 是本次读取的本地工作区；同一个 Repository 可以有多个 clone/worktree。
-Forge、Repository、Component 和 Product 的身份复用 common；`ComponentBinding` 组合共享 Component
-与本次解析的目录、产品关联和工具证据，不另造同名身份类型。一个 Product 可以使用多个 Component，
+Go 的 `repokit.Repository` 通过 `Identity` 引用 common.Repository，缺少远端身份时仍可查询组件。
+`repokit.Component` 嵌入 common.Component，保存本次解析的根目录、manifest、产品关联和工具证据。
+一个 Product 可以使用多个 Component，
 一个 Component 也可以服务多个 Product；RepoKit 不从本地布局推断这类关系。
 
 ## 仓库的五个观察层次
 
 同一个仓库可以从 Repository、Component、Directory、Document 和 Symbol 五个层次观察。
-从哪一层开始、接下来查看什么，取决于要回答的问题。
+```text
+Repository
+  └── Component
+        └── Directory
+              └── Document
+                    └── Symbol
+```
+
+`Repository.Owner(path)` 返回根目录匹配最深的组件。组件归属用于选择解析配置，跨组件依赖仍可在同一张图中解析。
 
 - 了解仓库的工程结构，可以先看 Repository 包含哪些 Component，再查看感兴趣的组件覆盖哪些目录。
 - 确定一个文件改动后要验证哪个组件，可以直接按 Document 的路径查找所属 Component。

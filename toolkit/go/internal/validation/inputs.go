@@ -57,10 +57,10 @@ func captureInputs(captured *analysis.CapturedSnapshot) inputManifest {
 }
 
 // Validate declarations without filtering or hashing repository content.
-func validateDeclaration(checkout string, layout project.Layout, component string, d CheckInputDeclaration) (map[string]string, error) {
+func validateDeclaration(checkout string, layout project.Repository, component string, d CheckInputDeclaration) (map[string]string, error) {
 	if d.Components != nil || d.Paths != nil {
 		for _, root := range append(slices.Clone(d.Components), component) {
-			if !slices.ContainsFunc(layout.Components, func(c project.Binding) bool { return c.Root == root }) {
+			if !slices.ContainsFunc(layout.Components, func(c project.Component) bool { return c.Root == root }) {
 				return nil, fmt.Errorf("unknown input Component %q", root)
 			}
 		}
@@ -87,7 +87,7 @@ func validateDeclaration(checkout string, layout project.Layout, component strin
 
 // +spec=Checks observe their owning Component plus explicit inputs; nested Components and shared files never imply environment dependencies.
 // +link=component://docs/validation.md
-func selectInputs(m inputManifest, layout project.Layout, component string, d CheckInputDeclaration) ([]string, string) {
+func selectInputs(m inputManifest, layout project.Repository, component string, d CheckInputDeclaration) ([]string, string) {
 	selected := []string{}
 	for name := range m.Files {
 		owner := layout.Owner(name)
@@ -118,7 +118,7 @@ func selectInputs(m inputManifest, layout project.Layout, component string, d Ch
 
 // +spec=Explicit file, directory and Component declarations override the default version exemption for this action only.
 // +link=repo://docs/validation.md
-func explicitVersions(m inputManifest, layout project.Layout, spec CheckSpec) []string {
+func explicitVersions(m inputManifest, layout project.Repository, spec CheckSpec) []string {
 	var names []string
 	d := spec.Inputs
 	if len(d.Paths) == 0 && len(d.Components) == 0 {

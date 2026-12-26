@@ -11,12 +11,12 @@ import (
 
 // Load discovers engineering boundaries from native manifests and Makefiles.
 // Repository identity comes from origin; product relationships are not inferred.
-func Load(files map[string][]byte, origin string) (Layout, error) {
-	l := Layout{Repository: FromOrigin(origin), Components: discover(files)}
+func Load(files map[string][]byte, origin string) (Repository, error) {
+	l := Repository{Identity: FromOrigin(origin), Components: discover(files)}
 	for i := range l.Components {
 		c := &l.Components[i]
-		if l.Repository != nil {
-			c.Repository = *l.Repository
+		if l.Identity != nil {
+			c.Repository = *l.Identity
 		}
 		c.Depot = discoverDepot(files, c.Root)
 		observed := detectTools(files, c.Root)
@@ -72,9 +72,10 @@ func FromOrigin(origin string) *common.Repository {
 }
 
 // Owner returns the most specific discovered component boundary.
-// It describes ownership, not dependency isolation.
-func (l Layout) Owner(name string) *Binding {
-	var found *Binding
+// +spec=The deepest component owns a path even if the document was deleted.
+// +link=component://docs/repository.md
+func (l Repository) Owner(name string) *Component {
+	var found *Component
 	for i := range l.Components {
 		c := &l.Components[i]
 		if c.Root == "." || name == c.Root || strings.HasPrefix(name, c.Root+"/") {

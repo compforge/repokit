@@ -65,7 +65,7 @@ type Request struct {
 	Issues                           []string
 	Skipped                          map[string]string
 	Gitlinks                         map[string]bool
-	OldLayout, NewLayout             project.Layout
+	OldLayout, NewLayout             project.Repository
 }
 
 // +spec=Impact reports known dependency evidence and analysis gaps without exempting documentation, version markers or descriptive manifest edits.

@@ -20,7 +20,7 @@ import (
 // +spec=Missing or unmanaged Bins permit real execution but never historical reuse.
 // +spec=Only owning and explicitly declared Components contribute Bins; shared installations add metadata, not member source trees.
 // +link=component://docs/depot.md
-func attachDepotInputs(checkout string, layout project.Layout, executor string, spec *CheckSpec, contents map[string][]byte) error {
+func attachDepotInputs(checkout string, layout project.Repository, executor string, spec *CheckSpec, contents map[string][]byte) error {
 	selected := map[string]bool{executor: true}
 	for _, root := range spec.Inputs.Components {
 		selected[root] = true

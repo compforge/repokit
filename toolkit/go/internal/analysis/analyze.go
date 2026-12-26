@@ -125,7 +125,7 @@ func (d *ComponentDiff) Analyze(parentCtx context.Context) (report Report, err e
 	}
 
 	components, unowned := componentResults(oldLayout, newLayout, c, result, diagnostics)
-	report = Report{Head: head, Snapshot: after.Digest(), Complete: len(diagnostics) == 0, Diagnostics: diagnostics, Result: result, Checkout: r.Root, Repository: newLayout.Repository, Base: ref, Input: input,
+	report = Report{Head: head, Snapshot: after.Digest(), Complete: len(diagnostics) == 0, Diagnostics: diagnostics, Result: result, Checkout: r.Root, Repository: newLayout.Identity, Base: ref, Input: input,
 		Components: components, Unowned: unowned}
 	return report, nil
 }

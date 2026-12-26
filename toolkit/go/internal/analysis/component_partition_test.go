@@ -53,7 +53,7 @@ func TestComponentAndUnownedPartitionKeepsNestedOwnershipAndEvidence(t *testing.
 
 func TestComponentMovesToUnownedAndRetainsBeforeSourcePath(t *testing.T) {
 	before, _ := project.Load(map[string][]byte{"old/Makefile": nil}, "")
-	after := project.Layout{}
+	after := project.Repository{}
 	c := &comparison{changes: []diff.Change{{Path: "new/code.py", OldPath: "old/code.py", Status: "renamed"}}}
 	groups, unowned := componentResults(before, after, c, impact.Result{SourceFiles: []string{"new/code.py"}}, nil)
 	if len(groups) != 1 || groups[0].Snapshot != "before" || !slices.Equal(groups[0].SourceFiles, []string{"old/code.py"}) {
@@ -101,14 +101,14 @@ func TestRepositoryGapCoversLateBeforeOnlyBuckets(t *testing.T) {
 		{Scope: "repository", Message: "capture gap"},
 		{Path: "old/code.py", Version: "before", Message: "old gap"},
 	}}
-	groups, unowned := componentResults(before, project.Layout{}, &comparison{}, result, nil)
+	groups, unowned := componentResults(before, project.Repository{}, &comparison{}, result, nil)
 	if len(groups) != 1 || groups[0].Complete || unowned.Complete || !slices.Contains(groups[0].FallbackReasons, "capture gap") {
 		t.Fatal(groups, unowned)
 	}
 }
 
 func TestEmptyImpactUsesListAndUnownedObjectWithoutSyntheticComponent(t *testing.T) {
-	groups, unowned := componentResults(project.Layout{}, project.Layout{}, &comparison{}, impact.Result{}, nil)
+	groups, unowned := componentResults(project.Repository{}, project.Repository{}, &comparison{}, impact.Result{}, nil)
 	data, err := json.Marshal(struct {
 		Components []project.ComponentImpact `json:"components"`
 		Unowned    project.ImpactSummary     `json:"unowned"`

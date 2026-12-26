@@ -14,7 +14,7 @@ import (
 
 type actionPlanner struct {
 	checkout           string
-	layout             project.Layout
+	layout             project.Repository
 	selection          changeSelection
 	mode               string
 	explicitComponents bool

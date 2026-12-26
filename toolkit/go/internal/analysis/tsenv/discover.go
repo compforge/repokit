@@ -32,7 +32,7 @@ type plan struct {
 	names        []string
 }
 
-func discover(layout project.Layout, files map[string][]byte) plan {
+func discover(layout project.Repository, files map[string][]byte) plan {
 	p := plan{local: map[string]bool{}, roots: map[string]bool{}}
 	explicit := false
 	deps := map[string]bool{}

@@ -24,13 +24,13 @@ func selectComponents(req Request) componentScope {
 	return roots
 }
 
-func ownerRoot(layout project.Layout, name string) string {
+func ownerRoot(layout project.Repository, name string) string {
 	if owner := layout.Owner(name); owner != nil {
 		return owner.Root
 	}
 	return ""
 }
 
-func (s componentScope) contains(layout project.Layout, name string) bool {
+func (s componentScope) contains(layout project.Repository, name string) bool {
 	return s[ownerRoot(layout, name)]
 }

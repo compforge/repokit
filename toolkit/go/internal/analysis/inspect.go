@@ -12,7 +12,7 @@ import (
 // Complete covers the file catalog and metadata observation, not source parsing,
 // buildability, or impact coverage. Head identifies only committed input.
 type InspectReport struct {
-	project.Layout
+	project.Repository
 	SchemaVersion int          `json:"schemaVersion"`
 	Checkout      string       `json:"checkout"`
 	Input         string       `json:"input"`
@@ -42,7 +42,7 @@ func Inspect(ctx context.Context, req InputRequest) (InspectReport, error) {
 	if err != nil {
 		return InspectReport{}, err
 	}
-	report := InspectReport{Layout: layout, SchemaVersion: 1, Checkout: repo.Root, Input: input, Head: head, Complete: true, Diagnostics: []Diagnostic{}}
+	report := InspectReport{Repository: layout, SchemaVersion: 1, Checkout: repo.Root, Input: input, Head: head, Complete: true, Diagnostics: []Diagnostic{}}
 	if head == "" {
 		latest, err := repo.Catalog(ctx, head, req.Staged, project.NeedsContent)
 		if err != nil {

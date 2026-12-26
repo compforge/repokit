@@ -18,7 +18,7 @@ import (
 // consumes shared graph facts directly, without the impact-specific projection.
 // +spec=`Graph nodes, relations and displayed source belong to one captured snapshot`
 type GraphSnapshot struct {
-	project.Layout
+	project.Repository
 	TypeScript            *tsenv.Report         `json:"typeScript,omitempty"`
 	SymbolIDs             []string              `json:"symbolIds"`
 	DocumentDependencies  []shared.Relation     `json:"documentDependencies"`
@@ -92,7 +92,7 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
-	s := &GraphSnapshot{Layout: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
+	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
 	rows, err := result.Graph.Query(ctx, "MATCH (s) WHERE s.level = 'symbol' RETURN s.id AS id ORDER BY s.id", nil)
 	if err != nil {
 		if ctx.Err() != nil {

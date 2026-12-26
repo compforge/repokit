@@ -59,7 +59,7 @@ func writeInspect(output io.Writer, report repokit.InspectReport, asJSON bool) e
 	if _, err := fmt.Fprintf(output, "input=%s complete=%t components=%d\n", report.Input, report.Complete, len(report.Components)); err != nil {
 		return err
 	}
-	if err := writeLayout(output, report.Layout); err != nil {
+	if err := writeRepository(output, report.Repository); err != nil {
 		return err
 	}
 	for _, diagnostic := range report.Diagnostics {
@@ -70,9 +70,9 @@ func writeInspect(output io.Writer, report repokit.InspectReport, asJSON bool) e
 	return nil
 }
 
-func writeLayout(output io.Writer, layout repokit.Layout) error {
-	if layout.Repository != nil {
-		if _, err := fmt.Fprintf(output, "  repository %s/%s\n", layout.Repository.Forge.Name, layout.Repository.Path); err != nil {
+func writeRepository(output io.Writer, layout repokit.Repository) error {
+	if layout.Identity != nil {
+		if _, err := fmt.Fprintf(output, "  repository %s/%s\n", layout.Identity.Forge.Name, layout.Identity.Path); err != nil {
 			return err
 		}
 	}

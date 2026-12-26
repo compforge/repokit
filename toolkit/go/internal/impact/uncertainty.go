@@ -56,7 +56,7 @@ func boundGap(graphs []*codegraph.ImpactIndex, issue gap, req Request, tests []s
 	if expand && !issue.global {
 		u.Scope = "component"
 		for _, side := range []struct {
-			layout project.Layout
+			layout project.Repository
 			files  map[string][]byte
 		}{{req.OldLayout, req.Before}, {req.NewLayout, req.After}} {
 			owner := side.layout.Owner(issue.path)
