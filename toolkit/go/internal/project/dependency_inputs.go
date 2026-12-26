@@ -5,6 +5,16 @@ import (
 	"slices"
 )
 
+// NodeDependencies is the package.json dependency surface shared by the
+// Component graph and the TypeScript declaration environment.
+type NodeDependencies struct {
+	Dependencies, DevDependencies, OptionalDependencies, PeerDependencies map[string]string
+}
+
+func (d NodeDependencies) Groups() []map[string]string {
+	return []map[string]string{d.Dependencies, d.DevDependencies, d.OptionalDependencies, d.PeerDependencies}
+}
+
 func NodeLockfiles() map[string][]string {
 	return map[string][]string{"npm": {"npm-shrinkwrap.json", "package-lock.json"}, "pnpm": {"pnpm-lock.yaml"}, "yarn": {"yarn.lock"}, "bun": {"bun.lock", "bun.lockb"}}
 }

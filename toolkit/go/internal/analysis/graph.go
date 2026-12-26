@@ -8,6 +8,7 @@ import (
 
 	shared "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/semantics/nodejs"
+	"github.com/compforge/repokit/toolkit/go/internal/analysis/tsenv"
 	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
@@ -18,6 +19,7 @@ import (
 // +spec=`Graph nodes, relations and displayed source belong to one captured snapshot`
 type GraphSnapshot struct {
 	project.Layout
+	TypeScript            *tsenv.Report         `json:"typeScript,omitempty"`
 	SymbolIDs             []string              `json:"symbolIds"`
 	DocumentDependencies  []shared.Relation     `json:"documentDependencies"`
 	DirectoryDependencies []shared.Relation     `json:"directoryDependencies"`
@@ -30,7 +32,7 @@ type GraphSnapshot struct {
 	Sources               map[string][]byte     `json:"-"`
 }
 
-func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, resolution shared.ResolutionContext) (*GraphSnapshot, error) {
+func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, resolution shared.ResolutionContext, cache *tsenv.Cache) (*GraphSnapshot, error) {
 	if maxDocuments <= 0 {
 		return nil, fmt.Errorf("document limit must be positive")
 	}
@@ -40,12 +42,12 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, resol
 	}
 	// Full repository graphs include source-use nodes and relations; the
 	// general-purpose CodeGraph defaults can exhaust these before binding ends.
-	return captured.Graph(ctx, maxDocuments, shared.Options{
+	return captured.graph(ctx, maxDocuments, shared.Options{
 		// Each full projection scans the published graph within the capture deadline.
 		ResolutionContext: resolution,
 		QueryTimeout:      30 * time.Second,
 		MaxNodes:          250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
-	})
+	}, cache)
 }
 
 // Graph builds from this retained capture without selecting or rereading repository contents.
@@ -53,6 +55,10 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, resol
 // +spec=Only source material is parsed for symbols; other documents remain context and recognized manifests supply metadata.
 // +link=repo://docs/view.md
 func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphSnapshot, error) {
+	return captured.graph(ctx, maxDocuments, opts, nil)
+}
+
+func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, opts shared.Options, cache *tsenv.Cache) (*GraphSnapshot, error) {
 	report, contents := captured.Report, captured.Contents
 	repo := &git.Repository{Root: report.Checkout}
 	origin, err := repo.Origin(ctx)
@@ -62,6 +68,13 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 	layout, err := project.Load(contents.Files, origin)
 	if err != nil {
 		return nil, err
+	}
+	var declarations *tsenv.Report
+	if _, ok := contents.Files[project.TypeScriptDeclarationsPath]; !ok && cache != nil && report.Input == "working_tree" {
+		opts.ResolutionContext.TypeScriptProject, declarations, err = cache.Load(ctx, report.Checkout, layout, contents.Files)
+		if err != nil {
+			return nil, err
+		}
 	}
 	// The viewer requests all direct edges at each level, bounded by the
 	// publication budget. Keep explicit lower query limits from callers.
@@ -79,7 +92,7 @@ func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, o
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
-	s := &GraphSnapshot{Layout: layout, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
+	s := &GraphSnapshot{Layout: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
 	rows, err := result.Graph.Query(ctx, "MATCH (s) WHERE s.level = 'symbol' RETURN s.id AS id ORDER BY s.id", nil)
 	if err != nil {
 		if ctx.Err() != nil {

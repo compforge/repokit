@@ -10,6 +10,7 @@ import (
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
+	"github.com/compforge/repokit/toolkit/go/internal/analysis/tsenv"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/impact"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
@@ -112,8 +113,24 @@ func Graph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnaps
 // GraphWithResolution builds the same captured graph with caller-supplied
 // binding evidence. Library declarations do not contribute source documents.
 func GraphWithResolution(ctx context.Context, req InputRequest, maxDocuments int, resolution cg.ResolutionContext) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, resolution)
+	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, resolution, nil)
 	return result, errs.Wrap(err, "graph.failed", "graph", req.Repository)
+}
+
+// TypeScriptReport describes local declaration discovery for a working-tree graph.
+type TypeScriptReport = tsenv.Report
+
+// ViewSession discovers local TypeScript dependency declarations for working-tree
+// graphs and reuses unchanged library files on refresh. Its zero value is ready.
+type ViewSession struct {
+	declarations tsenv.Cache
+}
+
+// Graph captures a fresh working tree. A snapshot declaration summary takes
+// precedence over local package discovery.
+func (v *ViewSession) Graph(ctx context.Context, repository string, maxDocuments int) (*GraphSnapshot, error) {
+	result, err := analysis.CaptureGraph(ctx, InputRequest{Repository: repository}, maxDocuments, cg.ResolutionContext{}, &v.declarations)
+	return result, errs.Wrap(err, "graph.failed", "graph", repository)
 }
 
 // TreeReport describes entries independently of Component discovery.

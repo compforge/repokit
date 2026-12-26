@@ -767,6 +767,14 @@ function showDiagnostics(path = "", includeDynamic = false) {
 }
 function renderDiagnostics() {
   if (!model) return;
+  const evidence = $("typescript-evidence");
+  const ts = model.typeScript;
+  evidence.hidden = !ts;
+  if (ts) {
+    evidence.textContent = ts.skipped
+      ? `Local TypeScript declarations skipped (${ts.skipped})`
+      : `TypeScript · ${ts.bin} · ${ts.packages} packages (${ts.bunPackages} from Bun cache) · ${ts.files} files (${ts.reusedFiles} reused)`;
+  }
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();

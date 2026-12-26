@@ -137,15 +137,30 @@ export function unknown(expect:any) { expect(0).not.equal(2) }`)
 		}
 		return report
 	}
-	before := query()
+	put(t, root, "package.json", `{"dependencies":{"checks":"1.0.0"}}`)
+	put(t, root, ".gitignore", "ignored.ts\nnode_modules/\n")
+	put(t, root, "node_modules/checks/package.json", `{"name":"checks","version":"1.0.0"}`)
+	put(t, root, "node_modules/checks/index.d.ts", `interface Match<T> { not: Match<T>; equal(value:T): void } export declare function expect<T>(actual:T): Match<T>`)
+	before := query("--typescript-environment", "off")
+	automatic := query()
+	if automatic.TypeScript == nil || automatic.TypeScript.Packages != 1 ||
+		automatic.Documents != before.Documents || automatic.Snapshot.Snapshot != before.Snapshot.Snapshot ||
+		automatic.CrossFileCalls != 1 || automatic.DynamicCalls >= before.DynamicCalls || automatic.DynamicCalls == 0 {
+		t.Fatalf("automatic=%+v before=%+v", automatic, before)
+	}
 	after := query("--typescript-environment", filepath.Join(lib, "env.json"))
-	if after.Documents != before.Documents || after.Snapshot.Snapshot != before.Snapshot.Snapshot || after.CrossFileCalls != 1 || before.DynamicCalls <= after.DynamicCalls {
+	if after.TypeScript != nil || after.Documents != before.Documents || after.Snapshot.Snapshot != before.Snapshot.Snapshot ||
+		after.CrossFileCalls != 1 || before.DynamicCalls <= after.DynamicCalls {
 		t.Fatalf("before=%+v after=%+v", before, after)
 	}
 	for _, d := range after.Diagnostics {
 		if d.Location.Path == "use.ts" && d.Location.Line == 3 {
 			t.Fatalf("missed external call: %+v", d)
 		}
+	}
+	put(t, root, ".codegraph/typescript.json", `{"globals":{}}`)
+	if summary := query(); summary.TypeScript != nil || summary.DynamicCalls != before.DynamicCalls {
+		t.Fatalf("summary=%+v", summary)
 	}
 	if after.DynamicCalls == 0 {
 		t.Fatal("lost shadowed receiver")
