@@ -24,8 +24,8 @@ github.com/buke/typescript-go-internal/v7 v7.0.2 h1:cpgmU+BlKcSjqaykg4Kdy5wr9vR8
 github.com/buke/typescript-go-internal/v7 v7.0.2/go.mod h1:sLraRpD06apOTnyZ5Ktpqc26yw2sA+tqFc809VJt/cM=
 github.com/cloudflare/circl v1.6.3 h1:9GPOhQGF9MCYUeXyMYlqTR6a5gTrgR/fBLXvUgtVcg8=
 github.com/cloudflare/circl v1.6.3/go.mod h1:2eXP6Qfat4O/Yhh8BznvKnJ+uzEoTQ6jVKJRn81BiS4=
-github.com/compforge/codegraph v1.13.73-0.20261226122715-96e956e345b4 h1:ZvOuBYma3Yt2GjyozYxUd+urPHyFIFTKVuaib3fKcEk=
-github.com/compforge/codegraph v1.13.73-0.20261226122715-96e956e345b4/go.mod h1:6MG7ed5Hh2G58Suk2QMPxvOAQ4nuwHWyibcQmWT+mV4=
+github.com/compforge/codegraph v1.13.73-0.20261226131935-8869b0c6ee46 h1:+AvvRT4XLAn7g6DdFBTvdfoEaf4Kdo8EZsX7Kphp0WM=
+github.com/compforge/codegraph v1.13.73-0.20261226131935-8869b0c6ee46/go.mod h1:6MG7ed5Hh2G58Suk2QMPxvOAQ4nuwHWyibcQmWT+mV4=
 github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3 h1:lgmN+jDedy8H0jfAwOyiqN5x7K/TxInKcJLEOhtd8cg=
 github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3/go.mod h1:Cp85zeX33t42YooXdNlm4NHTgV8j7362+HBxjbShcew=
 github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc h1:a6SqvSJv7325P04uqBMIMwE5IlwVJDftRhBHkCAf7Ls=
