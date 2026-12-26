@@ -58,7 +58,7 @@ func corpusPosition(t *testing.T, loc *cg.Location) string {
 }
 
 // +case=Cross-file calls through aliases and calls to typed receivers resolve in both directions, retaining distinct sites and excluding same-named declarations.
-func checkCorpusCalls(t *testing.T, root, home string, pair corpusCall, knownExtra map[string]string) {
+func checkCorpusCalls(t *testing.T, root, home string, pair corpusCall) {
 	t.Helper()
 	for _, command := range []string{"callers", "callees"} {
 		t.Run(command, func(t *testing.T) {
@@ -70,24 +70,20 @@ func checkCorpusCalls(t *testing.T, root, home string, pair corpusCall, knownExt
 			for _, site := range pair.sites {
 				want = append(want, endpoint+" at "+site)
 			}
-			checkCorpusCallSites(t, root, home, command, at, knownExtra[command], want...)
+			checkCorpusCallSites(t, root, home, command, at, want...)
 		})
 	}
 }
 
-func checkCorpusCallSites(t *testing.T, root, home, command, at, extra string, want ...string) {
+func checkCorpusCallSites(t *testing.T, root, home, command, at string, want ...string) {
 	t.Helper()
 	var got []string
-	var weakMatches []string
 	record := func(node cg.Node, call cg.Relation) {
 		if len(call.Evidence) == 0 || !call.Confidence.Valid() {
 			t.Fatalf("call lacks binding evidence: %+v", call)
 		}
 		match := corpusPosition(t, node.NameLocation) + " at " + corpusPosition(t, &call.Location)
 		got = append(got, match)
-		if call.Confidence == cg.Speculative {
-			weakMatches = append(weakMatches, match)
-		}
 	}
 	var target cg.Node
 	if command == "callers" {
@@ -110,19 +106,9 @@ func checkCorpusCallSites(t *testing.T, root, home, command, at, extra string, w
 	}
 	slices.Sort(want)
 	slices.Sort(got)
-	if slices.Equal(got, want) {
-		return
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
-	// Report only the documented extra weak edge as a coverage gap. A missing
-	// expected edge, a different extra edge or a stronger false match fails.
-	if extra != "" && slices.Contains(weakMatches, extra) {
-		withExtra := append(slices.Clone(want), extra)
-		slices.Sort(withExtra)
-		if slices.Equal(got, withExtra) {
-			t.Skipf("known Python receiver binding gap: extra speculative edge %s; expected %v", extra, want)
-		}
-	}
-	t.Errorf("got %v, want %v", got, want)
 }
 
 // +case=File and type outlines preserve declaration order and distinguish same-named methods by position. A Go receiver in a different file appears only in its type outline.
@@ -180,12 +166,12 @@ func checkCorpusOutline(t *testing.T, root, home string, want corpusOutline) {
 // +case=The public CLI distinguishes unused declarations from cross-file uses and preserves language-specific type relations.
 func TestCodeCorpus(t *testing.T) {
 	for _, tc := range []struct {
-		language           string
-		imports, receiver  corpusCall
-		knownReceiverExtra map[string]string
-		outline            corpusOutline
-		hierarchy          []corpusHierarchy
-		idleAt, idleName   string
+		language          string
+		imports, receiver corpusCall
+
+		outline          corpusOutline
+		hierarchy        []corpusHierarchy
+		idleAt, idleName string
 	}{
 		{
 			language: "go",
@@ -202,10 +188,10 @@ func TestCodeCorpus(t *testing.T) {
 			idleAt:    "tasks/jobs.go:4:6", idleName: "Idle",
 		},
 		{
-			language:           "python",
-			imports:            corpusCall{"app.py:4:5", "tasks.py:1:5", []string{"app.py:5:5", "app.py:6:5"}},
-			receiver:           corpusCall{"bound.py:9:5", "bound.py:2:9", []string{"bound.py:10:5"}},
-			knownReceiverExtra: map[string]string{"callers": "bound.py:12:5 at bound.py:13:5", "callees": "bound.py:6:9 at bound.py:10:5"},
+			language: "python",
+			imports:  corpusCall{"app.py:4:5", "tasks.py:1:5", []string{"app.py:5:5", "app.py:6:5"}},
+			receiver: corpusCall{"bound.py:9:5", "bound.py:2:9", []string{"bound.py:10:5"}},
+
 			outline: corpusOutline{
 				file: "bound.py", typeKind: cg.Class,
 				clock: "bound.py:1:7", gauge: "bound.py:5:7",
@@ -236,8 +222,8 @@ func TestCodeCorpus(t *testing.T) {
 			}
 			gitCommand(t, root, "init", "-q")
 			t.Run("outline", func(t *testing.T) { checkCorpusOutline(t, root, home, tc.outline) })
-			t.Run("import_alias", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.imports, nil) })
-			t.Run("typed_receiver", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.receiver, tc.knownReceiverExtra) })
+			t.Run("import_alias", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.imports) })
+			t.Run("typed_receiver", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.receiver) })
 			if tc.language == "go" {
 				// +case=Direct and callback-body calls share the callee and retain distinct callable owners.
 				t.Run("closure", func(t *testing.T) {
@@ -245,12 +231,12 @@ func TestCodeCorpus(t *testing.T) {
 					const callback = "callback.go:4:6"
 					const run = "callback.go:6:6"
 					const literal = "callback.go:8:15"
-					checkCorpusCallSites(t, root, home, "callers", inspect, "",
+					checkCorpusCallSites(t, root, home, "callers", inspect,
 						run+" at callback.go:7:2", literal+" at callback.go:8:24")
-					checkCorpusCallSites(t, root, home, "callees", run, "",
+					checkCorpusCallSites(t, root, home, "callees", run,
 						inspect+" at callback.go:7:2", callback+" at callback.go:8:2")
-					checkCorpusCallSites(t, root, home, "callees", literal, "", inspect+" at callback.go:8:24")
-					checkCorpusCallSites(t, root, home, "callees", callback, "")
+					checkCorpusCallSites(t, root, home, "callees", literal, inspect+" at callback.go:8:24")
+					checkCorpusCallSites(t, root, home, "callees", callback, literal+" at callback.go:4:31")
 				})
 			}
 			t.Run("unused_callers", func(t *testing.T) {

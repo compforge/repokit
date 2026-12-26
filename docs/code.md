@@ -62,7 +62,7 @@ repocli code hierarchy --at types.ts:12:7
 
 从仓库根运行 `go test -count=1 -v ./apps/cli/internal/cli -run '^TestCodeCorpus$'`。每个子用例从[语料目录](../apps/cli/internal/cli/testdata/code)对应的 Go、Python 或 TypeScript 源码创建临时仓库，经 CLI 查询工作树。可用 `-run '^TestCodeCorpus$/python/typed_receiver'` 单独复测 Python 的同名方法。
 
-[用例预期](../apps/cli/internal/cli/code_corpus_test.go)按声明位置和调用位置核对双向查询，覆盖导入别名、重复调用、不同类型的同名方法，以及无调用者的声明。运行 `-run '^TestCodeCorpus$/.*/outline$'` 可核对三种语言的文件大纲、类型成员归属，以及 Go 跨文件 receiver 方法的位置。类型层级和文件范围的 deadcode 另有独立断言。Python 的 `poll(c: Clock)` 只应调用 `Clock.tick`；若多出已知的 `Gauge.tick` 弱匹配，测试在核对完整结果后报告 `SKIP` 并打印差异。反向查询同理。升级依赖后，精确命中会自动显示 `PASS`，缺失预期调用或出现其他误报会显示 `FAIL`。
+[用例预期](../apps/cli/internal/cli/code_corpus_test.go)按声明位置和调用位置核对双向查询，覆盖导入别名、重复调用、不同类型的同名方法，以及无调用者的声明。运行 `-run '^TestCodeCorpus$/.*/outline$'` 可核对三种语言的文件大纲、类型成员归属，以及 Go 跨文件 receiver 方法的位置。类型层级和文件范围的 deadcode 另有独立断言。Python 的 `poll(c: Clock)` 只应调用 `Clock.tick`，正向和反向查询都排除同名的 `Gauge.tick`。Go 回调测试同时核对函数参数调用指向的函数文字量及其内部调用。
 
 ## 与底层能力的边界
 

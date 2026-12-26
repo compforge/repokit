@@ -34,10 +34,10 @@ func pythonFileEdges(built BuildResult) []Relation {
 
 func TestPythonContextUsesStatementOrder(t *testing.T) {
 	built := pythonGraph(t, pythonPrelude+`import dep
-vendor = ROOT / "one"
+[vendor, other] = [ROOT / ("o" + "ne"), ROOT / "two"]
 sys.path.insert(0, str(vendor))
 import dep
-sys.path.insert(0, str(ROOT / "two"))
+sys.path.insert(0, str(other))
 import dep
 `, nil)
 	edges := pythonFileEdges(built)
@@ -146,10 +146,26 @@ func TestPythonWeakAndStrongTargets(t *testing.T) {
 	}
 }
 
+// +case=Nested imports survive structured statements without proving a search prefix.
+func TestPythonNestedImportContext(t *testing.T) {
+	for _, body := range []string{
+		"with manager():\n    import dep\n",
+		"match value:\n    case 1:\n        import dep\n",
+	} {
+		edges := pythonFileEdges(pythonGraph(t, body, nil))
+		if len(edges) != 2 || edges[0].Confidence != Weak || edges[1].Confidence != Weak {
+			t.Fatalf("nested imports in %q: %+v", body, edges)
+		}
+	}
+}
+
 func TestPythonUnsupportedPathMutationsInvalidatePrefix(t *testing.T) {
 	for _, mutation := range []string{
 		"sys.path[:] = runtime_paths\n",
 		"sys.path.clear()\n",
+		"with manager():\n    sys.path.clear()\n",
+		"match value:\n    case 1:\n        sys.path.clear()\n",
+		"[sys.path.insert(0,str(ROOT / 'two')) for _ in values]\n",
 		"flag and sys.path.insert(0,str(ROOT / 'two'))\n",
 		"for item in (ROOT / 'two', ROOT / 'one'):\n    sys.path.insert(0,str(item))\n    break\n",
 	} {

@@ -48,7 +48,9 @@ RepoKit 对每个版本的源码图默认提供 800 万步，覆盖影响分析�
 
 ## 概念
 
-共享 CodeGraph 组合 GoGraph 的属性图与 Cypher、gotreesitter 的语法与事实提取、pond 的异步调度。
+CodeGraph 的 Go 前端使用 Go 标准库解析源码，Python 前端使用 Gopy 的 AST 和符号表，
+TypeScript、TSX 和 JavaScript 共用 TypeScript Go SDK。各前端提取的事实经共享 Semantic IR 和分析流水线
+生成依赖关系，图后端通过 GoGraph 提供 Cypher 查询。
 **Document** 是共享图的输入材料及节点，**Directory** 表达已接纳材料的祖先路径，通过 `in_directory`
 连接直接子项。NodeKind / RelationKind 表达实体与关系；source、documentation、resource、tooling、
 generated、dependency 等物料分类使用 Tags。Language 保存 grammar，Gitlink 保存子模块 commit，
@@ -158,9 +160,8 @@ workset 内所有源码都提供声明；查询种类决定是否消费本地调
 由 impact 输出为局部 observation。import、导出与动态加载仍由 RepoKit 的仓库级 resolver 处理，
 共享图库在不同仓库解析上下文中的 import 缺口不能重复当成最终缺口。
 
-声明覆盖由共享 CodeGraph 的 `Capabilities(language)` 决定，只有具备声明类别的 grammar 才作为源码语言。
-Go、Python、JavaScript、TypeScript 和 TSX 同时具备 RepoKit 的依赖上下文；Java、Rust、C/C++、Ruby 等
-outline 语言可以报告变更声明，但引用解析保持不完整。outline 没有报告遗漏不等于覆盖全部声明。
+RepoKit 根据 CodeGraph 的 `Capabilities(language)` 判断能否提取声明。当前支持 Go、Python、JavaScript、
+TypeScript 和 TSX。Java、Rust、C/C++、Ruby 等文件保留 Document 身份，变更分析使用文件级起点。
 箭头函数通过变量声明取得身份。
 多个名称共享 Go 声明范围时保留 outline 歧义诊断，不任取一个名称。Python 赋值和 JS/TS 解构等未覆盖
 声明不能提供符号级起点；未被符号范围覆盖的变更由 diff 使用文件起点，Go 的影响传播始终保持 package 粒度。
