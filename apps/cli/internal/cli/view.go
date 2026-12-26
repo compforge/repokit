@@ -57,11 +57,15 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 			return nil
 		},
 		RunE: func(command *cobra.Command, _ []string) error {
+			var session repokit.ViewSession
 			load := func(ctx context.Context) (*repokit.GraphSnapshot, error) {
 				buildCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 				defer cancel()
 				var resolution cg.ResolutionContext
-				if environment != "" {
+				if environment == "" {
+					return session.Graph(buildCtx, opts.Repository, maxDocuments)
+				}
+				if environment != "off" {
 					env, err := readTypeScriptEnvironment(environment)
 					if err != nil {
 						return nil, fmt.Errorf("load TypeScript environment %q: %w", environment, err)
@@ -88,7 +92,7 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 		},
 	}
 	command.Flags().StringVar(&addr, "addr", "127.0.0.1:5484", "loopback listen address (port 0 chooses a free port)")
-	command.Flags().StringVar(&environment, "typescript-environment", "", "read external declarations from a CodeGraph --environment JSON file on each build")
+	command.Flags().StringVar(&environment, "typescript-environment", "", "CodeGraph environment JSON file, or off to disable automatic local dependency discovery")
 	command.Flags().IntVar(&maxDocuments, "max-documents", 2000, "maximum text documents to analyze")
 	command.Flags().BoolVar(&diagnostics, "diagnostics", false, "print one graph diagnostic report and exit (supports --json)")
 	command.Flags().StringVar(&code, "code", "", "filter --diagnostics details by exact code, e.g. dynamic_call")
@@ -97,7 +101,7 @@ Counts cover the full selected graph. Samples omit dynamic calls unless filtered
 	return command
 }
 
-// +spec=Only an explicit input can provide dependency files outside the capture.
+// +spec=Explicit environment files bypass automatic dependency discovery.
 // +link=repo://docs/view.md
 func readTypeScriptEnvironment(path string) (*tsgo.Environment, error) {
 	const maxBytes = 128 << 20

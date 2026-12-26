@@ -21,7 +21,24 @@ Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，
 
 ## 使用 TypeScript 第三方声明
 
-`--typescript-environment` 为网页和一次性诊断提供相同的声明输入。先用匹配依赖版本的
+网页和一次性诊断默认使用同一套输入，优先级为 `--typescript-environment FILE`、
+仓内 `.codegraph/typescript.json`、自动发现。`--typescript-environment off` 关闭自动发现，保留仓内摘要。
+
+自动发现复用同一份快照的 Repository 布局。RepoKit 汇总共享一个 Depot 依赖目录的 Component
+在 `package.json` 声明的直接依赖，跳过仓内包和 `workspace:` 引用。每个包先从该目录的
+`node_modules` 安装内容读取。缺包时，若 `bun.lock` 有顶层精确版本，可读取本机 Bun 缓存中
+名称和版本都匹配的包。只提供包清单和类型声明，不联网、不安装依赖、不执行项目代码。
+
+Component 根目录 `tsconfig.json` 的 `compilerOptions.types` 指定全局类型，未指定时使用直接依赖的
+`@types/*`。全局类型额外跟踪其声明依赖。一次构图共享一个 TypeScript 环境，适合共享安装版本和全局类型的项目。
+多个独立的 `node_modules` 或超出扫描预算（10 万个目录项、1 万个输入文件、64 MiB）时跳过自动环境。
+存在嵌套版本覆盖、特殊模块映射或需要完整名称绑定时，建议提供显式环境文件。
+
+Refresh 重新解析依赖，只在本次进程内复用文件身份、大小和修改时间均未变的材料。
+Diagnostics 页面和 `view --diagnostics` 报告展示依赖目录、包数、Bun 缓存来源和文件复用量，
+或跳过原因。JSON 中对应 `data.typeScript`。快照标识只覆盖仓库材料。
+
+如需显式提供环境，先用匹配依赖版本的
 [CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)
 选择目标项目实际引用的包。从项目根运行以下命令，其中 `CODEGRAPH` 指向已执行
 `make setup-typescript-corpus` 的 CodeGraph 源码目录。
@@ -37,7 +54,7 @@ repocli view --typescript-environment "$envfile"
 生成器支持重复指定 `--project`。请让同一组项目使用相同的全局类型环境。
 生成文件包含依赖的声明内容，应放在仓库外。路径相对命令的工作目录解析，文件上限 128 MiB。
 每次构图和 Refresh 重新读取该文件，依赖变更后需先更新文件。
-`view` 不自动扫描安装目录、安装依赖或执行被分析项目。
+使用显式文件时不会再自动读取安装目录。
 
 显式环境优先于仓内的[声明摘要](codegraph.md#typescript-声明环境)。已证明来自第三方的成员不会产生仓内依赖边。
 未知接收者仍会产生诊断。快照标识只覆盖仓库材料，比较结果时需同时记录声明环境。

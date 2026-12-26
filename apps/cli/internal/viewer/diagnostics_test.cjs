@@ -26,6 +26,15 @@ test("diagnostics separates dynamic call coverage and supports document navigati
   const diagnostics = [item("dynamic_call", "a.py"), item("dynamic_call", "b.py"), item("unresolved_reference", "a.py")];
   context.data = {diagnostics, snapshot: {diagnostics: [item("capture_error", "a.py")]}};
   runInNewContext("model = data; dynamicCount = model.diagnostics.filter(isDynamicCall).length; renderDiagnostics()", context);
+  const evidence = get("typescript-evidence");
+  assert.equal(evidence.hidden, true);
+  context.data.typeScript = {bin: "node_modules", packages: 2, bunPackages: 1, files: 4, reusedFiles: 3};
+  context.renderDiagnostics();
+  assert.equal(evidence.hidden, false);
+  assert.match(evidence.textContent, /node_modules · 2 packages .*4 files .*3 reused/);
+  context.data.typeScript = {skipped: "multiple dependency bins"};
+  context.renderDiagnostics();
+  assert.match(evidence.textContent, /multiple dependency bins/);
   const codes = () => get("diagnostic-list").children.slice(1).map(row => row.children[0].textContent);
   assert.deepEqual(codes(), ["capture_error", "unresolved_reference"]);
   assert.equal(get("diagnostic-count").textContent, 2);

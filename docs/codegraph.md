@@ -289,6 +289,11 @@ Go 运行入口只消费 CodeGraph 的声明事实，不能用 `main.go` 文件�
 同时提供两者。声明摘要供名称绑定使用，内置 checker 在同一轮查询外部成员和仓内属性。
 外部文件既不占用仓内文档数，也不进入图节点、依赖端点或源码预览。
 
+`repokit.ViewSession.Graph` 在工作树捕获后复用同一份 Repository 布局。构图前，根据 Component
+的 Depot 准备 `TypeScriptProject`。构图后，根据相同布局将 Document 依赖归属到 Component。
+安装目录选择和本机缓存读取由 RepoKit 负责。`Graph`、`GraphWithResolution` 和 `GraphFromSource`
+仍只使用指定输入。
+
 ## 资源引用
 
 RepoKit 显式启用 CodeGraph 的 `semantics/nodejs.ResourceReferences()`，识别

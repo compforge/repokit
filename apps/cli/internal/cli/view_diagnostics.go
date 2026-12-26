@@ -14,6 +14,7 @@ import (
 )
 
 type viewReport struct {
+	TypeScript       *repokit.TypeScriptReport     `json:"typeScript,omitempty"`
 	Snapshot         repokit.SnapshotReport        `json:"snapshot"`
 	Documents        int                           `json:"documents"`
 	DocumentPairs    int                           `json:"documentPairs"`
@@ -34,7 +35,7 @@ type viewReport struct {
 // +link=repo://docs/view.md
 func summarizeView(g *repokit.GraphSnapshot, code string, category cg.DiagnosticCategory, limit int) viewReport {
 	r := viewReport{
-		Snapshot: g.Snapshot, Documents: g.Documents,
+		TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
 		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
 		Categories: cg.BuildReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
@@ -93,6 +94,13 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s\n%s captureComplete=%t\n", r.summary(), r.Snapshot.Snapshot, r.Snapshot.Complete)
 	fmt.Fprintf(&text, "Document pairs: %d · Directory pairs: %d · Cross-file calls: %d\n", r.DocumentPairs, r.DirectoryPairs, r.CrossFileCalls)
+	if t := r.TypeScript; t != nil {
+		if t.Skipped != "" {
+			fmt.Fprintf(&text, "Local TypeScript declarations skipped (%s)\n", t.Skipped)
+		} else {
+			fmt.Fprintf(&text, "TypeScript %s · %d packages (%d from Bun cache) · %d files (%d reused)\n", t.Bin, t.Packages, t.BunPackages, t.Files, t.ReusedFiles)
+		}
+	}
 	for _, d := range r.Snapshot.Diagnostics {
 		fmt.Fprintf(&text, "  capture %s %s %q\n", d.Code, d.Path, d.Message)
 	}

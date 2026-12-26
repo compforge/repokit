@@ -12,6 +12,7 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/makefile"
+	"github.com/compforge/repokit/toolkit/go/internal/project"
 	"golang.org/x/mod/modfile"
 )
 
@@ -138,11 +139,11 @@ func manifestReferences(file string, data []byte) ([]string, error) {
 			refs = append(refs, r.Mod.Path)
 		}
 	case "package.json":
-		var pkg struct{ Dependencies, DevDependencies, OptionalDependencies, PeerDependencies map[string]string }
+		var pkg project.NodeDependencies
 		if err := json.Unmarshal(data, &pkg); err != nil {
 			return nil, err
 		}
-		for _, group := range []map[string]string{pkg.Dependencies, pkg.DevDependencies, pkg.OptionalDependencies, pkg.PeerDependencies} {
+		for _, group := range pkg.Groups() {
 			for name, spec := range group {
 				if strings.HasPrefix(spec, "workspace:") {
 					refs = append(refs, name)
