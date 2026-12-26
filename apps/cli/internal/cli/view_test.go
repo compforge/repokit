@@ -87,12 +87,26 @@ func TestViewDiagnostics(t *testing.T) {
 
 func TestViewDiagnosticSampling(t *testing.T) {
 	g := &repokit.GraphSnapshot{
-		Snapshot:    repokit.SnapshotReport{Diagnostics: []repokit.Diagnostic{{Code: "unavailable"}}},
-		Diagnostics: []cg.Diagnostic{{Code: "dynamic_call"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}, {Code: "unresolved_reference", Reason: "receiver_type_unknown"}},
+		Snapshot: repokit.SnapshotReport{Diagnostics: []repokit.Diagnostic{{Code: "unavailable"}}},
+		Diagnostics: []cg.Diagnostic{
+			{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
+			{Code: "dynamic_reference", Reason: "dynamic_receiver", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
+			{Code: "unresolved_import", ImportFailure: "dynamic_specifier"},
+			{Code: "unresolved_reference", Reason: "receiver_type_unknown"},
+			{Code: "unresolved_reference", Reason: "receiver_type_unknown"},
+		},
 	}
 	r := summarizeView(g, "", "", 0)
 	if r.GraphDiagnostics != 2 || r.DynamicCalls != 1 || r.Matched != 2 || len(r.Diagnostics) != 2 ||
 		r.Reasons["unresolved_reference"]["receiver_type_unknown"] != 2 || len(r.Snapshot.Diagnostics) != 1 {
+		t.Fatal(r)
+	}
+	r = summarizeView(g, "", cg.DiagnosticDynamic, 1)
+	if r.GraphDiagnostics != 2 || r.Matched != 3 || len(r.Diagnostics) != 1 || r.Categories[cg.DiagnosticDynamic] != 3 {
+		t.Fatal(r)
+	}
+	r = summarizeView(g, "dynamic_reference", "", 0)
+	if r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Category != cg.DiagnosticDynamic {
 		t.Fatal(r)
 	}
 	r = summarizeView(g, "dynamic_call", "", 1)
@@ -108,7 +122,11 @@ func TestViewCategoryIncludesCalleeGaps(t *testing.T) {
 		{Code: "dynamic_call", Reason: "receiver_type_unknown", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
 		{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
 	}}
-	r := summarizeView(g, "", cg.DiagnosticUnknown, 0)
+	r := summarizeView(g, "", "", 0)
+	if r.GraphDiagnostics != 1 || r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Category != cg.DiagnosticUnknown {
+		t.Fatal(r)
+	}
+	r = summarizeView(g, "", cg.DiagnosticUnknown, 0)
 	if r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Reason != "receiver_type_unknown" || r.DynamicCalls != 2 || r.Categories[cg.DiagnosticDynamic] != 1 || r.Categories[cg.DiagnosticUnknown] != 1 {
 		t.Fatal(r)
 	}
