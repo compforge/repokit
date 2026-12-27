@@ -41,7 +41,7 @@ Diagnostics 页面和 `view --diagnostics` 报告展示依赖目录、包数、B
 或跳过原因。JSON 中的 `data.typeScript` 是按依赖目录排列的数组。快照标识只覆盖仓库材料。
 
 如需显式提供环境，先用匹配依赖版本的
-[CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)
+[CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/frontend/typescript.md#声明环境)
 选择目标项目实际引用的包。从项目根运行以下命令，其中 `CODEGRAPH` 指向已执行
 `make setup-typescript-corpus` 的 CodeGraph 源码目录。
 
