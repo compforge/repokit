@@ -274,7 +274,7 @@ Go 运行入口只消费 CodeGraph 的声明事实，不能用 `main.go` 文件�
 `.codegraph/typescript.json`。最后一项是可选的 CodeGraph 声明摘要，供 TypeScript 和 TSX 使用。
 没有摘要时仍可从源码和清单构图。RepoKit 不扫描本机依赖目录、不安装包，也不执行目标仓库代码。
 
-仓库维护者可在构图前用 [CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/languages.md#声明环境)
+仓库维护者可在构图前用 [CodeGraph 声明生成器](https://github.com/compforge/codegraph/blob/main/docs/frontend/typescript.md#声明环境)
 从对应版本的声明生成一个 JSON 对象，连同源码一起纳入快照。例如以下摘要只在 `app` 下声明全局对象 `runtime`。
 
 ```json

@@ -224,6 +224,19 @@ func TestCodeCorpus(t *testing.T) {
 			t.Run("outline", func(t *testing.T) { checkCorpusOutline(t, root, home, tc.outline) })
 			t.Run("import_alias", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.imports) })
 			t.Run("typed_receiver", func(t *testing.T) { checkCorpusCalls(t, root, home, tc.receiver) })
+			if tc.language == "typescript" {
+				// +case=Construction selects the explicit body. A mutable field owns
+				// its initializer function without proving later dispatch to it.
+				// +link=repo://docs/code.md#从声明查调用方
+				t.Run("constructor", func(t *testing.T) {
+					checkCorpusCalls(t, root, home, corpusCall{"app.ts:11:17", "session.ts:5:3", []string{"app.ts:11:36"}})
+					checkCorpusCallSites(t, root, home, "callees", "session.ts:5:3", "session.ts:1:10 at session.ts:5:19")
+				})
+				t.Run("field_initializer", func(t *testing.T) {
+					checkCorpusCalls(t, root, home, corpusCall{"session.ts:6:15", "session.ts:2:10", []string{"session.ts:6:18"}})
+					checkCorpusCallSites(t, root, home, "callers", "session.ts:6:15")
+				})
+			}
 			if tc.language == "go" {
 				// +case=Direct and callback-body calls share the callee and retain distinct callable owners.
 				t.Run("closure", func(t *testing.T) {

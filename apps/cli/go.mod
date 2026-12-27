@@ -3,10 +3,10 @@ module github.com/compforge/repokit/apps/cli
 go 1.27.0
 
 require (
-	github.com/compforge/codegraph v1.13.73-0.20261226153259-0760e8f6dfe4
+	github.com/compforge/codegraph v1.13.73-0.20261227091155-80563d96eec3
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
-	github.com/compforge/repokit/toolkit/go v0.128.0
+	github.com/compforge/repokit/toolkit/go v0.128.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	golang.org/x/mod v0.43.0
@@ -40,7 +40,7 @@ require (
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
-	github.com/tamnd/gopy v0.12.3 // indirect
+	github.com/tamnd/gopy v0.12.4-0.20260629130131-9a4bf6029a50 // indirect
 	github.com/tidwall/gjson v1.10.2 // indirect
 	github.com/tidwall/match v1.1.1 // indirect
 	github.com/tidwall/pretty v1.2.0 // indirect

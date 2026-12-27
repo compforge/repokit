@@ -42,6 +42,10 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 
 在仓库中运行 `repocli code callers --at service.go:12:8`，把位置指向函数、方法或构造器的声明名。文件路径相对仓库根，行号和 UTF-8 字节列号从 1 起算。可先用 `rg -n --column` 定位名称。命令读取当前工作树快照，每处静态调用单列调用者、调用位置和 CodeGraph 的置信度。`--json` 额外保留声明、关系证据和分析诊断。
 
+在 TypeScript 中，`new Session()` 有唯一显式构造器实现时，使用 `constructor` 关键字的位置查询调用方。
+类字段 `#close = () => finish()` 中，使用 `=>` 的位置查询函数体对 `finish` 的调用。
+如果字段可以被重写，初始值不足以确定后续 `this.#close()` 的调用目标。见[导航用例](../apps/cli/internal/cli/testdata/code/typescript/session.ts)。
+
 调用关系只按该声明的图身份查询。接口方法可以有指向接口契约的调用边，具体实现只能获得 CodeGraph 实际解析或推断出的入边。空结果表示已分析范围内没有发现对应调用。查询范围遵循 CodeGraph 的分析材料准入规则。函数作为值传给框架时，可以有读取引用而没有直接调用。判断未引用或入口不可达的候选见 `code dead`。
 
 `repocli code callees --at service.go:12:8` 沿相反方向列出一跳调用。每个调用点单独一行，包含调用位置、被调用声明的位置及置信度。同一函数被调用两次会出现两行。嵌套函数体内的调用归属于对应的声明。
