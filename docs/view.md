@@ -73,7 +73,7 @@ repocli view --diagnostics --code unresolved_import_binding --limit 0 --json
 `--diagnostics` 复用网页的工作树捕获、选材、预算和构图入口，输出报告后退出，不监听端口。
 可用 `--repo`、`--max-documents` 和 `--timeout` 指定范围和预算，不能同时指定 `--addr`。
 
-默认展示前 5 条图诊断，动态调用单独计数。用 `--code` 精确选择诊断码，用 `--category` 选择
+默认展示前 5 条非 `dynamic` 类图诊断。显式指定筛选条件时，动态诊断也参与匹配。用 `--code` 精确选择诊断码，用 `--category` 选择
 `internal`、`external`、`environment`、`dynamic`、`unsupported` 或 `unknown`。两个条件同时提供时取交集。
 用 `--limit 0` 展示全部匹配项。筛选与截取只影响明细，采集缺口与全图统计始终保留。
 构图成功时诊断数量不影响退出码。
@@ -84,7 +84,9 @@ JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、
 比较结果时先核对快照、选材预算和 `counts` 中的 `document_limit`、`graph_budget`、
 `dependency_query_budget` 等缺口。查询受限时，空的依赖投影不能证明没有依赖。
 
-`graphDiagnostics` 不含 `dynamicCalls`。`counts` 按 code 统计全部图诊断（含动态调用），
+`graphDiagnostics` 与 `categories.dynamic` 相加等于图诊断总数。
+`dynamicCalls` 统计所有 `code=dynamic_call` 的记录，包含其他分类下的调用。
+`counts` 按 code 统计全部图诊断，
 `reasons` 按 code 细分已提供的 reason。`matched` 是截取前的匹配数，
 `diagnostics` 保留选中明细的原始位置等证据。顶层 diagnostics 对应采集缺口和选中明细。
 
@@ -283,8 +285,9 @@ diagnostics，并填入对应路径。
 diagnostics 汇总捕获诊断和图解析诊断，支持按路径、代码或消息搜索。条目保留位置、相关对象、关系
 及可用的 outline，帮助读者解释某个文件为何缺失、某种关系为何无法确认。
 
-静态目标不确定的动态调用（dynamic_call）默认只显示匹配数量，勾选后可查看逐条位置和消息。
-选择图诊断分类时，列表包含该类的所有调用。搜索可按路径、诊断码、消息、绑定原因和导入失败原因缩小范围。快照捕获缺口始终参与搜索，原始图诊断保持完整。
+默认折叠 `category=dynamic` 的成员引用、调用和导入，勾选后可查看逐条位置和消息。
+例如 `JSON.parse(raw).name` 的成员读取可归入动态引用，接收者来源未知的 `dynamic_call` 仍显示在默认列表。
+选择图诊断分类时，列表包含该类的全部记录。搜索可按路径、诊断码、消息、绑定原因和导入失败原因缩小范围。快照捕获缺口始终参与搜索，原始图诊断保持完整。
 
 该页与 graph 共用快照，诊断数量不表示代码缺陷数量。confidence 表达静态证据强度，不是改动影响
 概率；没有诊断不证明分析完备，没有边也不证明无依赖。

@@ -6,7 +6,7 @@ const make = (tag, text, cls) => {
   if (cls) e.className = cls;
   return e;
 };
-let model, currentGraph, proofs, dynamicCount,
+let model, currentGraph, proofs,
   nodes = new Map(),
   sourceContributions = new Map(),
   mode = { type: "overview" },
@@ -69,7 +69,6 @@ function button(text, action) {
 }
 function setModel(data) {
   model = data;
-  dynamicCount = data.diagnostics.filter(isDynamicCall).length;
   setDiagnosticCategories(data.categories);
   proofs = new Map(data.relations.map(r => [r.id, r]));
   // Index once per snapshot: document aggregation visits every relationship.
@@ -646,11 +645,11 @@ function showNode(n) {
   const issues = model.diagnostics.filter(
     (d) => d.location.path === n.location.path,
   );
-  const dynamic = issues.filter(isDynamicCall).length;
+  const dynamic = issues.filter(isDynamic).length;
   if (issues.length > dynamic)
     panel.append(button((issues.length - dynamic) + " document diagnostics", () => showDiagnostics(n.location.path)));
   if (dynamic)
-    panel.append(button("Include " + dynamic + " dynamic calls", () => showDiagnostics(n.location.path, true)));
+    panel.append(button("Include " + dynamic + " dynamic diagnostics", () => showDiagnostics(n.location.path, true)));
   panel.append(make("h3", "Captured source"));
   const pre = make("pre", "Loading…", "source");
   panel.append(pre);
@@ -742,10 +741,10 @@ function showRelations(relations) {
       ),
     );
 }
-const isDynamicCall = (d) => d.code === "dynamic_call";
+const isDynamic = (d) => d.category === "dynamic";
 function diagnosticStats() {
   return model.snapshot.diagnostics.length + " capture gaps · " +
-    (model.diagnostics.length - dynamicCount) + " graph diagnostics · " + dynamicCount + " dynamic calls";
+    (model.diagnostics.length - model.categories.dynamic) + " graph diagnostics · " + model.categories.dynamic + " dynamic diagnostics";
 }
 function setDiagnosticCategories(counts) {
   const select = $("diagnostic-category");
@@ -777,18 +776,18 @@ function renderDiagnostics() {
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();
-  // +spec=A category includes all its call sites. Graph filters never classify capture gaps.
+  // +spec=A category includes all its diagnostics. Graph filters never classify capture gaps.
   // +link=repo://docs/view.md
   const category = $("diagnostic-category").value;
   const includeDynamic = Boolean(category) || $("include-dynamic").checked;
-  $("diagnostic-count").textContent = model.diagnostics.length + model.snapshot.diagnostics.length - (includeDynamic ? 0 : dynamicCount);
+  $("diagnostic-count").textContent = model.diagnostics.length + model.snapshot.diagnostics.length - (includeDynamic ? 0 : model.categories.dynamic);
   if (activeTab === "diagnostics") $("stats").textContent = diagnosticStats();
   const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.reason || ""} ${d.importFailure || ""} ${d.message}`.toLowerCase().includes(query);
   const issues = model.snapshot.diagnostics.filter(matches);
   let dynamic = 0;
   for (const d of model.diagnostics) {
     if ((category && d.category !== category) || !matches(d)) continue;
-    if (isDynamicCall(d)) {
+    if (isDynamic(d)) {
       dynamic++;
       if (!includeDynamic) continue;
     }

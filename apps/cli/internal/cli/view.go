@@ -24,7 +24,7 @@ func newViewCommand(opts *cmdutil.Options) *cobra.Command {
 		Long: `Capture tracked and non-ignored working-tree files and build the code graph.
 By default, serve an embedded local web UI. Use Refresh to capture edits.
 With --diagnostics, print one report and exit without starting a server.
-Counts cover the full selected graph. Samples omit dynamic calls unless filtered by code or category.
+Counts cover the full selected graph. Samples omit the dynamic category unless filtered by code or category.
 --timeout bounds each build. The web server runs until interrupted.`,
 		Example: `  repocli view
   repocli view --diagnostics

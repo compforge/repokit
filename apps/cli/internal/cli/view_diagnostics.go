@@ -69,7 +69,7 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 		}
 		// Category is independent of the raw code. A failed callee lookup can
 		// have code dynamic_call and still need investigation as unknown.
-		if code == "" && category == "" && d.Code == "dynamic_call" {
+		if code == "" && category == "" && group == cg.DiagnosticDynamic {
 			continue
 		}
 		r.Matched++
@@ -78,12 +78,12 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 		}
 	}
 	r.DynamicCalls = r.Counts["dynamic_call"]
-	r.GraphDiagnostics = len(g.Diagnostics) - r.DynamicCalls
+	r.GraphDiagnostics = len(g.Diagnostics) - r.Categories[cg.DiagnosticDynamic]
 	return r
 }
 
 func (r viewReport) summary() string {
-	return fmt.Sprintf("%d documents · %d graph diagnostics · %d dynamic calls · %d capture gaps", r.Documents, r.GraphDiagnostics, r.DynamicCalls, len(r.Snapshot.Diagnostics))
+	return fmt.Sprintf("%d documents · %d graph diagnostics · %d dynamic diagnostics · %d capture gaps", r.Documents, r.GraphDiagnostics, r.Categories[cg.DiagnosticDynamic], len(r.Snapshot.Diagnostics))
 }
 
 func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
