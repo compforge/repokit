@@ -102,7 +102,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 	}
 	modules := GoModules(manifests)
 	var configIssues []Diagnostic
-	for _, issue := range manifests.Report().Diagnostics {
+	for _, issue := range manifests.Report().Gaps() {
 		configIssues = append(configIssues, projectDiagnostic(issue))
 	}
 	goFiles := map[string][]string{}

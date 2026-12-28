@@ -400,13 +400,13 @@ func TestGraphFromSourceDeclarationEnvironment(t *testing.T) {
 			t.Fatal(err)
 		}
 		gaps := map[string]bool{}
-		for _, d := range result.Report.Diagnostics {
+		for _, d := range result.Report.Gaps() {
 			if d.Message == "runtime" || d.Message == "label" || d.Message == "trim" {
 				gaps[d.Location.Path] = true
 			}
 		}
 		if gaps["app/main.ts"] != wantInside || !gaps["elsewhere/main.ts"] || source.reads[summary] > 1 {
-			t.Fatalf("reads=%v, diagnostics=%+v", source.reads, result.Report.Diagnostics)
+			t.Fatalf("reads=%v, gaps=%+v", source.reads, result.Report.Gaps())
 		}
 	}
 	opts := sourceGraphOptions()

@@ -97,7 +97,7 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 	if err != nil {
 		return nil, err
 	}
-	diagnostics := append(result.InputDiagnostics, result.Report.Diagnostics...)
+	diagnostics := append(result.InputDiagnostics, result.Report.Gaps()...)
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
