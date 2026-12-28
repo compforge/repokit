@@ -143,7 +143,7 @@ func OutlineFromGraph(ctx context.Context, graph *cg.Graph, target OutlineTarget
 		return report, err
 	}
 	report.Snapshot = graph.Snapshot()
-	for _, d := range graph.Report().Diagnostics {
+	for _, d := range graph.Report().Gaps() {
 		if d.Subject == cg.ResourcesSubject || d.Subject == cg.RelationsSubject && d.Relation != "" && d.Relation != cg.Contains && d.Relation != cg.Encloses {
 			continue
 		}

@@ -248,7 +248,9 @@ RepoKit 在调用 `ReadDirectory` 之前检查目录范围、标签与祖先忽�
 使用同一套材料准入规则。
 `go.mod` 等清单作为 Document 交给 CodeGraph，模块名和关系不由 RepoKit 或调用方重新解析。
 `GraphResult` 保留 Graph、BuildReport、实际接纳的 Sources 和单独的 InputDiagnostics。
-它不是对调用方快照重新计算的内容摘要；图身份由 `Graph.Snapshot()` 读取。
+图身份由 `Graph.Snapshot()` 读取，沿用调用方的快照身份。
+仓库图、代码导航和影响分析通过 `BuildReport.Gaps()` 读取按源码位置排序的诊断和分析备注，再按各自的范围筛选。
+仅检查 `Diagnostics` 会遗漏 `Remarks.Missed` 中的未解析目标和 `Remarks.Analysis` 中的动态调用等记录。
 
 `RetryOnBudget` 默认关闭，严格消费者保留结构化预算错误。允许局部覆盖的调用方可显式开启，
 预算失败后在同一 context 期限内按有序输入前缀缩小图；被省略的材料和实际发布字节保持一致。

@@ -45,6 +45,8 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 在 TypeScript 中，`new Session()` 有唯一显式构造器实现时，使用 `constructor` 关键字的位置查询调用方。
 类字段 `#close = () => finish()` 中，使用 `=>` 的位置查询函数体对 `finish` 的调用。
 如果字段可以被重写，初始值不足以确定后续 `this.#close()` 的调用目标。见[导航用例](../apps/cli/internal/cli/testdata/code/typescript/session.ts)。
+在[实例方法覆盖示例](../apps/cli/internal/cli/testdata/code/typescript/methods.ts)中，`update` 内的调用指向 `replacement`。
+`reset` 在调用前换成了新实例，因此查询 `Item.run` 的调用方只会返回 `reset`。
 
 调用关系只按该声明的图身份查询。接口方法可以有指向接口契约的调用边，具体实现只能获得 CodeGraph 实际解析或推断出的入边。空结果表示已分析范围内没有发现对应调用。查询范围遵循 CodeGraph 的分析材料准入规则。函数作为值传给框架时，可以有读取引用而没有直接调用。判断未引用或入口不可达的候选见 `code dead`。
 

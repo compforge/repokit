@@ -236,6 +236,13 @@ func TestCodeCorpus(t *testing.T) {
 					checkCorpusCalls(t, root, home, corpusCall{"session.ts:6:15", "session.ts:2:10", []string{"session.ts:6:18"}})
 					checkCorpusCallSites(t, root, home, "callers", "session.ts:6:15")
 				})
+				// +case=An overwrite changes the call target on the current
+				// instance. A fresh instance uses the class method again.
+				// +link=repo://docs/code.md#从声明查调用方
+				t.Run("overwritten_method", func(t *testing.T) {
+					checkCorpusCalls(t, root, home, corpusCall{"methods.ts:10:3", "methods.ts:5:10", []string{"methods.ts:12:5"}})
+					checkCorpusCallSites(t, root, home, "callers", "methods.ts:2:3", "methods.ts:15:3 at methods.ts:18:5")
+				})
 			}
 			if tc.language == "go" {
 				// +case=Direct and callback-body calls share the callee and retain distinct callable owners.

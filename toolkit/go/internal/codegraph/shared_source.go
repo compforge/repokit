@@ -83,7 +83,7 @@ func projectSources(g *shared.Graph, index *ImpactIndex, enabled map[Kind]bool) 
 		}
 		results[from.Location.Path] = result
 	}
-	for _, diagnostic := range report.Diagnostics {
+	for _, diagnostic := range report.Gaps() {
 		name := diagnostic.Location.Path
 		result := results[name]
 		// Failed parses have diagnostics but no declaration nodes or report file.

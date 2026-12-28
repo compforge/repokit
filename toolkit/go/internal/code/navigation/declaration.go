@@ -52,7 +52,7 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 	if err != nil {
 		return report, nil, err
 	}
-	report.Diagnostics = append(result.InputDiagnostics, result.Report.Diagnostics...)
+	report.Diagnostics = append(result.InputDiagnostics, result.Report.Gaps()...)
 	if _, ok := result.Sources[req.Path]; !ok {
 		for _, d := range result.InputDiagnostics {
 			if d.Location.Path == req.Path {
