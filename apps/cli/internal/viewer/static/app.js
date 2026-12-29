@@ -67,6 +67,12 @@ function button(text, action) {
   b.addEventListener("click", action);
   return b;
 }
+function analysisSummary(data) {
+  const label = {O0: "Declarations only", O1: "Cross-file dependencies", O2: "All supported uses"}[data.analysis.level];
+  const scope = data.analysis.components?.length ? " · " + data.analysis.components.join(", ") : "";
+  return `${data.analysis.level}${scope} · ${label} · ${data.documents}/${data.analysis.candidates} documents`;
+}
+
 function setModel(data) {
   model = data;
   setDiagnosticCategories(data.categories);
@@ -85,16 +91,14 @@ function setModel(data) {
   $("repo").title = data.snapshot.checkout;
   $("component-count").textContent = data.components.length;
   $("snapshot").textContent =
-    `Working tree snapshot\n${data.snapshot.snapshot}`;
+    `${analysisSummary(data)}\n${data.snapshot.snapshot}`;
   renderComponents();
   renderDiagnostics();
   selectLevel($("level").value);
   if (!data.snapshot.complete)
     notice("Snapshot has capture gaps. Open Diagnostics for details.");
-  else if (data.diagnostics.some(d => d.code === "dependency_query_budget"))
-    notice("Some graph levels exceeded the query budget. See Diagnostics.");
-  else if (data.diagnostics.some(d => d.code === "document_limit"))
-    notice("Graph scope is limited by --max-documents. Open Diagnostics for omitted counts.");
+  else if (data.documents < data.analysis.candidates)
+    notice("Some candidate documents were omitted. Check Diagnostics for input limits and read errors.");
 }
 
 function explore(level, scope) {

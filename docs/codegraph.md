@@ -4,7 +4,7 @@
 [Code 分析](code.md)、Repository / Component 识别、Diff / Impact 与 View。
 工程 Component 的识别与质量规则由 RepoKit 结合仓库上下文判断，不进入共享图内核。
 
-同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。RepoKit 通过 Cypher 选择层级与关系，
+同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。RepoKit 直接读取原生依赖投影，
 用文件两端各自的归属构建 [Component Graph](repository.md#component-graph)。[代码图浏览](view.md) 可在这些视角间切换。
 
 普通仓库和 monorepo 共用同一条依赖链路。Symbol 的跨文件关系投影为 Document 依赖，
@@ -40,11 +40,11 @@ RepoKit 通过共享 [`compforge/codegraph`](https://github.com/compforge/codegr
 Go package 关系和测试候选仍由 RepoKit 负责。
 
 diff 的共享 Builder 显式采用 AnalysisAdmission 的实体粒度，保留核心声明及 dependency bridges，
-按需发布节点；仓库捕获层已确定的材料范围保持不变，包括显式测试候选。view 继续使用完整图。
+按需发布节点；仓库捕获层已确定的材料范围保持不变，包括显式测试候选。view 默认以 O1 发布同样粒度的符号与依赖，可显式选择 O0 或 O2。
 省略的局部变量仍参与语言绑定，修改行由保留的所属声明覆盖；无法定位时使用文件级保守种子。
 `MaxNodes` 和 `MaxRelations` 约束共享图的发布规模。控制流、到达定义和类型收窄单独消耗 `FlowSteps`。
-RepoKit 对每个版本的源码图默认提供 800 万步，覆盖影响分析和完整仓库构图。`GraphFromSource` 的调用方可以通过
-`CodeGraph.Analysis.FlowSteps` 指定其他上限。调整节点或关系数量不会改变这项预算。
+影响分析和 `GraphFromSource` 的默认控制流预算为 800 万步。仓库浏览为所有级别使用同一套有限的资源策略，独立于影响分析。
+SDK 调用方可以用 `CodeGraph.Resources.Analysis` 设置分析上限。`view` 用户按阅读目的选择[分析深度与覆盖范围](view.md#分析深度与覆盖范围)。
 
 ## 概念
 
@@ -115,7 +115,7 @@ Go 的 `_test.go` 分组属于语言编译语义，与调用方是否将它作�
 
 Facts 保存完整单文件材料，探索过程中不构图。before / after 共享有界 Extractor，
 各自的 Builder 依据该版本的材料与上下文重新绑定，目标删除或配置变化不会复用旧关系。
-声明及原始关系直接取自共享 Graph。文件级影响分析按需通过 Cypher 查询 Document 依赖，同一快照复用查询索引。
+声明及原始关系直接取自共享 Graph。文件级影响分析从 DocumentDependencies 读取依赖，依据原始关系 ID 还原每条路径的证据和置信度。
 
 Go 模块根和有路径、配置依据的 Python / JS / TS 模块目标分别进入 `Components` 和 `Imports`；
 Python 祖先初始化文件仍是加载依赖，只有模块目标参与符号绑定。

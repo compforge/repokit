@@ -3,15 +3,18 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
+	"github.com/compforge/repokit/toolkit/go/errs"
 	"github.com/spf13/cobra"
 )
 
@@ -19,6 +22,8 @@ func newViewCommand(opts *cmdutil.Options) *cobra.Command {
 	var addr, code, category, environment string
 	var maxDocuments, limit int
 	var diagnostics bool
+	var level string
+	var view repokit.ViewOptions
 	command := &cobra.Command{
 		Use: "view", Short: "Browse the working tree code graph or report diagnostics",
 		Long: `Capture tracked and non-ignored working-tree files and build the code graph.
@@ -27,7 +32,9 @@ With --diagnostics, print one report and exit without starting a server.
 Counts cover the full selected graph. Samples omit the dynamic category unless filtered by code or category.
 --timeout bounds each build. The web server runs until interrupted.`,
 		Example: `  repocli view
-  repocli view --diagnostics
+  repocli view --component api --component lib
+  repocli view --level O0
+  repocli view --diagnostics --level O2 --workers 2
   repocli view --typescript-environment /tmp/typescript-environment.json
   repocli view --diagnostics --category unknown --limit 10
   repocli view --diagnostics --code unresolved_import --limit 10 --json`,
@@ -38,6 +45,15 @@ Counts cover the full selected graph. Samples omit the dynamic category unless f
 			}
 			if maxDocuments <= 0 {
 				return fmt.Errorf("--max-documents must be positive")
+			}
+			view.Level = cg.AnalysisLevel(strings.ToUpper(level))
+			switch view.Level {
+			case cg.O0, cg.O1, cg.O2:
+			default:
+				return fmt.Errorf("--level must be O0, O1 or O2")
+			}
+			if view.Workers < 0 {
+				return fmt.Errorf("--workers must be nonnegative")
 			}
 			if !diagnostics {
 				if opts.JSON || cmd.Flags().Changed("code") || cmd.Flags().Changed("category") || cmd.Flags().Changed("limit") {
@@ -57,22 +73,22 @@ Counts cover the full selected graph. Samples omit the dynamic category unless f
 			return nil
 		},
 		RunE: func(command *cobra.Command, _ []string) error {
-			var session repokit.ViewSession
+			session := repokit.ViewSession{Options: view, DisableTypeScriptDiscovery: environment == "off"}
 			load := func(ctx context.Context) (*repokit.GraphSnapshot, error) {
 				buildCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 				defer cancel()
-				if environment == "off" {
-					return repokit.Graph(buildCtx, repokit.InputRequest{Repository: opts.Repository}, maxDocuments)
-				}
-				if environment != "" {
+				if environment != "" && environment != "off" {
 					env, err := readTypeScriptEnvironment(environment)
 					if err != nil {
 						return nil, fmt.Errorf("load TypeScript environment %q: %w", environment, err)
 					}
-					explicit := repokit.ViewSession{TypeScript: env}
-					return explicit.Graph(buildCtx, opts.Repository, maxDocuments)
+					session.TypeScript = env
 				}
-				return session.Graph(buildCtx, opts.Repository, maxDocuments)
+				graph, err := session.Graph(buildCtx, opts.Repository, maxDocuments)
+				if errors.Is(err, cg.ErrBuildBudget) {
+					return nil, viewBudgetError(view.Level, opts.Repository, err)
+				}
+				return graph, err
 			}
 			if diagnostics {
 				g, err := load(command.Context())
@@ -92,7 +108,10 @@ Counts cover the full selected graph. Samples omit the dynamic category unless f
 	}
 	command.Flags().StringVar(&addr, "addr", "127.0.0.1:5484", "loopback listen address (port 0 chooses a free port)")
 	command.Flags().StringVar(&environment, "typescript-environment", "", "CodeGraph environment JSON file, or off to disable automatic local dependency discovery")
-	command.Flags().IntVar(&maxDocuments, "max-documents", 2000, "maximum text documents to analyze")
+	command.Flags().StringSliceVar(&view.Components, "component", nil, "component root relative to checkout (repeat to analyze several together)")
+	command.Flags().StringVar(&level, "level", "O1", "analysis depth: O0 declarations, O1 cross-file dependencies, O2 all supported uses")
+	command.Flags().IntVar(&view.Workers, "workers", 0, "parallel document extractions (0 selects up to 4)")
+	command.Flags().IntVar(&maxDocuments, "max-documents", 10000, "maximum text documents to analyze")
 	command.Flags().BoolVar(&diagnostics, "diagnostics", false, "print one graph diagnostic report and exit (supports --json)")
 	command.Flags().StringVar(&code, "code", "", "filter --diagnostics details by exact code, e.g. dynamic_call")
 	command.Flags().StringVar(&category, "category", "", "filter --diagnostics by internal, external, environment, dynamic, unsupported or unknown")
@@ -124,4 +143,15 @@ func readTypeScriptEnvironment(path string) (*tsgo.Environment, error) {
 		return nil, fmt.Errorf("expected declarations and project.files from CodeGraph --environment")
 	}
 	return &env, nil
+}
+
+func viewBudgetError(level cg.AnalysisLevel, repository string, cause error) error {
+	hint := "Select component roots with --component or fewer documents with --max-documents."
+	switch level {
+	case cg.O2:
+		hint = "Try --level O1 for cross-file dependencies or narrow the scope with --component."
+	case cg.O1:
+		hint = "Try --level O0 for declarations or narrow the scope with --component."
+	}
+	return &errs.Error{Code: "graph.failed", Op: "graph", Subject: repository, Message: "Graph exceeds the analysis budget.", Hint: hint, Cause: cause}
 }

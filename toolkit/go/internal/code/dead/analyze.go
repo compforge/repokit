@@ -23,7 +23,7 @@ func Analyze(ctx context.Context, req Request) (Report, error) {
 		return Report{}, err
 	}
 	build := func(c *analysis.CapturedSnapshot) (*analysis.GraphSnapshot, error) {
-		return c.Graph(ctx, max(1, len(c.Contents.Files)), shared.Options{MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations})
+		return c.Graph(ctx, max(1, len(c.Contents.Files)), shared.Options{Resources: shared.ResourcePolicy{MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations}})
 	}
 	graph, err := build(after)
 	if err != nil {

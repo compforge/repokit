@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"container/heap"
 	"context"
-	"fmt"
 	"slices"
 	"strings"
 
@@ -232,10 +231,10 @@ func (r BuildResult) Query(ctx context.Context, entries, candidates []string, ki
 	if len(files) == 0 {
 		return r.Index.Query(ctx, entries, candidates, kinds)
 	}
-	deps, err := Dependencies(ctx, r.Graph, "document")
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return QueryResult{}, err
 	}
+	deps := r.Graph.DocumentDependencies()
 	// Rank by the original operation and confidence. A projected edge can
 	// have several proofs with different kinds and evidence strengths.
 	proofs := map[string]*Relation{}
@@ -278,18 +277,4 @@ func (r BuildResult) Query(ctx context.Context, entries, candidates []string, ki
 		}
 	}
 	return routes, nil
-}
-
-// Dependencies reads a single level from the published snapshot. The original
-// proof IDs distinguish a projected edge from a new language assertion.
-func Dependencies(ctx context.Context, g *shared.Graph, level string) ([]shared.Relation, error) {
-	rows, err := g.Query(ctx, `MATCH ()-[r:depends_on]->() WHERE r.level = $level RETURN r ORDER BY r.id`, map[string]any{"level": level})
-	if err != nil {
-		return nil, fmt.Errorf("query %s dependencies in %s: %w", level, g.Snapshot(), err)
-	}
-	edges := make([]shared.Relation, 0, len(rows))
-	for _, row := range rows {
-		edges = append(edges, row["r"].(shared.Relation))
-	}
-	return edges, nil
 }

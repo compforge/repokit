@@ -108,16 +108,24 @@ func AnalyzeImpact(ctx context.Context, req DiffRequest) (ImpactReport, error) {
 // Graph captures source bytes and builds a graph from the same version.
 // maxDocuments must be positive; omitted documents are reported as diagnostics.
 func Graph(ctx context.Context, req InputRequest, maxDocuments int) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, nil, nil)
+	result, err := analysis.CaptureGraph(ctx, req, maxDocuments, ViewOptions{Level: cg.O2}, nil, nil)
 	return result, errs.Wrap(err, "graph.failed", "graph", req.Repository)
 }
 
 // TypeScriptReport describes local declaration discovery for a working-tree graph.
 type TypeScriptReport = tsenv.Report
 
+// ViewOptions controls analysis depth and resources for the viewer.
+type ViewOptions = analysis.ViewOptions
+
+// GraphAnalysis reports depth and coverage for a published graph.
+type GraphAnalysis = analysis.GraphAnalysis
+
 // ViewSession discovers local TypeScript dependency declarations for working-tree
 // graphs and reuses unchanged library files on refresh. Its zero value is ready.
 type ViewSession struct {
+	Options                    ViewOptions
+	DisableTypeScriptDiscovery bool
 	// TypeScript overrides automatic discovery for all components.
 	TypeScript   *tsgo.Environment
 	declarations tsenv.Cache
@@ -126,7 +134,11 @@ type ViewSession struct {
 // Graph captures a fresh working tree. A snapshot declaration summary takes
 // precedence over local package discovery.
 func (v *ViewSession) Graph(ctx context.Context, repository string, maxDocuments int) (*GraphSnapshot, error) {
-	result, err := analysis.CaptureGraph(ctx, InputRequest{Repository: repository}, maxDocuments, v.TypeScript, &v.declarations)
+	cache := &v.declarations
+	if v.DisableTypeScriptDiscovery {
+		cache = nil
+	}
+	result, err := analysis.CaptureGraph(ctx, InputRequest{Repository: repository}, maxDocuments, v.Options, v.TypeScript, cache)
 	return result, errs.Wrap(err, "graph.failed", "graph", repository)
 }
 
