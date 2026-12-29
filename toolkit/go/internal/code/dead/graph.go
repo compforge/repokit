@@ -32,7 +32,6 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		d.incoming[edge.Target] = append(d.incoming[edge.Target], index)
 		switch edge.Kind {
 		case shared.Declares:
 			d.declared[edge.Target] = true
@@ -49,8 +48,11 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 				// and serialization hooks that the graph cannot prove unused.
 				d.next[edge.Source] = append(d.next[edge.Source], edge.Target)
 			}
-		case shared.InNamespace, shared.InDirectory:
 		default:
+			if edge.Kind.IsStructural() {
+				continue
+			}
+			d.incoming[edge.Target] = append(d.incoming[edge.Target], index)
 			d.next[edge.Source] = append(d.next[edge.Source], edge.Target)
 		}
 	}

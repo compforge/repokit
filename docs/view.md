@@ -267,7 +267,7 @@ All facts 使用以下默认筛选。单独选择某个层次时，默认启用�
 | 绑定 | aliases、decorates、binds_to | 玫红 |
 | 类型 | uses_type、extends、implements | 紫 |
 | 模块 | imports、exports | 青绿 |
-| 结构归属 | contains、encloses、declares、occurs_in、in_directory、in_namespace | 玫红 |
+| 结构归属 | contains、encloses、declares、occurs_in、located_in、in_namespace | 玫红 |
 | 其他 | 未归入以上类别的 relation kinds | 灰 |
 
 线型独立表达静态证据强度：exact 用实线，constrained 和 speculative用虚线。

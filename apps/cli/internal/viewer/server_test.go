@@ -80,11 +80,11 @@ func TestGraphAndSourceAPI(t *testing.T) {
 	kinds := map[shared.RelationKind]bool{}
 	for _, r := range got.Relations {
 		kinds[r.Kind] = true
-		if r.ID == "" || len(r.Evidence) == 0 || r.Confidence == "" || r.Kind != shared.InDirectory && r.Location.Path == "" {
+		if r.ID == "" || len(r.Evidence) == 0 || r.Confidence == "" || r.Kind != shared.LocatedIn && r.Location.Path == "" {
 			t.Fatalf("lost evidence: %+v", r)
 		}
 	}
-	for _, kind := range []shared.RelationKind{shared.Contains, shared.Imports, shared.Calls, shared.Extends, shared.Implements} {
+	for _, kind := range []shared.RelationKind{shared.LocatedIn, shared.Contains, shared.Imports, shared.Calls, shared.Extends, shared.Implements} {
 		if !kinds[kind] {
 			t.Fatalf("missing %s: %+v", kind, got.Relations)
 		}

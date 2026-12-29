@@ -120,7 +120,7 @@ function graphAtLevel(snapshot, level, scope) {
   if (level === "Document") {
     links = [...(snapshot.documentDependencies || []), ...relations.filter(r => r.kind === "links_to")];
   } else if (level === "Directory") {
-    links = [...(snapshot.directoryDependencies || []), ...relations.filter(r => r.kind === "in_directory")];
+    links = [...(snapshot.directoryDependencies || []), ...relations.filter(r => r.kind === "located_in")];
   } else {
     const kinds = new Set(["calls", "reads", "writes", "uses_type", "captures", "extends", "implements", "overrides", "contains", "encloses"]);
     links = relations.filter(r => kinds.has(r.kind));

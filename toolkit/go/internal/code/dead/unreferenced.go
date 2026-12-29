@@ -8,7 +8,8 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 )
 
-// +spec=`Deadcode candidates have no incoming non-structural relation, regardless of confidence`
+// +spec=Structural edges and occurrence ownership never count as incoming uses.
+// +link=repo://docs/code/dead.md#analysis-rules
 // This is an observation about the captured graph, not proof of safe deletion.
 func unreferencedDeclarations(ctx context.Context, graph *analysis.GraphSnapshot) ([]shared.Node, error) {
 	declared, used := map[string]bool{}, map[string]bool{}
@@ -16,12 +17,9 @@ func unreferencedDeclarations(ctx context.Context, graph *analysis.GraphSnapshot
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		switch edge.Kind {
-		case shared.Declares:
+		if edge.Kind == shared.Declares {
 			declared[edge.Target] = true
-		case shared.Contains, shared.Encloses, shared.InNamespace, shared.InDirectory, shared.OccursIn:
-			// Ownership and source-location edges are not uses.
-		default:
+		} else if !edge.Kind.IsStructural() && edge.Kind != shared.OccursIn {
 			used[edge.Target] = true
 		}
 	}
