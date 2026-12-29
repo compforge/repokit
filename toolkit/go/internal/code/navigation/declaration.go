@@ -48,7 +48,7 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 	if !retained && !opaque {
 		return report, nil, fmt.Errorf("file %q unavailable in selected snapshot", req.Path)
 	}
-	result, err := captured.BuildGraph(ctx, max(1, len(captured.Contents.Files)), cg.Options{Resources: cg.ResourcePolicy{MaxNodes: 250000, MaxRelations: 1000000}, Admission: cg.AnalysisAdmission()})
+	result, err := captured.BuildGraph(ctx, max(1, len(captured.Contents.Files)), cg.Options{Resources: analysis.RepositoryResources(0), Admission: cg.AnalysisAdmission()})
 	if err != nil {
 		return report, nil, err
 	}

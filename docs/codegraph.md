@@ -43,7 +43,7 @@ diff 的共享 Builder 显式采用 AnalysisAdmission 的实体粒度，保留�
 按需发布节点；仓库捕获层已确定的材料范围保持不变，包括显式测试候选。view 默认以 O1 发布同样粒度的符号与依赖，可显式选择 O0 或 O2。
 省略的局部变量仍参与语言绑定，修改行由保留的所属声明覆盖；无法定位时使用文件级保守种子。
 `MaxNodes` 和 `MaxRelations` 约束共享图的发布规模。控制流、到达定义和类型收窄单独消耗 `FlowSteps`。
-影响分析和 `GraphFromSource` 的默认控制流预算为 800 万步。仓库浏览为所有级别使用同一套有限的资源策略，独立于影响分析。
+影响分析和 `GraphFromSource` 的默认控制流预算为 800 万步。仓库浏览与声明导航（outline、callers、callees、hierarchy）共用 `RepositoryResources`，所有分析级别的控制流上限均为 6,400 万步。超限时保留错误，避免静默缩小查询范围。
 SDK 调用方可以用 `CodeGraph.Resources.Analysis` 设置分析上限。`view` 用户按阅读目的选择[分析深度与覆盖范围](view.md#分析深度与覆盖范围)。
 
 ## 概念
