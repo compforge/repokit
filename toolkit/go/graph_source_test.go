@@ -151,7 +151,7 @@ export function run(job: Job) {
 		t.Fatalf("call found=%v, flow steps=%d", found, result.Report.Analysis.FlowSteps)
 	}
 
-	opts.CodeGraph.Analysis.FlowSteps = 1
+	opts.CodeGraph.Resources.Analysis.FlowSteps = 1
 	if _, err := repokit.GraphFromSource(t.Context(), source, opts); !errors.Is(err, cg.ErrBuildBudget) {
 		t.Fatalf("explicit flow budget lost: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestGraphFromSourceBudgetReductionIsExplicit(t *testing.T) {
 	}
 	limit := len(one.Graph.Nodes())
 	source = graphMemory(map[string]string{"first.go": "package p\nfunc First(){}\n", "second.go": "package p\nfunc Second(){}\n"})
-	opts.CodeGraph.MaxNodes = limit
+	opts.CodeGraph.Resources.MaxNodes = limit
 	opts.Prioritize = []string{"second.go"}
 	if _, err := repokit.GraphFromSource(context.Background(), source, opts); !errors.Is(err, cg.ErrBuildBudget) {
 		t.Fatalf("strict budget lost: %v", err)

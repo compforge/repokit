@@ -2,24 +2,38 @@ package analysis
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
+	"slices"
 
 	shared "github.com/compforge/codegraph"
 	"github.com/compforge/codegraph/semantics/nodejs"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis/tsenv"
-	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
+
+// ViewOptions applies to each capture and refresh. The zero value selects O1.
+type ViewOptions struct {
+	Components []string
+	Level      shared.AnalysisLevel
+	Workers    int
+}
+
+// GraphAnalysis reports the selected plan, material coverage and document limit.
+type GraphAnalysis struct {
+	Components   []string             `json:"components,omitempty"`
+	Level        shared.AnalysisLevel `json:"level"`
+	Candidates   int                  `json:"candidates"`
+	MaxDocuments int                  `json:"maxDocuments"`
+}
 
 // GraphSnapshot retains the source bytes behind a published graph. The viewer
 // consumes shared graph facts directly, without the impact-specific projection.
 // +spec=`Graph nodes, relations and displayed source belong to one captured snapshot`
 type GraphSnapshot struct {
 	project.Repository
+	Analysis              GraphAnalysis         `json:"analysis"`
 	TypeScript            []tsenv.Report        `json:"typeScript,omitempty"`
 	SymbolIDs             []string              `json:"symbolIds"`
 	DocumentDependencies  []shared.Relation     `json:"documentDependencies"`
@@ -33,21 +47,36 @@ type GraphSnapshot struct {
 	Sources               map[string][]byte     `json:"-"`
 }
 
-func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, explicit *tsgo.Environment, cache *tsenv.Cache) (*GraphSnapshot, error) {
+func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view ViewOptions, explicit *tsgo.Environment, cache *tsenv.Cache) (*GraphSnapshot, error) {
 	if maxDocuments <= 0 {
 		return nil, fmt.Errorf("document limit must be positive")
+	}
+	switch view.Level {
+	case "":
+		view.Level = shared.O1
+	case shared.O0, shared.O1, shared.O2:
+	default:
+		return nil, fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", view.Level)
+	}
+	// +spec=Viewer capacity is independent of the selected plan. Exhaustion never retries on fewer documents.
+	// +link=repo://docs/view.md
+	resources := shared.ResourcePolicy{
+		Concurrency: view.Workers, MaxNodes: 2_000_000, MaxRelations: 4_000_000, MaxEvidence: 4_000_000,
+		Analysis: shared.AnalysisLimits{
+			Entities: 1_000_000, RawUses: 8_000_000, Uses: 4_000_000, Relations: 4_000_000, Evidence: 6_000_000,
+			FlowSteps: 64_000_000, TypeSteps: 16_000_000, SelectionSteps: 20_000_000,
+		},
+	}
+	if view.Workers < 0 {
+		return nil, fmt.Errorf("workers must be nonnegative")
 	}
 	captured, err := Capture(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	// Full repository graphs include source-use nodes and relations; the
-	// general-purpose CodeGraph defaults can exhaust these before binding ends.
 	return captured.graph(ctx, maxDocuments, shared.Options{
-		// Each full projection scans the published graph within the capture deadline.
-		QueryTimeout: 30 * time.Second,
-		MaxNodes:     250000, MaxRelations: 1000000, ResourceReferences: nodejs.ResourceReferences(),
-	}, explicit, cache)
+		Level: view.Level, Resources: resources, ResourceReferences: nodejs.ResourceReferences(),
+	}, view.Components, explicit, cache)
 }
 
 // Graph builds from this retained capture without selecting or rereading repository contents.
@@ -55,10 +84,10 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, expli
 // +spec=Only source material is parsed for symbols; other documents remain context and recognized manifests supply metadata.
 // +link=repo://docs/view.md
 func (captured *CapturedSnapshot) Graph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphSnapshot, error) {
-	return captured.graph(ctx, maxDocuments, opts, nil, nil)
+	return captured.graph(ctx, maxDocuments, opts, nil, nil, nil)
 }
 
-func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, opts shared.Options, explicit *tsgo.Environment, cache *tsenv.Cache) (*GraphSnapshot, error) {
+func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, opts shared.Options, roots []string, explicit *tsgo.Environment, cache *tsenv.Cache) (*GraphSnapshot, error) {
 	report, contents := captured.Report, captured.Contents
 	repo := &git.Repository{Root: report.Checkout}
 	origin, err := repo.Origin(ctx)
@@ -69,6 +98,32 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 	if err != nil {
 		return nil, err
 	}
+	// Resolve ownership against the entire layout before narrowing the visible catalog.
+	full := layout
+	roots = slices.Compact(slices.Sorted(slices.Values(roots)))
+	var selectFile func(string, []shared.Tag) bool
+	if len(roots) > 0 {
+		selected := map[string]bool{}
+		for _, root := range roots {
+			if owner := full.Owner(root); owner == nil || owner.Root != root {
+				return nil, fmt.Errorf("unknown Component %q", root)
+			}
+			selected[root] = true
+		}
+		layout.Components = nil
+		for _, c := range full.Components {
+			if selected[c.Root] {
+				layout.Components = append(layout.Components, c)
+			}
+		}
+		selectFile = func(name string, _ []shared.Tag) bool {
+			if name == project.TypeScriptDeclarationsPath {
+				return true
+			}
+			owner := full.Owner(name)
+			return owner != nil && selected[owner.Root]
+		}
+	}
 	if opts.Components == nil {
 		opts.Components = layout.GraphComponents()
 	}
@@ -77,7 +132,7 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 		opts.Components = withTypeScript(opts.Components, ".", &explicit.Declarations, &explicit.Project)
 	} else if _, ok := contents.Files[project.TypeScriptDeclarationsPath]; !ok && cache != nil && report.Input == "working_tree" {
 		var libraries map[string]*shared.TypeScriptLibrary
-		libraries, declarations, err = cache.Load(ctx, report.Checkout, layout, contents.Files)
+		libraries, declarations, err = cache.Load(ctx, report.Checkout, full, contents.Files)
 		if err != nil {
 			return nil, err
 		}
@@ -85,15 +140,7 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 			opts.Components[i].TypeScriptLibrary = libraries[c.Root]
 		}
 	}
-	// The viewer requests all direct edges at each level, bounded by the
-	// publication budget. Keep explicit lower query limits from callers.
-	if opts.MaxResultRows == 0 {
-		opts.MaxResultRows = max(opts.MaxRelations, 100000)
-	}
-	if opts.MaxResultBytes == 0 {
-		opts.MaxResultBytes = 64 << 20
-	}
-	result, err := captured.BuildGraph(ctx, maxDocuments, opts)
+	result, err := captured.buildGraph(ctx, maxDocuments, opts, selectFile)
 	if err != nil {
 		return nil, err
 	}
@@ -102,37 +149,19 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 		diagnostics = []shared.Diagnostic{}
 	}
 	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
-	rows, err := result.Graph.Query(ctx, "MATCH (s) WHERE s.level = 'symbol' RETURN s.id AS id ORDER BY s.id", nil)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		if !errors.Is(err, shared.ErrQueryBudget) && !errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("query symbol nodes: %w", err)
-		}
-		s.Diagnostics = append(s.Diagnostics, shared.Diagnostic{Code: "dependency_query_budget", Message: "symbol nodes: " + err.Error(), Subject: shared.DeclarationsSubject})
-	} else {
-		s.SymbolIDs = make([]string, 0, len(rows))
-		for _, row := range rows {
-			s.SymbolIDs = append(s.SymbolIDs, row["id"].(string))
-		}
+	level := opts.Level
+	if level == "" {
+		level = shared.O2
 	}
-	for _, q := range []struct {
-		level  string
-		target *[]shared.Relation
-	}{{"document", &s.DocumentDependencies}, {"directory", &s.DirectoryDependencies}} {
-		edges, err := codegraph.Dependencies(ctx, result.Graph, q.level)
-		if err != nil {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			if !errors.Is(err, shared.ErrQueryBudget) && !errors.Is(err, context.DeadlineExceeded) {
-				return nil, err
-			}
-			s.Diagnostics = append(s.Diagnostics, shared.Diagnostic{Code: "dependency_query_budget", Message: err.Error(), Subject: shared.RelationsSubject})
-			continue
-		}
-		*q.target = edges
+	s.Analysis = GraphAnalysis{Components: roots, Level: level, Candidates: result.Candidates, MaxDocuments: maxDocuments}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.SymbolIDs = result.Graph.SymbolIDs()
+	s.DocumentDependencies = result.Graph.DocumentDependencies()
+	s.DirectoryDependencies = result.Graph.DirectoryDependencies()
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if err := s.componentDependencies(ctx, result.Graph); err != nil {
 		return nil, err
@@ -144,11 +173,14 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 // +spec=Binary and archive materials stay in snapshot identity but are excluded before viewer document limits.
 // +link=repo://docs/view.md
 func (captured *CapturedSnapshot) BuildGraph(ctx context.Context, maxDocuments int, opts shared.Options) (*GraphResult, error) {
+	return captured.buildGraph(ctx, maxDocuments, opts, nil)
+}
+
+// +spec=Select by deepest ownership before charging the shared document and byte budgets.
+// +link=repo://docs/view.md
+func (captured *CapturedSnapshot) buildGraph(ctx context.Context, maxDocuments int, opts shared.Options, selectFile func(string, []shared.Tag) bool) (*GraphResult, error) {
 	if opts.Admission == nil {
-		opts.Admission = &shared.AdmissionPolicy{
-			ParseTags:    []shared.Tag{shared.SourceTag},
-			ExcludedTags: []shared.Tag{shared.ToolingTag, shared.DependencyTag, shared.BinaryTag, shared.ArchiveTag},
-		}
+		opts.Admission = viewerAdmission(opts.Level)
 	}
 	opts.MaxDocuments = maxDocuments
 	if opts.MaxDocumentBytes == 0 {
@@ -159,5 +191,16 @@ func (captured *CapturedSnapshot) BuildGraph(ctx context.Context, maxDocuments i
 	if err != nil {
 		return nil, err
 	}
-	return GraphFromSource(ctx, source, GraphOptions{CodeGraph: opts})
+	return GraphFromSource(ctx, source, GraphOptions{CodeGraph: opts, Select: selectFile})
+}
+
+// +spec=Keep material scope fixed. O1 attributes local initializers to their owner and retains dependency bridges.
+// +link=repo://docs/view.md
+func viewerAdmission(level shared.AnalysisLevel) *shared.AdmissionPolicy {
+	policy := &shared.AdmissionPolicy{ParseTags: []shared.Tag{shared.SourceTag}}
+	if level == shared.O1 {
+		policy = shared.AnalysisAdmission()
+	}
+	policy.ExcludedTags = []shared.Tag{shared.ToolingTag, shared.DependencyTag, shared.BinaryTag, shared.ArchiveTag}
+	return policy
 }

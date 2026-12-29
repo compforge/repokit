@@ -22,6 +22,10 @@ test("diagnostics separates dynamic diagnostics and supports document navigation
   const context = { document, fetch: () => new Promise(() => {}) };
   const app = readFileSync(join(__dirname, "static/app.js"), "utf8");
   runInNewContext(app, context);
+  const scope = {analysis: {level: "O0", candidates: 12}, documents: 10};
+  assert.equal(context.analysisSummary(scope), "O0 · Declarations only · 10/12 documents");
+  scope.analysis.level = "O1";
+  assert.match(context.analysisSummary(scope), /O1 · Cross-file dependencies/);
   const item = (code, path, category) => ({code, category, message: code, location: {path}});
   const diagnostics = [
     { ...item("dynamic_call", "a.py", "unknown"), reason: "receiver_type_unknown" },

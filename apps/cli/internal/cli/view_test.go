@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go"
+	"github.com/compforge/repokit/toolkit/go/errs"
 )
 
 func TestViewCommandHelpAndUsage(t *testing.T) {
@@ -18,7 +20,7 @@ func TestViewCommandHelpAndUsage(t *testing.T) {
 		t.Fatal(code, out.String(), stderr.String())
 	}
 	for _, flags := range [][]string{
-		{"--json"}, {"--timeout", "0s"}, {"--max-documents", "0"}, {"--addr", "0.0.0.0:5484"}, {"extra"},
+		{"--level", "O3"}, {"--workers", "-1"}, {"--json"}, {"--timeout", "0s"}, {"--max-documents", "0"}, {"--addr", "0.0.0.0:5484"}, {"extra"},
 		{"--code", "unresolved_import"}, {"--limit", "3"}, {"--category", "unknown"}, {"--diagnostics", "--category", "invalid"},
 		{"--diagnostics", "--limit", "-1"}, {"--diagnostics", "--addr", "127.0.0.1:0"},
 	} {
@@ -51,7 +53,7 @@ func TestViewDiagnostics(t *testing.T) {
 		return out.Bytes()
 	}
 	text := string(run("--code", "unresolved_import", "--limit", "1"))
-	for _, want := range []string{"captureComplete=true", "Cross-file calls: 1", "unresolved_import_binding", "Showing 1 of 2", "consumer.ts:1:"} {
+	for _, want := range []string{"Analysis O1", "documents 5/5", "captureComplete=true", "Cross-file calls: 1", "unresolved_import_binding", "Showing 1 of 2", "consumer.ts:1:"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q in %s", want, text)
 		}
@@ -61,7 +63,7 @@ func TestViewDiagnostics(t *testing.T) {
 	if err := json.Unmarshal(resultData(t, data), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
+	if report.Analysis.Level != cg.O1 || report.Analysis.Candidates != 5 || report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
 		report.Counts["unresolved_import"] != 2 || report.Counts["unresolved_import_binding"] == 0 ||
 		report.Matched != 2 || len(report.Diagnostics) != 1 ||
 		report.Diagnostics[0].Code != "unresolved_import" || report.Diagnostics[0].Location.Path != "consumer.ts" {
@@ -80,8 +82,21 @@ func TestViewDiagnostics(t *testing.T) {
 	data = run("--max-documents", "1", "--code", "unknown", "--json")
 	report = viewReport{}
 	if err := json.Unmarshal(resultData(t, data), &report); err != nil ||
-		report.Documents != 1 || report.Counts["document_limit"] == 0 || report.Matched != 0 || report.Diagnostics == nil || len(report.Diagnostics) != 0 {
+		report.Analysis.Candidates != 5 || report.Analysis.MaxDocuments != 1 || report.Documents != 1 || report.Counts["document_limit"] == 0 || report.Matched != 0 || report.Diagnostics == nil || len(report.Diagnostics) != 0 {
 		t.Fatalf("filtered report %s: %v", data, err)
+	}
+}
+
+// +case=Depth and coverage remain explicit when local TypeScript discovery is disabled.
+func TestViewAnalysisLevels(t *testing.T) {
+	root := fixture(t)
+	put(t, root, "client.ts", "import {a} from './source file'; export function f(b:boolean){ if(b) return a(); return 0 }")
+	for _, tc := range []struct{ level, want string }{{"o0", "Declarations only"}, {"O2", "Cross-file calls: 1"}} {
+		var out, stderr bytes.Buffer
+		code := Execute(t.Context(), []string{"view", "--repo", root, "--diagnostics", "--typescript-environment", "off", "--level", tc.level, "--workers", "1"}, nil, &out, &stderr)
+		if code != 0 || !strings.Contains(out.String(), "Analysis "+strings.ToUpper(tc.level)) || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), "FlowSteps") {
+			t.Fatal(code, out.String(), stderr.String())
+		}
 	}
 }
 
@@ -231,5 +246,55 @@ func TestViewTypeScriptBins(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("missing diagnostics %v: %+v", want, r.Diagnostics)
+	}
+}
+
+func TestViewBudgetGuidance(t *testing.T) {
+	for _, tc := range []struct {
+		level cg.AnalysisLevel
+		hint  string
+	}{{cg.O2, "--level O1"}, {cg.O1, "--level O0"}, {cg.O0, "--max-documents"}} {
+		err := viewBudgetError(tc.level, ".", cg.ErrBuildBudget)
+		var problem *errs.Error
+		if !errors.Is(err, cg.ErrBuildBudget) || !errors.As(err, &problem) || !strings.Contains(problem.Hint, tc.hint) {
+			t.Fatal(err)
+		}
+	}
+}
+
+// +case=Multiple selected roots share a single graph, exclude nested owners and consume a single document budget.
+// +link=repo://docs/view.md
+func TestViewComponents(t *testing.T) {
+	root := fixture(t)
+	for _, name := range []string{"app", "app/nested", "lib"} {
+		put(t, root, name+"/package.json", "{}")
+	}
+	put(t, root, "app/start.ts", "import {work} from '../lib/impl'; export function run(){return work()}")
+	put(t, root, "app/nested/other.ts", "export function excluded(){}")
+	put(t, root, "lib/impl.ts", "export function work(){return 42}")
+	run := func(flags ...string) viewReport {
+		t.Helper()
+		var out, stderr bytes.Buffer
+		args := append([]string{"view", "--repo", root, "--diagnostics", "--json", "--max-documents", "4"}, flags...)
+		if code := Execute(t.Context(), args, nil, &out, &stderr); code != 0 {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+		var report viewReport
+		if err := json.Unmarshal(resultData(t, out.Bytes()), &report); err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	both := run("--component", "lib", "--component", "app", "--component", "lib")
+	if strings.Join(both.Analysis.Components, ",") != "app,lib" || both.Analysis.Candidates != 4 || both.Documents != 4 || both.CrossFileCalls != 1 || both.Counts["document_limit"] != 0 {
+		t.Fatalf("multi-component report: %+v", both)
+	}
+	one := run("--component", "app")
+	if one.Analysis.Candidates != 2 || one.Documents != 2 || one.CrossFileCalls != 0 || one.Snapshot.Snapshot != both.Snapshot.Snapshot {
+		t.Fatalf("single-component report: %+v", one)
+	}
+	var out, stderr bytes.Buffer
+	if code := Execute(t.Context(), []string{"view", "--diagnostics", "--repo", root, "--component", "app,missing"}, nil, &out, &stderr); code == 0 || !strings.Contains(stderr.String(), "unknown Component") {
+		t.Fatal(code, out.String(), stderr.String())
 	}
 }

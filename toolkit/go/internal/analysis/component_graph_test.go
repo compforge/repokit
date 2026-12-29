@@ -64,22 +64,16 @@ func TestWorkspaceDependenciesAndUnownedFiles(t *testing.T) {
 	}
 }
 
-// +case:id=component_query_budget,expect=Keep captured facts and report a missing projection without publishing partial edges.
+// +case:id=component_query_budget,expect=Native graph projections stay complete even with a one-row query limit.
 func TestProjectionBudget(t *testing.T) {
 	graph := graphFixture(t, map[string]string{
 		"a.ts": "import {b} from './b'; export function a(){return b()}",
 		"b.ts": "import {c} from './c'; export function b(){return c()}",
 		"c.ts": "export function c(){return 1}",
 	}, cg.Options{MaxResultRows: 1})
-	if len(graph.DocumentDependencies) != 0 || len(graph.Nodes) == 0 {
-		t.Fatalf("partial query: %+v", graph.DocumentDependencies)
+	if len(graph.DocumentDependencies) != 2 || len(graph.SymbolIDs) < 3 {
+		t.Fatalf("incomplete projection: %v, %v", graph.DocumentDependencies, graph.SymbolIDs)
 	}
-	for _, d := range graph.Diagnostics {
-		if d.Code == "dependency_query_budget" && d.Subject == cg.RelationsSubject {
-			return
-		}
-	}
-	t.Fatalf("missing projection diagnostic: %+v", graph.Diagnostics)
 }
 
 // +case:id=package_entry_projection,expect=`A named import through a barrel preserves the symbol, file and directory dependencies independently of component ownership`
@@ -130,5 +124,45 @@ func TestPackageEntryProjections(t *testing.T) {
 				t.Fatalf("missing component projection: %+v", graph.ComponentDependencies)
 			}
 		})
+	}
+}
+
+// +case=An initializer contributes a cross-file dependency even though its temporary local is omitted in O1.
+// +link=repo://docs/view.md
+func TestViewerLocalInitializer(t *testing.T) {
+	files := map[string]string{
+		"lib/impl.ts": "export function work() {return 42}",
+		"app/use.ts":  "import {work} from '../lib/impl'; export function run(){const local=work();return local}",
+	}
+	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+		g := graphFixture(t, files, cg.Options{Level: level})
+		if g.Analysis.Level != level || g.Analysis.Candidates != 2 || g.Documents != 2 {
+			t.Fatalf("%s coverage: %+v", level, g.Analysis)
+		}
+		if level == cg.O0 {
+			if len(g.DocumentDependencies) > 0 || len(g.DirectoryDependencies) > 0 {
+				t.Fatal("declarations should not infer dependencies")
+			}
+			continue
+		}
+		if len(g.DocumentDependencies) != 1 || len(g.DirectoryDependencies) != 1 {
+			t.Fatalf("%s dependencies: %v", level, g.DocumentDependencies)
+		}
+		names := map[string]string{}
+		for _, node := range g.Nodes {
+			names[node.ID] = node.Name
+			if level == cg.O1 && node.Name == "local" {
+				t.Fatal("ordinary local published as an independent symbol")
+			}
+		}
+		found := false
+		for _, edge := range g.Relations {
+			if edge.Kind == cg.Calls && names[edge.Target] == "work" && (level == cg.O2 || names[edge.Source] == "run") {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("lost initializer call at %s", level)
+		}
 	}
 }

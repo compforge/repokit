@@ -20,6 +20,7 @@ import (
 // coverage diagnostics. View identity is available from Graph.Snapshot(); this
 // does not manufacture a content-capture report for a caller-owned view.
 type GraphResult struct {
+	Candidates       int
 	Graph            *shared.Graph
 	Report           shared.BuildReport
 	InputDiagnostics []shared.Diagnostic
@@ -51,8 +52,8 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		opts.CodeGraph.Admission = &shared.AdmissionPolicy{ExcludedTags: []shared.Tag{shared.DependencyTag}}
 	}
 	cgOpts := opts.CodeGraph
-	if cgOpts.Analysis.FlowSteps == 0 {
-		cgOpts.Analysis.FlowSteps = codegraph.DefaultFlowSteps
+	if cgOpts.Resources.Analysis.FlowSteps == 0 {
+		cgOpts.Resources.Analysis.FlowSteps = codegraph.DefaultFlowSteps
 	}
 	if source == nil {
 		return nil, fmt.Errorf("graph source is required")
@@ -177,7 +178,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 	for _, doc := range docs[:n] {
 		sources[doc.Path] = doc.Content
 	}
-	return &GraphResult{Graph: graph, Report: report, InputDiagnostics: diagnostics, Documents: n, Sources: sources}, nil
+	return &GraphResult{Candidates: len(files), Graph: graph, Report: report, InputDiagnostics: diagnostics, Documents: n, Sources: sources}, nil
 }
 
 // A supplied summary can cover several components or a subtree of one.

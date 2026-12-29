@@ -139,9 +139,9 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 		}
 	}
 	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{
-		Admission: req.Admission, MaxDocuments: req.MaxFiles, MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations,
-		Analysis:      shared.AnalysisLimits{FlowSteps: DefaultFlowSteps},
-		MaxResultRows: req.MaxRelations, MaxResultBytes: 64 << 20, TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences(),
+		Admission: req.Admission, MaxDocuments: req.MaxFiles, Resources: shared.ResourcePolicy{MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations,
+			Analysis: shared.AnalysisLimits{FlowSteps: DefaultFlowSteps}},
+		TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences(),
 	})
 	if err != nil {
 		return nil, err

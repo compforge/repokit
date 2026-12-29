@@ -9,15 +9,38 @@
 ```sh
 repocli view
 repocli view --repo /path/to/repo --addr 127.0.0.1:5484
-repocli view --max-documents 4000 --timeout 3m
+repocli view --level O0
+repocli view --level O2 --workers 2 --timeout 3m
 ```
 
 命令打印浏览器 URL，Ctrl+C 退出。地址限于 loopback；端口设为 0 时自动分配。
 `--timeout` 限制每次捕获和构图，不限制浏览会话时长。网页模式不接受 `--json`。
 
-Viewer 读取全图的 Symbol 列表、Document 依赖和 Directory 依赖时，每个查询最多用 30 秒，
-同时受本次构图的剩余时间限制。单项查询超出预算时，保留已发布的图，并用
-`dependency_query_budget` 标明缺失的投影。缺失的投影不能用来断定没有依赖。
+## 组件范围
+
+`repocli view --component api --component lib` 在同一张图中分析多个组件，保留所选组件之间的依赖。
+参数是相对仓库的组件根目录，可重复或用逗号分隔。重复值合并，未知根目录报错。
+按完整仓库布局中最具体的归属选材。选择 `.` 只包含根组件，独立的嵌套组件需要另选。
+省略参数时分析全仓，包括没有归属的材料。
+
+组件筛选发生在文档预算和 CodeGraph 解析之前。选中组件的清单和共享 TypeScript 声明摘要可参与分析。
+捕获身份和第三方声明发现仍使用完整工作树上下文。`data.analysis.components` 记录选择范围。
+未选择组件的源码不参与解析，图中的依赖仅能解释所选范围。
+
+## 分析深度与覆盖范围
+
+网页、刷新和一次性诊断使用同一分析级别。`--level` 可以取以下三个值。
+
+| 级别 | 用途 | 阅读结果时的边界 |
+|---|---|---|
+| O0 | 快速查看声明和目录结构 | 未解析源码依赖，不能从空的调用列表推断没有调用 |
+| O1（默认） | 阅读跨文件的符号关系 | 只保留解释依赖所需的局部绑定。普通局部初始化中的调用归到所属函数，文件内部的使用位置可能不完整 |
+| O2 | 查看全部支持的使用位置和依赖 | 运行期目标仍可能未知，分析通常需要更多时间和内存 |
+
+`--workers` 限制并行提取文档的数量。默认按可用并行度选择，最多 4 个。设为 1 可串行提取，后续全图分析仍会使用内存。
+预算耗尽时本次构图失败。可以显式改用较低级别，或用 `--max-documents` 缩小材料范围。刷新失败保留上一次成功的快照。
+
+Viewer 从 CodeGraph 的原生接口读取符号 ID、文档依赖和目录依赖。投影复用已发布的关系与证据，不受 Cypher 查询结果行数限制。
 
 ## 使用 TypeScript 第三方声明
 
@@ -81,8 +104,10 @@ repocli view --diagnostics --code unresolved_import_binding --limit 0 --json
 JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、捕获完整性和采集缺口。
 `data.documents` 是选入图的文档数，`documentPairs` 和 `directoryPairs` 统计两层直接依赖，
 `crossFileCalls` 按调用位置与目标声明的路径不同统计 calls 边。
-比较结果时先核对快照、选材预算和 `counts` 中的 `document_limit`、`graph_budget`、
-`dependency_query_budget` 等缺口。查询受限时，空的依赖投影不能证明没有依赖。
+`data.analysis` 记录 `level`、选材后的候选数量 `candidates` 和文档上限 `maxDocuments`。
+比较结果时先核对快照、级别和文档覆盖，再查看 `counts` 中的 `document_limit`、`document_byte_limit` 和 `source_unavailable`。
+候选数在读取内容前统计，读入后识别为二进制或非 UTF-8 的材料也可能被排除。
+
 
 `graphDiagnostics` 与 `categories.dynamic` 相加等于图诊断总数。
 `dynamicCalls` 统计所有 `code=dynamic_call` 的记录，包含其他分类下的调用。
@@ -136,7 +161,7 @@ Repository 页展示组件布局。选择 Explore component dependencies 查看[
 - Symbols 展示声明关系。All facts 还可查看使用位置、绑定和跨层结构，并按选中的节点类别聚合。
 
 从组件查看目录时，仅列出该组件拥有的目录。从目录查看文件时，范围覆盖其子树。从文件可直接查看其中的声明。
-点击范围标签可回到全仓同层视图。某一层查询超出预算时，Diagnostics 会记录缺口，其他可用层仍可浏览。
+点击范围标签可回到全仓同层视图。切换层级使用同一份已发布的图。
 
 ### graph：围绕画布组织阅读流程
 
@@ -311,8 +336,8 @@ RepoKit 在文档预算检查前按标签排除 tooling、dependency、binary �
 Git 内容快照仍按原有规则捕获这些文件。其他隐藏目录与普通说明文件仍按普通材料处理。
 `.dockerignore`、`.gitignore`、`.env` / `.env.*` 等常见配置由共享 config 标签标注。
 
-默认最多选择按路径排序的 2,000 份文本材料；省略计数进入图诊断。每张图最多包含 250,000 个节点和
-1,000,000 条关系；共享图的其他解析预算仍生效。捕获完整性与图的解析诊断分别展示，不能将捕获成功解释为关系完整。
+默认最多选择 10,000 份文本材料，优先保留配置和清单，其余按路径排序。单文档上限 2 MiB，总量上限 128 MiB。
+每张图最多包含 2,000,000 个节点和 4,000,000 条关系。捕获完整性与图的解析诊断分别展示，不能将捕获成功解释为关系完整。
 
 图中 Document、Directory 仍保留 NodeKind 和既有关系，物料角色通过 Tags 表达。
 

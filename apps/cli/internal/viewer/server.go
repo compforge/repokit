@@ -87,8 +87,8 @@ func Run(ctx context.Context, addr string, load Loader, out io.Writer) error {
 	s := &server{current: initial, load: load}
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
-	if _, err := fmt.Fprintf(out, "Code graph: http://%s\n%d documents · %d nodes · %d relations · %d diagnostics\nPress Ctrl+C to stop.\n",
-		listener.Addr(), initial.Documents, len(initial.Nodes), len(initial.Relations), len(initial.Diagnostics)+len(initial.Snapshot.Diagnostics)); err != nil {
+	if _, err := fmt.Fprintf(out, "Code graph: http://%s\n%s · %d/%d documents · %d nodes · %d relations · %d diagnostics\nPress Ctrl+C to stop.\n",
+		listener.Addr(), initial.Analysis.Level, initial.Documents, initial.Analysis.Candidates, len(initial.Nodes), len(initial.Relations), len(initial.Diagnostics)+len(initial.Snapshot.Diagnostics)); err != nil {
 		return err
 	}
 	stopped := make(chan struct{})

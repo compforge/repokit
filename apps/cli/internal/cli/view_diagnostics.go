@@ -14,6 +14,7 @@ import (
 )
 
 type viewReport struct {
+	Analysis         repokit.GraphAnalysis         `json:"analysis"`
 	TypeScript       []repokit.TypeScriptReport    `json:"typeScript,omitempty"`
 	Snapshot         repokit.SnapshotReport        `json:"snapshot"`
 	Documents        int                           `json:"documents"`
@@ -35,7 +36,7 @@ type viewReport struct {
 // +link=repo://docs/view.md
 func summarizeView(g *repokit.GraphSnapshot, code string, category cg.DiagnosticCategory, limit int) viewReport {
 	r := viewReport{
-		TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
+		Analysis: g.Analysis, TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
 		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
 		Categories: cg.BuildReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
@@ -93,7 +94,16 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	cmdutil.Record(out, r)
 	var text strings.Builder
 	fmt.Fprintf(&text, "%s\n%s captureComplete=%t\n", r.summary(), r.Snapshot.Snapshot, r.Snapshot.Complete)
-	fmt.Fprintf(&text, "Document pairs: %d · Directory pairs: %d · Cross-file calls: %d\n", r.DocumentPairs, r.DirectoryPairs, r.CrossFileCalls)
+	a := r.Analysis
+	fmt.Fprintf(&text, "Analysis %s · documents %d/%d (limit %d)\n", a.Level, r.Documents, a.Candidates, a.MaxDocuments)
+	if len(a.Components) > 0 {
+		fmt.Fprintf(&text, "Components %s\n", strings.Join(a.Components, ", "))
+	}
+	if a.Level == cg.O0 {
+		fmt.Fprintln(&text, "Declarations only. Dependency analysis was not requested.")
+	} else {
+		fmt.Fprintf(&text, "Document pairs: %d · Directory pairs: %d · Cross-file calls: %d\n", r.DocumentPairs, r.DirectoryPairs, r.CrossFileCalls)
+	}
 	for _, t := range r.TypeScript {
 		if t.Skipped != "" {
 			fmt.Fprintf(&text, "TypeScript %s skipped (%s)\n", t.Bin, t.Skipped)
