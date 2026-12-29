@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/alitto/pond/v2 v2.7.1
 	github.com/bluekeyes/go-gitdiff v0.8.1
-	github.com/compforge/codegraph v1.13.73-0.20261229020159-8f110caf69bc
+	github.com/compforge/codegraph v1.13.73-0.20261229105618-a9063a15206c
 	github.com/compforge/go-stdx v0.1.1-0.20261010101953-ebb567922ec3
 	github.com/compforge/quality-harness/sdks/go v0.0.0-20261105122955-dd898d2b95fc
 	github.com/go-git/go-billy/v6 v6.0.0-beta.1

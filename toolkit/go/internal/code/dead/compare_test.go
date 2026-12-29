@@ -95,6 +95,17 @@ func TestDeadcodeDiffBaselineGaps(t *testing.T) {
 	}
 }
 
+// +case=Physical placement must not keep a document or its other declarations reachable.
+// +link=repo://docs/code/dead.md#analysis-rules
+func TestPhysicalLocationIsNotAUse(t *testing.T) {
+	graph := comparisonFixture("f")
+	graph.Relations = append(graph.Relations, shared.Relation{Source: "f", Target: "doc", Kind: shared.LocatedIn})
+	index := inspectComparisonFixture(t, graph)
+	if len(index.next["f"]) != 0 || len(index.incomingUses("doc")) != 0 {
+		t.Fatal("location became a dependency", index.next, index.incomingUses("doc"))
+	}
+}
+
 func comparisonFixture(ids ...string) *analysis.GraphSnapshot {
 	graph := &analysis.GraphSnapshot{
 		Snapshot: analysis.SnapshotReport{Complete: true},

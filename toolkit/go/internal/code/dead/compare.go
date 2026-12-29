@@ -137,10 +137,6 @@ func (d *graphIndex) incomingUses(target string) []Use {
 	uses := []Use{}
 	for _, index := range d.incoming[target] {
 		edge := d.graph.Relations[index]
-		switch edge.Kind {
-		case shared.Declares, shared.Contains, shared.Encloses, shared.InNamespace, shared.InDirectory, shared.OccursIn:
-			continue
-		}
 		source := d.nodes[edge.Source]
 		location := &edge.Location
 		if location.Path == "" {

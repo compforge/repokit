@@ -109,12 +109,20 @@ func TestGraphPreservesDirectoryAndTags(t *testing.T) {
 	if !slices.Contains(manifest.Tags, cg.ManifestTag) || manifest.Manifest == nil {
 		t.Fatal(manifest)
 	}
-	found := false
+	parents := map[string]string{}
 	for _, r := range g.Relations {
-		found = found || r.Kind == cg.InDirectory && r.Source == doc.ID && r.Target == dir.ID
+		if r.Kind == cg.LocatedIn {
+			parents[r.Source] = r.Target
+		}
 	}
-	if !found {
-		t.Fatal("missing directory relationship")
+	var work string
+	for _, n := range g.Nodes {
+		if n.Kind == cg.Function && n.Name == "Work" && n.IsSymbol() && n.Location.Path == doc.Location.Path {
+			work = n.ID
+		}
+	}
+	if work == "" || parents[work] != doc.ID || parents[doc.ID] != dir.ID || parents[dir.ID] != cg.DirectoryID(".") {
+		t.Fatalf("incomplete physical hierarchy for Work: %v", parents)
 	}
 	if _, ok := g.Sources[dir.Path]; ok {
 		t.Fatal("directory invented source")

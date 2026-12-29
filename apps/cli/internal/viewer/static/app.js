@@ -21,7 +21,7 @@ const relationGroups = [
   { label: "Bindings", kinds: ["aliases", "decorates", "binds_to"], color: "#b65c86" },
   { label: "Types", kinds: ["uses_type", "extends", "implements", "overrides"], color: "#8556b8" },
   { label: "Modules", kinds: ["imports", "exports"], color: "#258476" },
-  { label: "Structure", kinds: ["contains", "encloses", "declares", "occurs_in", "in_directory", "in_namespace"], color: "#b65c86" },
+  { label: "Structure", kinds: ["contains", "encloses", "declares", "occurs_in", "located_in", "in_namespace"], color: "#b65c86" },
   { label: "Other", kinds: [], color: "#788494" },
 ];
 const enabledKinds = new Set();
@@ -632,7 +632,7 @@ function showNode(n) {
   if (n.kind === "Component") return;
   if (n.kind === "Directory") {
     panel.append(make("h3", "Captured children"));
-    for (const r of incoming.filter((r) => r.kind === "in_directory")) {
+    for (const r of incoming.filter((r) => r.kind === "located_in")) {
       const child = nodes.get(r.source);
       if (child) panel.append(button(label(child), () => focusNode(child)));
     }

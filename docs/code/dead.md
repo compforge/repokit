@@ -81,8 +81,8 @@ all its immediate callers, so an empty `lostUses` does not contradict
 ### Unreferenced (default)
 
 Declared code nodes with no incoming usage relation become candidates. Structural
-edges (`declares`, `contains`, `encloses`, `in_namespace`, `in_directory`,
-`occurs_in`) do not count as uses. Every other incoming relation counts, including
+edges (`declares`, `contains`, `encloses`, `in_namespace`, `located_in`)
+and occurrence ownership (`occurs_in`) do not count as uses. Every other incoming relation counts, including
 weak evidence and self-references. Documents, directories, packages, modules and
 namespaces are not candidates. This mode does not find unused recursive cycles or
 whole unreachable call chains.

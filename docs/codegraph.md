@@ -28,7 +28,7 @@ module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbo
 
 Impact 为每个版本保留一个反向索引 `ImpactIndex`，将声明证据与仓库解析出的导入、包成员和配置规则一起用于路径排序。
 文件种子可以经过 Document 层的 `depends_on`，再按原始关系 ID 取回操作种类、位置和置信度。
-声明种子独立查询，避免同次变更中的文件种子扩大声明的影响范围。Directory 的 `in_directory` 只描述路径归属。
+声明种子独立查询，避免同次变更中的文件种子扩大声明的影响范围。`located_in` 只描述物理归属。
 
 CodeGraph 构建并查询带证据的局部代码关系图。RepoKit 负责仓库定位、内容捕获、材料准入与仓库上下文；
 共享 CodeGraph 负责语法、声明与语言绑定事实，RepoKit 不根据名称或结构边重新推导语言规则。
@@ -51,8 +51,9 @@ SDK 调用方可以用 `CodeGraph.Resources.Analysis` 设置分析上限。`view
 CodeGraph 的 Go 前端使用 Go 标准库解析源码，Python 前端使用 Gopy 的 AST 和符号表，
 TypeScript、TSX 和 JavaScript 共用 TypeScript Go SDK。各前端提取的事实经共享 Semantic IR 和分析流水线
 生成依赖关系，图后端通过 GoGraph 提供 Cypher 查询。
-**Document** 是共享图的输入材料及节点，**Directory** 表达已接纳材料的祖先路径，通过 `in_directory`
-连接直接子项。NodeKind / RelationKind 表达实体与关系；source、documentation、resource、tooling、
+**Document** 是共享图的输入材料及节点，**Directory** 表达已接纳材料的祖先路径。
+`located_in` 从子节点指向直接物理父节点，沿 Symbol → Document → Directory → Directory 逐层查询。
+NodeKind / RelationKind 表达实体与关系；source、documentation、resource、tooling、
 generated、dependency 等物料分类使用 Tags。Language 保存 grammar，Gitlink 保存子模块 commit，
 清单元数据和格式语义独立于路径标签。
 
@@ -143,7 +144,7 @@ diff 将 changeset 和 testset 一起作为入口；未指定测试目录时使�
 diff 的 workset builder 为各自内容版本准备 manifest 图，服务依赖解析；组件识别不依赖构图。Go 模块路径来自
 Document declares Module，JS 包名来自 Document 的 manifest 属性；适配层不另行推断这两类身份。
 清单分类通过 manifest tag 表达；模块解析依据 `Manifest` 与声明关系，不受标签规则开关影响。
-共享图中的 Directory 与 in_directory 保留路径结构，影响分析的 file/symbol 投影不将其视为声明或调用。
+共享图中的 Directory 与 `located_in` 保留路径结构，影响分析的 file/symbol 投影不将其视为声明或调用。
 RepoKit 校验 Go 构建配置、跟踪 TypeScript 配置继承，并在工程识别时读取依赖与 packageManager。
 CodeGraph 没有提供的仓库行为不能通过一个 manifest 分类推断。manifest 的解析预算与源码 workset
 分开，不占用源码文件数限额。view 由实际选入的 Document 构图，省略的 go.mod 不暗中提供模块声明。
