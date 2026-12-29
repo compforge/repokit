@@ -47,6 +47,19 @@ type GraphSnapshot struct {
 	Sources               map[string][]byte     `json:"-"`
 }
 
+// RepositoryResources bounds a whole-repository graph independently of
+// analysis depth. Navigation must see the same potential callers as View.
+// +link=repo://docs/codegraph.md
+func RepositoryResources(workers int) shared.ResourcePolicy {
+	return shared.ResourcePolicy{
+		Concurrency: workers, MaxNodes: 2_000_000, MaxRelations: 4_000_000, MaxEvidence: 4_000_000,
+		Analysis: shared.AnalysisLimits{
+			Entities: 1_000_000, RawUses: 8_000_000, Uses: 4_000_000, Relations: 4_000_000, Evidence: 6_000_000,
+			FlowSteps: 64_000_000, TypeSteps: 16_000_000, SelectionSteps: 20_000_000,
+		},
+	}
+}
+
 func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view ViewOptions, explicit *tsgo.Environment, cache *tsenv.Cache) (*GraphSnapshot, error) {
 	if maxDocuments <= 0 {
 		return nil, fmt.Errorf("document limit must be positive")
@@ -58,15 +71,6 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view 
 	default:
 		return nil, fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", view.Level)
 	}
-	// +spec=Viewer capacity is independent of the selected plan. Exhaustion never retries on fewer documents.
-	// +link=repo://docs/view.md
-	resources := shared.ResourcePolicy{
-		Concurrency: view.Workers, MaxNodes: 2_000_000, MaxRelations: 4_000_000, MaxEvidence: 4_000_000,
-		Analysis: shared.AnalysisLimits{
-			Entities: 1_000_000, RawUses: 8_000_000, Uses: 4_000_000, Relations: 4_000_000, Evidence: 6_000_000,
-			FlowSteps: 64_000_000, TypeSteps: 16_000_000, SelectionSteps: 20_000_000,
-		},
-	}
 	if view.Workers < 0 {
 		return nil, fmt.Errorf("workers must be nonnegative")
 	}
@@ -75,7 +79,7 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view 
 		return nil, err
 	}
 	return captured.graph(ctx, maxDocuments, shared.Options{
-		Level: view.Level, Resources: resources, ResourceReferences: nodejs.ResourceReferences(),
+		Level: view.Level, Resources: RepositoryResources(view.Workers), ResourceReferences: nodejs.ResourceReferences(),
 	}, view.Components, explicit, cache)
 }
 

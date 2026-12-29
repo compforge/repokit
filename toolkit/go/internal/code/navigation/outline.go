@@ -91,7 +91,7 @@ func Outline(ctx context.Context, req analysis.InputRequest, target OutlineTarge
 	policy.NodeKinds = append(policy.NodeKinds, cg.Field, cg.Property, cg.Macro)
 	policy.IncludeDependencyBridges = false
 	opts := analysis.GraphOptions{CodeGraph: cg.Options{
-		Admission: policy, MaxDocuments: 100000, Resources: cg.ResourcePolicy{MaxNodes: 250000, MaxRelations: 1000000},
+		Admission: policy, MaxDocuments: 100000, Resources: analysis.RepositoryResources(0),
 		MaxDocumentBytes: 2 << 20, MaxSourceBytes: 128 << 20,
 	}}
 	if target.Line == 0 {
