@@ -197,14 +197,9 @@ func prepareGraphMaterials(ctx context.Context, source GraphSource, opts GraphOp
 	}) {
 		summary = slices.IndexFunc(docs, func(d shared.Document) bool { return d.Path == project.TypeScriptDeclarationsPath })
 		if summary >= 0 {
-			if err := json.Unmarshal(docs[summary].Content, &declarations); err != nil {
-				return nil, fmt.Errorf("decode %s: %w", project.TypeScriptDeclarationsPath, err)
-			}
-			if declarations == nil {
-				return nil, fmt.Errorf("decode %s: expected a declaration object", project.TypeScriptDeclarationsPath)
-			}
-			if declarations.Root == "" {
-				declarations.Root = "."
+			declarations, err = decodeDeclarations(docs[summary].Content)
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -230,4 +225,18 @@ func withTypeScript(components []shared.Component, root string, d *shared.TypeSc
 		out = append(out, shared.Component{Root: root, TypeScriptDeclarations: d, TypeScriptLibrary: library})
 	}
 	return out
+}
+
+func decodeDeclarations(data []byte) (*declarationSummary, error) {
+	var declarations *declarationSummary
+	if err := json.Unmarshal(data, &declarations); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", project.TypeScriptDeclarationsPath, err)
+	}
+	if declarations == nil {
+		return nil, fmt.Errorf("decode %s: expected a declaration object", project.TypeScriptDeclarationsPath)
+	}
+	if declarations.Root == "" {
+		declarations.Root = "."
+	}
+	return declarations, nil
 }

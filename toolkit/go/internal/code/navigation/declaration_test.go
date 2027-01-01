@@ -49,6 +49,9 @@ func TestCallGoals(t *testing.T) {
 			if decl.Target.Name != tc.target || decl.Snapshot.Snapshot != g.Snapshot() || !slices.Equal(g.Report().Documents, []string{"app.ts", "store.ts"}) {
 				t.Fatalf("target=%q snapshot=%s docs=%v", decl.Target.Name, g.Snapshot(), g.Report().Documents)
 			}
+			if tc.goal == cganalysis.Callees && (decl.Snapshot.ReadCount != 2 || decl.Snapshot.FileCount != 3 || !decl.Snapshot.Complete) {
+				t.Fatalf("unexpected reads: %+v", decl.Snapshot)
+			}
 			edges := g.RelationsFrom(decl.Target.ID, cg.Calls)
 			if tc.goal == cganalysis.Callers {
 				edges = g.RelationsTo(decl.Target.ID, cg.Calls)

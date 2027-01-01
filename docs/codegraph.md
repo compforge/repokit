@@ -19,9 +19,19 @@ module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbo
 绑定。即使没有显式 import，Go 同一 package 内也可能存在跨文件调用。
 
 [调用导航](code.md#从声明查调用方)与全图构建共用快照准入、Component 归属和 TypeScript 声明环境。
-RepoKit 捕获仓库快照，将准入路径和 Component 交给 `codegraph.NewSession`，按需提供同一快照的文档内容。
+RepoKit 先列出 Git 输入中的普通文件，按 `--component`、忽略规则和路径筛选候选文档，再把候选路径和
+Component 交给 `codegraph.NewSession`。除忽略规则和可选的 TypeScript 声明摘要外，文件内容按需读取。
 声明名的行和字节列转换为 `SymbolRoot` 的零基字节偏移。CodeGraph 按 O2 的 `Callers` 或 `Callees`
-目标选择需要分析的文档，RepoKit 用报告的 `SubjectID` 查询直接调用边。目标无法解析或分析中断时，命令返回错误。
+目标选择文档，RepoKit 用报告的 `SubjectID` 查询直接调用边。反查调用方时，搜索可能读取所选范围内的全部准入文档。
+
+调用导航的 `snapshot.snapshot` 使用 `catalog:sha256:` 前缀，标识路径和对应的 Git 对象 ID 或工作树文件大小、修改时间。
+它无法证明工作树全文内容相同。指定提交时固定到提交 ID，暂存区按首次枚举的对象 ID 读取并在返回前复核索引。
+工作树在一次查询内复用首次读取的字节，返回前复核文件清单及元数据，并逐字节复查读过的文件。
+发现变化时查询失败。复查无法提供原子快照，要求可重复结果时可在 Go API 中指定提交。
+
+文件清单最多容纳 100,000 条路径。`snapshot.fileCount` 记录清单内的普通文件数。
+`readCount` 和 `readBytes` 统计按路径去重后的实际读取量，包括忽略规则和声明摘要，复查不重复计数。
+读取预算默认为 10,000 个文件、合计 128 MiB、单文件 2 MiB。超大候选文档会被跳过并报告诊断。
 
 全图构建时，RepoKit 将选定的 Document 一次交给 `codegraph.Analyze`。CodeGraph 解释 `package.json`
 中的静态包入口和子路径，以及 `tsconfig.json` 中显式的 `rootDir` 和 `outDir`。

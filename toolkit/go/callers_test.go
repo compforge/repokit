@@ -54,3 +54,29 @@ func TestCallersByDeclaration(t *testing.T) {
 		t.Fatal("selected punctuation after the name")
 	}
 }
+
+// +case=The same declaration position resolves against commit, index and working-tree sources independently.
+// +link=repo://docs/codegraph.md
+func TestCallQuerySnapshots(t *testing.T) {
+	root := fixture(t)
+	set := func(name string) {
+		put(t, root, "run.go", "package main\nfunc run(){ "+name+"() }\nfunc "+name+"() {}\n")
+	}
+	set("committed")
+	git(t, root, "add", "run.go")
+	git(t, root, "commit", "-qm", "commit source")
+	set("indexed")
+	git(t, root, "add", "run.go")
+	set("working")
+	for _, tc := range []struct {
+		head   string
+		staged bool
+		want   string
+	}{{"HEAD", false, "committed"}, {"", true, "indexed"}, {"", false, "working"}} {
+		req := repokit.SymbolPosition{InputRequest: repokit.InputRequest{Repository: root, Head: tc.head, Staged: tc.staged}, Path: "run.go", Line: 2, Column: 6}
+		report, err := repokit.FindCallees(t.Context(), req)
+		if err != nil || !report.Snapshot.Complete || len(report.Callees) != 1 || report.Callees[0].Callee.Name != tc.want {
+			t.Fatalf("%s: %+v %v", tc.want, report, err)
+		}
+	}
+}

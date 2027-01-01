@@ -58,7 +58,7 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 
 ## 从声明查调用方
 
-在仓库中运行 `repocli code callers --at service.go:12:8`，把位置指向函数、方法或构造器的声明名。文件路径相对仓库根，行号和 UTF-8 字节列号从 1 起算。可先用 `rg -n --column` 定位名称。命令读取当前工作树快照，每处静态调用单列调用者、调用位置和 CodeGraph 的置信度。`--json` 额外保留声明、关系证据和分析诊断。
+在仓库中运行 `repocli code callers --at service.go:12:8`，把位置指向函数、方法或构造器的声明名。文件路径相对仓库根，行号和 UTF-8 字节列号从 1 起算。可先用 `rg -n --column` 定位名称。命令按需读取当前工作树中的文件，每处静态调用单列调用者、调用位置和 CodeGraph 的置信度。`--json` 额外保留声明、关系证据和分析诊断。
 
 在 TypeScript 中，`new Session()` 有唯一显式构造器实现时，使用 `constructor` 关键字的位置查询调用方。
 类字段 `#close = () => finish()` 中，使用 `=>` 的位置查询函数体对 `finish` 的调用。
@@ -66,7 +66,7 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 在[实例方法覆盖示例](../apps/cli/internal/cli/testdata/code/typescript/methods.ts)中，`update` 内的调用指向 `replacement`。
 `reset` 在调用前换成了新实例，因此查询 `Item.run` 的调用方只会返回 `reset`。
 
-`callers` 和 `callees` 从指定声明开始分析。`callees` 沿调用和依赖寻找目标，`callers` 可能扫描快照内所有准入文档来寻找引用。两者都保留仓库快照和输入遗漏诊断，语义诊断只覆盖此次分析涉及的文档。
+`callers` 和 `callees` 从指定声明开始分析。`callees` 沿调用和依赖寻找目标，`callers` 可能扫描快照内所有准入文档来寻找引用。可重复传入 `--component` 限制候选范围。用 `--json` 查看 `data.snapshot` 中的[文件清单和读取统计](codegraph.md)，其中 `readCount` 包括搜索时读过但未参与语义分析的文件。语义诊断只覆盖此次分析涉及的文档。
 
 调用关系只按该声明的图身份查询。接口方法可以有指向接口契约的调用边，具体实现只能获得 CodeGraph 实际解析或推断出的入边。空结果表示已分析范围内没有发现对应调用。查询范围遵循 CodeGraph 的分析材料准入规则。函数作为值传给框架时，可以有读取引用而没有直接调用。判断未引用或入口不可达的候选见 `code dead`。
 
