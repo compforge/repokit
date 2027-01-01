@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	shared "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
@@ -43,24 +42,19 @@ func newRetainedGraphSource(id string, contents git.Snapshot) (*retainedGraphSou
 
 func (s retainedGraphSource) SnapshotID() string { return s.id }
 func (s retainedGraphSource) ReadSource(ctx context.Context, name string) (string, error) {
-	doc, err := s.ReadDocument(ctx, name)
-	return string(doc.Content), err
-}
-
-func (s retainedGraphSource) ReadDocument(ctx context.Context, name string) (shared.Document, error) {
 	if err := ctx.Err(); err != nil {
-		return shared.Document{}, err
+		return "", err
 	}
 	if !fs.ValidPath(name) {
-		return shared.Document{}, fmt.Errorf("invalid snapshot path %q", name)
+		return "", fmt.Errorf("invalid snapshot path %q", name)
 	}
 	if data, ok := s.contents.Files[name]; ok {
-		return shared.Document{Path: name, Content: data}, nil
+		return string(data), nil
 	}
 	if _, ok := s.contents.Opaque[name]; ok {
-		return shared.Document{}, fmt.Errorf("%s: source exceeds capture limits", name)
+		return "", fmt.Errorf("%s: source exceeds capture limits", name)
 	}
-	return shared.Document{}, fmt.Errorf("%s: %w", name, fs.ErrNotExist)
+	return "", fmt.Errorf("%s: %w", name, fs.ErrNotExist)
 }
 
 // OpenGraphSource selects a pinned Git input or a live working directory.

@@ -3,7 +3,6 @@ package analysis
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	shared "github.com/compforge/codegraph"
 	cganalysis "github.com/compforge/codegraph/pkg/analysis"
@@ -156,48 +155,28 @@ func snapshotOptions(maxDocuments int, opts shared.Options) shared.Options {
 	return opts
 }
 
-func (s *GraphScope) navigationOptions() GraphOptions {
-	opts := snapshotOptions(max(1, len(s.Contents.Files)), shared.Options{Resources: RepositoryResources(0), Admission: shared.AnalysisAdmission()})
+func navigationOptions(count int) GraphOptions {
+	opts := snapshotOptions(max(1, count), shared.Options{Resources: RepositoryResources(0), Admission: shared.AnalysisAdmission()})
 	return GraphOptions{CodeGraph: opts}
 }
 
 func (s *GraphScope) NavigationGraph(ctx context.Context) (*GraphResult, error) {
-	return s.buildGraph(ctx, s.navigationOptions())
-}
-
-// CallSession retains the entire eligible catalog for reverse references.
-// CodeGraph decides which documents need semantic analysis for each direction.
-// +link=repo://docs/codegraph.md
-func (s *GraphScope) CallSession(ctx context.Context, path string) (*shared.Session, []shared.Diagnostic, error) {
-	source, err := newRetainedGraphSource(s.Report.Snapshot, s.Contents)
-	if err != nil {
-		return nil, nil, err
-	}
-	opts := s.navigationOptions()
-	opts.Prioritize = []string{path}
-	materials, err := prepareGraphMaterials(ctx, source, s.restrict(opts))
-	if err != nil {
-		return nil, nil, err
-	}
-	paths := make([]string, len(materials.documents))
-	for i, doc := range materials.documents {
-		paths[i] = doc.Path
-	}
-	if !slices.Contains(paths, path) {
-		return nil, materials.diagnostics, s.OmittedDocumentError(path, materials.diagnostics)
-	}
-	session, err := shared.NewSession(cganalysis.Snapshot{ID: source.SnapshotID(), Documents: paths, Components: materials.components(len(paths))}, source, materials.options)
-	return session, materials.diagnostics, err
+	return s.buildGraph(ctx, navigationOptions(len(s.Contents.Files)))
 }
 
 // OmittedDocumentError explains why a required path is absent from the admitted catalog.
 func (captured *CapturedSnapshot) OmittedDocumentError(path string, diagnostics []shared.Diagnostic) error {
+	_, opaque := captured.Contents.Opaque[path]
+	return omittedDocumentError(path, diagnostics, opaque)
+}
+
+func omittedDocumentError(path string, diagnostics []shared.Diagnostic, opaque bool) error {
 	for _, d := range diagnostics {
 		if d.Location.Path == path {
 			return fmt.Errorf("file omitted from code graph: %s", d.Message)
 		}
 	}
-	if _, opaque := captured.Contents.Opaque[path]; opaque {
+	if opaque {
 		return fmt.Errorf("file %q exceeds the snapshot file byte limit", path)
 	}
 	return fmt.Errorf("file %q omitted from code graph", path)

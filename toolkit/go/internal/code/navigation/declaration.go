@@ -51,18 +51,31 @@ func (r Position) symbolRoot(data []byte) (cganalysis.Root, error) {
 	return cganalysis.SymbolRoot(r.Path, start+r.Column-1), nil
 }
 
-func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (Declaration, *cg.Graph, error) {
-	report, scope, err := capture(ctx, req)
-	if err != nil {
-		return report, nil, err
+func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (report Declaration, graph *cg.Graph, err error) {
+	if err := req.Validate(); err != nil {
+		return Declaration{}, nil, err
 	}
-	session, diagnostics, err := scope.CallSession(ctx, req.Path)
+	input, err := analysis.OpenCallInput(ctx, req.InputRequest)
+	if err != nil {
+		return Declaration{}, nil, err
+	}
+	defer func() {
+		report.Snapshot = input.Report(err)
+		if closeErr := input.Close(); err == nil && closeErr != nil {
+			graph, err = nil, closeErr
+		}
+	}()
+	session, diagnostics, err := input.Session(ctx, req.Components, req.Path)
 	report.Diagnostics = diagnostics
 	if err != nil {
 		return report, nil, err
 	}
 	defer session.Release()
-	root, err := req.symbolRoot(scope.Contents.Files[req.Path])
+	doc, err := input.ReadDocument(ctx, req.Path)
+	if err != nil {
+		return report, nil, err
+	}
+	root, err := req.symbolRoot(doc.Content)
 	if err != nil {
 		return report, nil, err
 	}
@@ -70,6 +83,9 @@ func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (Declarat
 	report.Diagnostics = append(report.Diagnostics, result.Gaps()...)
 	if err != nil {
 		return report, nil, fmt.Errorf("resolve calls at %s:%d:%d: %w", req.Path, req.Line, req.Column, err)
+	}
+	if err := input.Verify(ctx); err != nil {
+		return report, nil, err
 	}
 	target, ok := graph.Node(result.SubjectID)
 	if !ok {

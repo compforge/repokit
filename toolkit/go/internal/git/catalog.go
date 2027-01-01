@@ -3,7 +3,6 @@ package git
 import (
 	"context"
 	"fmt"
-	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 	"io"
 	"os"
 	"path/filepath"
@@ -11,12 +10,11 @@ import (
 	"strings"
 
 	"github.com/compforge/repokit/toolkit/go/internal/diff"
+	"github.com/compforge/repokit/toolkit/go/internal/git/process"
 )
 
-// Catalog returns regular-file paths with content only where requested. Nil
-// values mean presence, never a captured source blob. Gitlinks and symlinks do
-// not become project material; inspection never opens child repositories.
-func (r *Repository) Catalog(ctx context.Context, head string, staged bool, needsContent func(string) bool, pathspecs ...string) (map[string][]byte, error) {
+// catalogEntries enumerates paths and pins Git object IDs without reading file contents.
+func (r *Repository) catalogEntries(ctx context.Context, head string, staged bool, needsContent func(string) bool, pathspecs ...string) (map[string]process.Blob, error) {
 	out, err := process.Material(r.Root).Entries(ctx, head, pathspecs...)
 	if err != nil {
 		return nil, err
@@ -69,6 +67,17 @@ func (r *Repository) Catalog(ctx context.Context, head string, staged bool, need
 			}
 			entries[name] = process.Blob{Name: name}
 		}
+	}
+	return entries, nil
+}
+
+// Catalog returns regular-file paths with content only where requested. Nil
+// values mean presence, never a captured source blob. Gitlinks and symlinks do
+// not become project material; inspection never opens child repositories.
+func (r *Repository) Catalog(ctx context.Context, head string, staged bool, needsContent func(string) bool, pathspecs ...string) (map[string][]byte, error) {
+	entries, err := r.catalogEntries(ctx, head, staged, needsContent, pathspecs...)
+	if err != nil {
+		return nil, err
 	}
 	if len(entries) > maxFiles {
 		return nil, fmt.Errorf("repository exceeds %d files", maxFiles)
