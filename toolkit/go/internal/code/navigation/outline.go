@@ -157,7 +157,7 @@ func OutlineFromGraph(ctx context.Context, graph *cg.Graph, target OutlineTarget
 	}
 	root := doc.Node
 	if target.Line != 0 {
-		node, err := declarationAt(graph, Position{Path: target.Path, Line: target.Line, Column: target.Column}, "type", typeKinds...)
+		node, err := typeAt(graph, Position{Path: target.Path, Line: target.Line, Column: target.Column})
 		if err != nil {
 			return report, err
 		}

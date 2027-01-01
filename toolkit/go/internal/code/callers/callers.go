@@ -7,6 +7,7 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/code/navigation"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 )
 
@@ -27,7 +28,7 @@ type Report struct {
 // +spec=Select by declaration name range in one snapshot. Preserve each incoming Calls edge, including its precision and call site.
 // +link=repo://docs/code.md
 func Analyze(ctx context.Context, req Request) (Report, error) {
-	decl, graph, err := navigation.Callable(ctx, req)
+	decl, graph, err := navigation.Callable(ctx, req, cganalysis.Callers)
 	report := Report{Snapshot: decl.Snapshot, Target: decl.Target, Diagnostics: decl.Diagnostics}
 	if err != nil {
 		return report, err

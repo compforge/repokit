@@ -18,6 +18,11 @@ RepoKit 根据依赖两端的文件归属计算 Component 依赖。同一 Compon
 module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbol 还要结合导出、别名和使用点
 绑定。即使没有显式 import，Go 同一 package 内也可能存在跨文件调用。
 
+[调用导航](code.md#从声明查调用方)与全图构建共用快照准入、Component 归属和 TypeScript 声明环境。
+RepoKit 捕获仓库快照，将准入路径和 Component 交给 `codegraph.NewSession`，按需提供同一快照的文档内容。
+声明名的行和字节列转换为 `SymbolRoot` 的零基字节偏移。CodeGraph 按 O2 的 `Callers` 或 `Callees`
+目标选择需要分析的文档，RepoKit 用报告的 `SubjectID` 查询直接调用边。目标无法解析或分析中断时，命令返回错误。
+
 全图构建时，RepoKit 将选定的 Document 一次交给 `codegraph.Analyze`。CodeGraph 解释 `package.json`
 中的静态包入口和子路径，以及 `tsconfig.json` 中显式的 `rootDir` 和 `outDir`。
 例如，测试导入的 `dist/work.js` 尚未生成时，可以沿输出布局定位到唯一的 `src/work.ts`。

@@ -54,7 +54,7 @@ func Hierarchy(ctx context.Context, req HierarchyRequest) (HierarchyReport, erro
 	if req.Direction == "" {
 		req.Direction = Both
 	}
-	decl, graph, err := resolve(ctx, req.Position, "type", typeKinds...)
+	decl, graph, err := resolveType(ctx, req.Position)
 	report := HierarchyReport{Declaration: decl, Direction: req.Direction}
 	if err != nil {
 		return report, err
