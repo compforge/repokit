@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newDeadCommand(opts *cmdutil.Options) *cobra.Command {
+func newDeadCommand(opts *codeOptions) *cobra.Command {
 	var head, base, mode string
 	var files, roots []string
 	var excludeTests, excludeEntrypoints bool
@@ -20,23 +20,23 @@ func newDeadCommand(opts *cmdutil.Options) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "dead",
 		Short: "Find unused declarations and deadcode affected by a diff",
-		Long: `Analyze whole-snapshot usage evidence, optionally reporting only selected files.
+		Long: `Analyze usage within the repository or selected components. --file only filters candidates.
 With --base, use changed graph nodes in both snapshots as analysis entrypoints:
 report affected historical candidates as well as declarations that became dead.
 Unreachable mode follows declared roots and reports test-only uses separately.
 Results carry reasons and risks; they are not safe-deletion verdicts.`,
 		Example: "  repocli code dead --json\n  repocli code dead --base HEAD --json\n  repocli code dead --base main --head HEAD --mode unreachable --json\n  repocli code dead --file internal/service.go --json",
 		Args:    cobra.NoArgs,
-		PreRunE: func(_ *cobra.Command, _ []string) error {
-			if opts.Timeout <= 0 {
-				return fmt.Errorf("--timeout must be positive")
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			if err := opts.validate(cmd); err != nil {
+				return err
 			}
-			return (repokit.DeadcodeRequest{InputRequest: repokit.InputRequest{Head: head, Staged: staged}, MaxNodes: maxNodes, MaxRelations: maxRelations, Base: base, Files: files, Mode: mode, Roots: roots}).Validate()
+			return (repokit.DeadcodeRequest{Components: opts.components, InputRequest: repokit.InputRequest{Head: head, Staged: staged}, MaxNodes: maxNodes, MaxRelations: maxRelations, Base: base, Files: files, Mode: mode, Roots: roots}).Validate()
 		},
 		RunE: func(command *cobra.Command, _ []string) error {
 			ctx, cancel := context.WithTimeout(command.Context(), opts.Timeout)
 			defer cancel()
-			report, err := repokit.AnalyzeDeadcode(ctx, repokit.DeadcodeRequest{InputRequest: repokit.InputRequest{Repository: opts.Repository, Head: head, Staged: staged}, MaxNodes: maxNodes, MaxRelations: maxRelations, Base: base, Files: files, Mode: mode, Roots: roots, ExcludeTests: excludeTests, ExcludeEntrypoints: excludeEntrypoints})
+			report, err := repokit.AnalyzeDeadcode(ctx, repokit.DeadcodeRequest{Components: opts.components, InputRequest: repokit.InputRequest{Repository: opts.Repository, Head: head, Staged: staged}, MaxNodes: maxNodes, MaxRelations: maxRelations, Base: base, Files: files, Mode: mode, Roots: roots, ExcludeTests: excludeTests, ExcludeEntrypoints: excludeEntrypoints})
 			if err != nil {
 				return cmdutil.ExecutionFailure(err)
 			}
@@ -70,6 +70,11 @@ func writeDead(output io.Writer, report repokit.DeadcodeReport, asJSON bool) err
 	}
 	if _, err := fmt.Fprintf(output, "Deadcode candidates: %d mode=%s scope=%s\n%s input=%s capture_complete=%t documents=%d graph_diagnostics=%d\n", len(report.Nodes), report.Mode, report.Scope.Kind, report.Snapshot.Snapshot, report.Snapshot.Input, report.Snapshot.Complete, report.Documents, len(report.Diagnostics)); err != nil {
 		return err
+	}
+	if len(report.Scope.Components) > 0 {
+		if _, err := fmt.Fprintf(output, "Components: %s (uses outside this scope are excluded)\n", strings.Join(report.Scope.Components, ", ")); err != nil {
+			return err
+		}
 	}
 	for _, node := range report.Nodes {
 		name := node.QualifiedName

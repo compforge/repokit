@@ -10,7 +10,8 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/impact"
 )
 
-// +spec=`Candidate scope never removes callers from either snapshot's graph`
+// +spec=Component roots bound both graphs. File filters only narrow the reported candidates.
+// +link=repo://docs/code/dead.md
 func Analyze(ctx context.Context, req Request) (Report, error) {
 	if err := req.Validate(); err != nil {
 		return Report{}, err
@@ -22,12 +23,16 @@ func Analyze(ctx context.Context, req Request) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	build := func(c *analysis.CapturedSnapshot) (*analysis.GraphSnapshot, error) {
+	build := func(c *analysis.GraphScope) (*analysis.GraphSnapshot, error) {
 		return c.Graph(ctx, max(1, len(c.Contents.Files)), shared.Options{Resources: shared.ResourcePolicy{MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations}})
 	}
 	graph, err := build(after)
 	if err != nil {
 		return Report{}, err
+	}
+	scope.Components = graph.Analysis.Components
+	if len(scope.Components) > 0 && scope.Kind == "repository" {
+		scope.Kind = "components"
 	}
 	current, err := inspect(ctx, graph, req)
 	if err != nil {
@@ -59,6 +64,9 @@ func Analyze(ctx context.Context, req Request) (Report, error) {
 		return false
 	})
 	for i := range report.Nodes {
+		if len(scope.Components) > 0 {
+			report.Nodes[i].Risks = append(report.Nodes[i].Risks, "component_scope")
+		}
 		if !scope.Complete {
 			report.Nodes[i].Risks = append(report.Nodes[i].Risks, "incomplete_comparison")
 		}

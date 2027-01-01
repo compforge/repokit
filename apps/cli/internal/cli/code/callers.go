@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"io"
 
-	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/spf13/cobra"
 )
 
 const callHelp = "Use the results as a guide. Static analysis may miss callers or report calls to the wrong declaration."
 
-func newCallersCommand(opts *cmdutil.Options) *cobra.Command {
+func newCallersCommand(opts *codeOptions) *cobra.Command {
 	return symbolCommand(opts, "callers", "List incoming static call sites for a declaration", callHelp, "callable", func(ctx context.Context, w io.Writer, req repokit.SymbolPosition) error {
 		report, err := repokit.FindCallers(ctx, req)
 		err = annotateCallLookup(w, req.Path, report.Diagnostics, err)

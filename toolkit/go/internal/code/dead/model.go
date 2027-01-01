@@ -35,6 +35,7 @@ type Root struct {
 
 // Scope describes candidate selection independently of captured material.
 type Scope struct {
+	Components   []string              `json:"components,omitempty"`
 	Kind         string                `json:"kind"`
 	Files        []string              `json:"files"`
 	ChangedFiles []string              `json:"changedFiles"`

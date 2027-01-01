@@ -30,7 +30,7 @@ func symbolPosition(at string) (repokit.SymbolPosition, error) {
 	return req, fmt.Errorf("--at requires a repository-relative file:line:column (one-based byte column)")
 }
 
-func symbolCommand(opts *cmdutil.Options, name, short, help, kind string, run func(context.Context, io.Writer, repokit.SymbolPosition) error) *cobra.Command {
+func symbolCommand(opts *codeOptions, name, short, help, kind string, run func(context.Context, io.Writer, repokit.SymbolPosition) error) *cobra.Command {
 	var at string
 	cmd := &cobra.Command{
 		Use:   name + " --at <file:line:column>",
@@ -42,12 +42,13 @@ func symbolCommand(opts *cmdutil.Options, name, short, help, kind string, run fu
 			if err != nil {
 				return err
 			}
-			if opts.Timeout <= 0 {
-				return fmt.Errorf("--timeout must be positive")
+			if err := opts.validate(cmd); err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), opts.Timeout)
 			defer cancel()
 			req.Repository = opts.Repository
+			req.Components = opts.components
 			return run(ctx, cmd.OutOrStdout(), req)
 		},
 	}

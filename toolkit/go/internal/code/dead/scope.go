@@ -9,7 +9,7 @@ import (
 )
 
 // +spec=`Diff entry nodes and both graphs use the exact retained comparison snapshots`
-func captureDeadcode(ctx context.Context, req Request) (before, after *analysis.CapturedSnapshot, scope Scope, renames map[string]string, err error) {
+func captureDeadcode(ctx context.Context, req Request) (before, after *analysis.GraphScope, scope Scope, renames map[string]string, err error) {
 	scope = Scope{Kind: "repository", Files: slices.Clone(req.Files), ChangedFiles: []string{}, Complete: true, Diagnostics: []analysis.Diagnostic{}}
 	if scope.Files == nil {
 		scope.Files = []string{}
@@ -17,12 +17,24 @@ func captureDeadcode(ctx context.Context, req Request) (before, after *analysis.
 	if req.Files != nil {
 		scope.Kind = "files"
 	}
+	var previous, current *analysis.CapturedSnapshot
+	var comparison analysis.DiffReport
 	if req.Base == "" {
-		after, err = analysis.Capture(ctx, req.InputRequest)
+		current, err = analysis.Capture(ctx, req.InputRequest)
 	} else {
-		var comparison analysis.DiffReport
-		comparison, before, after, err = analysis.CaptureDiffSnapshots(ctx, analysis.Request{Repository: req.Repository, Base: req.Base, Head: req.Head, Staged: req.Staged})
+		comparison, previous, current, err = analysis.CaptureDiffSnapshots(ctx, analysis.Request{Repository: req.Repository, Base: req.Base, Head: req.Head, Staged: req.Staged})
+	}
+	if err != nil {
+		return
+	}
+	after, err = current.GraphScope(ctx, req.Components)
+	if err != nil {
+		return
+	}
+	if previous != nil {
+		before, err = previous.GraphScope(ctx, req.Components)
 		if err != nil {
+			err = fmt.Errorf("before graph: %w", err)
 			return
 		}
 		scope.Kind = "diff"
@@ -32,24 +44,26 @@ func captureDeadcode(ctx context.Context, req Request) (before, after *analysis.
 		}
 		renames = map[string]string{}
 		for _, change := range comparison.Changes {
-			if change.IsRenamed {
+			inBefore := !change.IsNew && before.Contains(change.OldPath)
+			inAfter := !change.IsDeleted && after.Contains(change.NewPath)
+			if change.IsRenamed && inBefore && inAfter {
 				renames[change.OldPath] = change.NewPath
 			}
 			// Removed documents are still seeds in the before graph.
-			if !change.IsNew {
+			if inBefore {
 				scope.ChangedFiles = append(scope.ChangedFiles, change.OldPath)
 			}
-			if !change.IsDeleted {
+			if inAfter {
 				scope.ChangedFiles = append(scope.ChangedFiles, change.NewPath)
 			}
 		}
 		slices.Sort(scope.ChangedFiles)
 		scope.ChangedFiles = slices.Compact(scope.ChangedFiles)
 	}
-	if err != nil {
-		return
-	}
 	for _, file := range req.Files {
+		if err = after.CheckPath(file); err != nil {
+			return
+		}
 		if _, ok := after.Contents.Files[file]; !ok {
 			err = fmt.Errorf("candidate file %q is not a captured text document", file)
 			return

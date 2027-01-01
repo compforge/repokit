@@ -10,11 +10,11 @@ import (
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
-	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
 // An absent line and column selects a file. Otherwise both address a type name.
 type OutlineTarget struct {
+	Components   []string
 	Path         string
 	Line, Column int
 }
@@ -78,15 +78,6 @@ func Outline(ctx context.Context, req analysis.InputRequest, target OutlineTarge
 	if err := target.validate(); err != nil {
 		return OutlineReport{}, err
 	}
-	repo, err := git.Open(ctx, req.Repository)
-	if err != nil {
-		return OutlineReport{}, err
-	}
-	req.Repository = repo.Root
-	source, err := analysis.OpenGraphSource(ctx, req)
-	if err != nil {
-		return OutlineReport{}, err
-	}
 	policy := cg.AnalysisAdmission()
 	policy.NodeKinds = append(policy.NodeKinds, cg.Field, cg.Property, cg.Macro)
 	policy.IncludeDependencyBridges = false
@@ -113,7 +104,7 @@ func Outline(ctx context.Context, req analysis.InputRequest, target OutlineTarge
 				path.Dir(name) == dir && path.Ext(name) == ".go"
 		}
 	}
-	result, err := analysis.GraphFromSource(ctx, source, opts)
+	result, err := analysis.NavigationGraphFromSource(ctx, req, target.Components, target.Path, opts)
 	if err != nil {
 		return OutlineReport{}, err
 	}

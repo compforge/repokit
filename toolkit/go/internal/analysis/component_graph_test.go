@@ -20,7 +20,11 @@ func graphFixture(t *testing.T, files map[string]string, opts cg.Options) *Graph
 	for name, body := range files {
 		snap.Contents.Files[name] = []byte(body)
 	}
-	graph, err := snap.Graph(context.Background(), len(files), opts)
+	scope, err := snap.GraphScope(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	graph, err := scope.Graph(context.Background(), len(files), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

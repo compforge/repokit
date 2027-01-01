@@ -7,12 +7,11 @@ import (
 	"path"
 	"strings"
 
-	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/spf13/cobra"
 )
 
-func newOutlineCommand(opts *cmdutil.Options) *cobra.Command {
+func newOutlineCommand(opts *codeOptions) *cobra.Command {
 	var file, at string
 	cmd := &cobra.Command{
 		Use:     "outline",
@@ -28,8 +27,9 @@ func newOutlineCommand(opts *cmdutil.Options) *cobra.Command {
 				}
 				target = repokit.OutlineTarget{Path: pos.Path, Line: pos.Line, Column: pos.Column}
 			}
-			if opts.Timeout <= 0 {
-				return fmt.Errorf("--timeout must be positive")
+			target.Components = opts.components
+			if err := opts.validate(cmd); err != nil {
+				return err
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), opts.Timeout)
 			defer cancel()
