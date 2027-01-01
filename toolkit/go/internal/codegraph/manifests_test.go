@@ -87,7 +87,7 @@ func TestSourceProjectionContainsDeclarationsNotUses(t *testing.T) {
 }
 
 func TestGoModuleSemanticsDoNotDependOnTags(t *testing.T) {
-	g, _, err := shared.Build(context.Background(), "s", []shared.Document{{Path: "go.mod", Content: []byte("module example.com/app\n")}}, shared.Options{TagRules: []shared.TagRule{}})
+	g, _, err := shared.Analyze(context.Background(), "s", []shared.Document{{Path: "go.mod", Content: []byte("module example.com/app\n")}}, shared.Options{TagRules: []shared.TagRule{}})
 	if err != nil {
 		t.Fatal(err)
 	}

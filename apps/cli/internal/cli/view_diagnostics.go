@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
@@ -39,7 +40,7 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 		Analysis: g.Analysis, TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
 		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
-		Categories: cg.BuildReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
+		Categories: cganalysis.GraphReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
 		Code:       code, Category: category, Diagnostics: []viewer.Diagnostic{},
 	}
 	// A call site can belong to a module rather than a located declaration.
@@ -99,7 +100,7 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	if len(a.Components) > 0 {
 		fmt.Fprintf(&text, "Components %s\n", strings.Join(a.Components, ", "))
 	}
-	if a.Level == cg.O0 {
+	if a.Level == cganalysis.O0 {
 		fmt.Fprintln(&text, "Declarations only. Dependency analysis was not requested.")
 	} else {
 		fmt.Fprintf(&text, "Document pairs: %d · Directory pairs: %d · Cross-file calls: %d\n", r.DocumentPairs, r.DirectoryPairs, r.CrossFileCalls)

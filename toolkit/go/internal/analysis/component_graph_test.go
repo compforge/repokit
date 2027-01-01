@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/git"
 )
 
@@ -134,12 +135,12 @@ func TestViewerLocalInitializer(t *testing.T) {
 		"lib/impl.ts": "export function work() {return 42}",
 		"app/use.ts":  "import {work} from '../lib/impl'; export function run(){const local=work();return local}",
 	}
-	for _, level := range []cg.AnalysisLevel{cg.O0, cg.O1, cg.O2} {
+	for _, level := range []cganalysis.Level{cganalysis.O0, cganalysis.O1, cganalysis.O2} {
 		g := graphFixture(t, files, cg.Options{Level: level})
 		if g.Analysis.Level != level || g.Analysis.Candidates != 2 || g.Documents != 2 {
 			t.Fatalf("%s coverage: %+v", level, g.Analysis)
 		}
-		if level == cg.O0 {
+		if level == cganalysis.O0 {
 			if len(g.DocumentDependencies) > 0 || len(g.DirectoryDependencies) > 0 {
 				t.Fatal("declarations should not infer dependencies")
 			}
@@ -151,13 +152,13 @@ func TestViewerLocalInitializer(t *testing.T) {
 		names := map[string]string{}
 		for _, node := range g.Nodes {
 			names[node.ID] = node.Name
-			if level == cg.O1 && node.Name == "local" {
+			if level == cganalysis.O1 && node.Name == "local" {
 				t.Fatal("ordinary local published as an independent symbol")
 			}
 		}
 		found := false
 		for _, edge := range g.Relations {
-			if edge.Kind == cg.Calls && names[edge.Target] == "work" && (level == cg.O2 || names[edge.Source] == "run") {
+			if edge.Kind == cg.Calls && names[edge.Target] == "work" && (level == cganalysis.O2 || names[edge.Source] == "run") {
 				found = true
 			}
 		}

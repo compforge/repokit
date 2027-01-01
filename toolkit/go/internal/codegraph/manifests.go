@@ -25,7 +25,7 @@ func buildManifests(ctx context.Context, files map[string][]byte) (*shared.Graph
 	for _, name := range names {
 		docs = append(docs, shared.Document{Path: name, Content: files[name]})
 	}
-	b, err := shared.NewBuilder("manifests", shared.Options{MaxDocuments: 4000, MaxSourceBytes: 64 << 20, TagLookup: shared.SnapshotTagLookup(docs)})
+	b, err := shared.NewBatch("manifests", shared.Options{MaxDocuments: 4000, MaxSourceBytes: 64 << 20, TagLookup: shared.SnapshotTagLookup(docs)})
 	if err != nil {
 		return nil, nil, err
 	}

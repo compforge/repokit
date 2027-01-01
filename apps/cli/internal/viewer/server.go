@@ -17,6 +17,7 @@ import (
 	"time"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
@@ -38,7 +39,7 @@ func writeGraph(w http.ResponseWriter, graph *repokit.GraphSnapshot) {
 		*repokit.GraphSnapshot
 		Diagnostics []Diagnostic                  `json:"diagnostics"`
 		Categories  map[cg.DiagnosticCategory]int `json:"categories"`
-	}{graph, diagnostics, cg.BuildReport{Diagnostics: graph.Diagnostics}.DiagnosticCounts()})
+	}{graph, diagnostics, cganalysis.GraphReport{Diagnostics: graph.Diagnostics}.DiagnosticCounts()})
 }
 
 type Loader func(context.Context) (*repokit.GraphSnapshot, error)

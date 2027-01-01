@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	shared "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/semantics/nodejs"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis/tsenv"
@@ -16,16 +17,16 @@ import (
 // ViewOptions applies to each capture and refresh. The zero value selects O1.
 type ViewOptions struct {
 	Components []string
-	Level      shared.AnalysisLevel
+	Level      cganalysis.Level
 	Workers    int
 }
 
 // GraphAnalysis reports the selected plan, material coverage and document limit.
 type GraphAnalysis struct {
-	Components   []string             `json:"components,omitempty"`
-	Level        shared.AnalysisLevel `json:"level"`
-	Candidates   int                  `json:"candidates"`
-	MaxDocuments int                  `json:"maxDocuments"`
+	Components   []string         `json:"components,omitempty"`
+	Level        cganalysis.Level `json:"level"`
+	Candidates   int              `json:"candidates"`
+	MaxDocuments int              `json:"maxDocuments"`
 }
 
 // GraphSnapshot retains the source bytes behind a published graph. The viewer
@@ -66,8 +67,8 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view 
 	}
 	switch view.Level {
 	case "":
-		view.Level = shared.O1
-	case shared.O0, shared.O1, shared.O2:
+		view.Level = cganalysis.O1
+	case cganalysis.O0, cganalysis.O1, cganalysis.O2:
 	default:
 		return nil, fmt.Errorf("unknown analysis level %q (want O0, O1 or O2)", view.Level)
 	}
@@ -155,7 +156,7 @@ func (captured *CapturedSnapshot) graph(ctx context.Context, maxDocuments int, o
 	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
 	level := opts.Level
 	if level == "" {
-		level = shared.O2
+		level = cganalysis.O2
 	}
 	s.Analysis = GraphAnalysis{Components: roots, Level: level, Candidates: result.Candidates, MaxDocuments: maxDocuments}
 	if err := ctx.Err(); err != nil {
@@ -200,9 +201,9 @@ func (captured *CapturedSnapshot) buildGraph(ctx context.Context, maxDocuments i
 
 // +spec=Keep material scope fixed. O1 attributes local initializers to their owner and retains dependency bridges.
 // +link=repo://docs/view.md
-func viewerAdmission(level shared.AnalysisLevel) *shared.AdmissionPolicy {
+func viewerAdmission(level cganalysis.Level) *shared.AdmissionPolicy {
 	policy := &shared.AdmissionPolicy{ParseTags: []shared.Tag{shared.SourceTag}}
-	if level == shared.O1 {
+	if level == cganalysis.O1 {
 		policy = shared.AnalysisAdmission()
 	}
 	policy.ExcludedTags = []shared.Tag{shared.ToolingTag, shared.DependencyTag, shared.BinaryTag, shared.ArchiveTag}

@@ -210,7 +210,7 @@ func TestGraphFromSourceReportsUnavailableInputsAndCancellation(t *testing.T) {
 
 // +case:id=go_role_facts,desc=`Runtime main and init declarations can live outside main.go`,expect=`Roles use semantic entrypoint facts and reject filename-only guesses`
 func TestSourceRolesConsumeGoEntrypointFacts(t *testing.T) {
-	graph, _, err := cg.Build(context.Background(), "roles", []cg.Document{
+	graph, _, err := cg.Analyze(context.Background(), "roles", []cg.Document{
 		{Path: "cmd/run.go", Content: []byte("package main\nfunc main(){}\n")},
 		{Path: "lib/main.go", Content: []byte("package lib\nfunc Helper(){}\n")},
 		{Path: "lib/setup.go", Content: []byte("package lib\nfunc init(){}\n")},
