@@ -61,7 +61,7 @@ func TestOutlineFromGraph(t *testing.T) {
 	if len(a) != 2 || a[0].Name != "flag" || a[0].Signature != "" || a[1].Name != "first" || len(b) != 1 || b[0].Name != "second" {
 		t.Fatalf("unexpected members: %+v, %+v", a, b)
 	}
-	for _, target := range []repokit.OutlineTarget{{Path: "../nested.py"}, {Path: "nested.py", Line: 1}, {Path: "nested.py", Line: 7, Column: 13}, {Path: "absent.py"}} {
+	for _, target := range []repokit.OutlineTarget{{Path: "nested.py", Components: []string{"."}}, {Path: "../nested.py"}, {Path: "nested.py", Line: 1}, {Path: "nested.py", Line: 7, Column: 13}, {Path: "absent.py"}} {
 		if _, err := repokit.OutlineFromGraph(ctx, g, target); err == nil {
 			t.Errorf("accepted %+v", target)
 		}
@@ -115,5 +115,27 @@ func TestOutlineBindingHeaders(t *testing.T) {
 		if n := r.Entries[0]; n.Name != tc.name || n.Signature != tc.header {
 			t.Errorf("%s: got %s %q; want %s %q", tc.path, n.Name, n.Signature, tc.name, tc.header)
 		}
+	}
+}
+
+// +case=Component ownership for an outline comes from the requested revision, including Makefile-only boundaries.
+func TestOutlineComponentOwnership(t *testing.T) {
+	root := fixture(t)
+	put(t, root, "pkg/box.go", "package box\ntype Box struct{}\n")
+	git(t, root, "add", ".")
+	git(t, root, "commit", "-qm", "box")
+	put(t, root, "pkg/Makefile", "")
+	target := repokit.OutlineTarget{Components: []string{"."}, Path: "pkg/box.go"}
+	input := repokit.InputRequest{Repository: root, Head: "HEAD"}
+	if r, err := repokit.CodeOutline(t.Context(), input, target); err != nil || len(r.Entries) != 1 {
+		t.Fatalf("commit: %v %v", r, err)
+	}
+	input.Head = ""
+	if _, err := repokit.CodeOutline(t.Context(), input, target); err == nil {
+		t.Fatal("accepted nested component in working tree")
+	}
+	target.Components = []string{"pkg"}
+	if r, err := repokit.CodeOutline(t.Context(), input, target); err != nil || len(r.Entries) != 1 {
+		t.Fatalf("working tree: %v %v", r, err)
 	}
 }

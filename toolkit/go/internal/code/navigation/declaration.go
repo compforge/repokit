@@ -15,6 +15,7 @@ import (
 
 type Position struct {
 	analysis.InputRequest
+	Components   []string
 	Path         string
 	Line, Column int
 }
@@ -51,17 +52,17 @@ func (r Position) symbolRoot(data []byte) (cganalysis.Root, error) {
 }
 
 func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (Declaration, *cg.Graph, error) {
-	report, captured, err := capture(ctx, req)
+	report, scope, err := capture(ctx, req)
 	if err != nil {
 		return report, nil, err
 	}
-	session, diagnostics, err := captured.CallSession(ctx, req.Path)
+	session, diagnostics, err := scope.CallSession(ctx, req.Path)
 	report.Diagnostics = diagnostics
 	if err != nil {
 		return report, nil, err
 	}
 	defer session.Release()
-	root, err := req.symbolRoot(captured.Contents.Files[req.Path])
+	root, err := req.symbolRoot(scope.Contents.Files[req.Path])
 	if err != nil {
 		return report, nil, err
 	}
@@ -78,7 +79,7 @@ func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (Declarat
 	return report, graph, nil
 }
 
-func capture(ctx context.Context, req Position) (Declaration, *analysis.CapturedSnapshot, error) {
+func capture(ctx context.Context, req Position) (Declaration, *analysis.GraphScope, error) {
 	if err := req.Validate(); err != nil {
 		return Declaration{}, nil, err
 	}
@@ -92,21 +93,22 @@ func capture(ctx context.Context, req Position) (Declaration, *analysis.Captured
 	if !retained && !opaque {
 		return report, nil, fmt.Errorf("file %q unavailable in selected snapshot", req.Path)
 	}
-	return report, captured, nil
+	scope, err := captured.NavigationScope(req.Components, req.Path)
+	return report, scope, err
 }
 
 func resolveType(ctx context.Context, req Position) (Declaration, *cg.Graph, error) {
-	report, captured, err := capture(ctx, req)
+	report, scope, err := capture(ctx, req)
 	if err != nil {
 		return report, nil, err
 	}
-	result, err := captured.BuildGraph(ctx, max(1, len(captured.Contents.Files)), cg.Options{Resources: analysis.RepositoryResources(0), Admission: cg.AnalysisAdmission()})
+	result, err := scope.NavigationGraph(ctx)
 	if err != nil {
 		return report, nil, err
 	}
 	report.Diagnostics = append(result.InputDiagnostics, result.Report.Gaps()...)
 	if _, ok := result.Sources[req.Path]; !ok {
-		return report, nil, captured.OmittedDocumentError(req.Path, result.InputDiagnostics)
+		return report, nil, scope.OmittedDocumentError(req.Path, result.InputDiagnostics)
 	}
 	target, err := typeAt(result.Graph, req)
 	if err != nil {

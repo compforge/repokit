@@ -17,10 +17,10 @@ type DeadcodeRoot = dead.Root
 type DeadcodeScope = dead.Scope
 type DeadcodeBaseline = dead.Baseline
 
-// DeadcodeReport separates candidate scope from whole-snapshot graph evidence.
+// DeadcodeReport separates candidate scope from component-scoped graph evidence.
 type DeadcodeReport = dead.Report
 
-// AnalyzeDeadcode analyzes a full captured graph. Base selects a before/after
+// AnalyzeDeadcode analyzes the selected components or the full snapshot. Base selects a before/after
 // comparison seeded by changed documents; Files only filters returned candidates.
 // Unreachable mode uses declared roots and reports test-only reachability separately.
 // Candidates are observations with risks, never safe-deletion verdicts.

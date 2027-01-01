@@ -21,6 +21,24 @@ Code 是 RepoKit 的代码分析领域：结合仓库上下文、代码事实和
 不能只按同文件或词法嵌套判断；工程 Component 的身份和边界来自 Repository 分析。
 子能力按实际需求实现，不为规划方向预建空包或统一规则引擎。
 
+## 选择 Component
+
+`code` 的所有子命令与 `view` 共用 Component 归属规则。省略 `--component` 时沿用各命令的默认范围。
+传入相对仓库根的 Component 根目录可以限定分析材料。重复传入多个根目录时，它们在同一张图中分析。
+
+```sh
+repocli code callers --component lib --component app --at lib/api.ts:1:17
+repocli code outline --component app --file app/run.ts
+repocli code dead --component lib --component app --file lib/api.ts
+```
+
+文件归最深的 Component 所有。例如 `app/nested` 有自己的 manifest 或 Makefile 时，选择 `app` 不会纳入
+`app/nested`。`.` 只选择根 Component。未知根目录和范围外的查询目标会报错。
+只选择 `lib` 时，来自 `app` 的调用和继承关系不会出现在结果里。空结果仅对所选范围有效。
+
+Go 调用方通过 `SymbolPosition.Components`、`OutlineTarget.Components` 和 `DeadcodeRequest.Components` 指定相同的根目录。
+`OutlineFromGraph` 直接使用已有图的分析范围，需要选择 Component 时使用 `CodeOutline`。
+
 ## 先看文件结构，再定位实现
 
 ```sh

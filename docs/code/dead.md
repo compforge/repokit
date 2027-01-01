@@ -3,25 +3,33 @@
 Deadcode is a [Code analysis](../code.md) capability: it evaluates declaration usage
 and reachability using snapshot-bound graph evidence.
 
-`repocli code dead` analyzes usage evidence in complete captured repository graphs.
+`repocli code dead` analyzes usage evidence in a repository or a set of components.
 It can scan the repository, inspect selected documents, or follow a diff's graph
 nodes to declarations whose usefulness may have changed. It does not delete code.
 
 ## Repository and document scope
 
+Repeat `--component` to analyze selected component roots together. The deepest
+component owns each path, so a nested component needs its own selection.
+A scoped report lists the roots in `scope.components` and marks candidates with
+`component_scope`. Callers outside those components cannot supply evidence.
+For `--base`, the requested roots must exist in both revisions. Each revision
+resolves ownership using its own manifests and Makefiles.
+
 ```sh
+repocli code dead --component app --component lib --file lib/api.ts --json
 repocli code dead --head HEAD --exclude-tests --exclude-entrypoints --json
 repocli code dead --file internal/service.go --file internal/worker.go --json
 ```
 
 `--file` selects exact snapshot-relative candidate paths. Each occurrence is one
-literal path, including commas; repeat the flag to select multiple files. An empty
-argument is invalid. A caller outside those files still counts. A caller's local graph can supply this file set through the Go
-API's `DeadcodeRequest.Files`; the analysis still builds the complete snapshot
-graph. Nil `Files` selects the repository; an explicitly empty slice selects no
-candidates. Missing or invalid paths fail instead of silently widening scope.
+literal path, including commas. Repeat the flag to select multiple files. An empty
+argument is invalid. A caller outside those files still counts if its component is
+in scope. Go callers use `DeadcodeRequest.Files` to select candidates. Nil `Files`
+selects all in-scope files. An explicitly empty slice selects no candidates.
+Missing, invalid and out-of-scope paths fail the request.
 
-All captured text documents participate as graph material, with the normal source
+All in-scope captured text documents participate as graph material, with the normal source
 and tooling admission policy. Tests remain available as usage evidence. There is
 no viewer document-count truncation or impact workset selection. Capture and graph
 budgets still apply; a failed build produces no candidate report. For larger graphs:
@@ -45,8 +53,8 @@ repocli code dead --base main --head HEAD --mode unreachable --json
 `diff`. Nodes located in changed documents seed dependency traversal in **both**
 graphs. Before edges preserve removed calls; after edges preserve newly introduced
 dependencies. Candidate declarations can therefore be in unchanged files far from
-the edited caller. Their incoming-use evidence is checked against the complete
-graph, not just this traversal's selected nodes.
+the edited caller. Their incoming-use evidence is checked against the full
+graph within the selected scope.
 
 The report includes affected historical candidates for opportunistic cleanup,
 but separates them from consequences of this change:

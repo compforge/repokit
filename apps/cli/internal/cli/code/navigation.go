@@ -14,7 +14,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func newCalleesCommand(opts *cmdutil.Options) *cobra.Command {
+func newCalleesCommand(opts *codeOptions) *cobra.Command {
 	return symbolCommand(opts, "callees", "List direct outgoing static call sites for a declaration", callHelp, "callable", func(ctx context.Context, w io.Writer, req repokit.SymbolPosition) error {
 		report, err := repokit.FindCallees(ctx, req)
 		err = annotateCallLookup(w, req.Path, report.Diagnostics, err)
@@ -44,7 +44,7 @@ func annotateCallLookup(w io.Writer, path string, diagnostics []cg.Diagnostic, e
 	return err
 }
 
-func newHierarchyCommand(opts *cmdutil.Options) *cobra.Command {
+func newHierarchyCommand(opts *codeOptions) *cobra.Command {
 	var direction string
 	cmd := symbolCommand(opts, "hierarchy", "Show type ancestors and descendants", "Follow static extends and implements relations recursively from the selected type. Shared types are expanded once per direction. Static analysis may omit or infer relationships.", "type", func(ctx context.Context, w io.Writer, pos repokit.SymbolPosition) error {
 		dir := repokit.HierarchyDirection(direction)

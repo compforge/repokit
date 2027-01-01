@@ -11,6 +11,8 @@ import (
 // Zero budgets retain CodeGraph defaults.
 type Request struct {
 	analysis.InputRequest
+	// Components bounds graph evidence in each snapshot. Empty selects the repository.
+	Components   []string
 	MaxNodes     int
 	MaxRelations int
 	// Base compares before/after graphs and reports candidates reached from changed documents.
@@ -22,7 +24,7 @@ type Request struct {
 	// graph roots by exact node ID or unique qualified name in unreachable mode.
 	Mode  string
 	Roots []string
-	// Filters affect returned candidates only; all captured documents still enter the graph.
+	// Filters affect returned candidates only; they preserve all in-scope evidence.
 	ExcludeTests       bool
 	ExcludeEntrypoints bool
 }

@@ -24,7 +24,11 @@ func TestGraphUsesSharedTagRules(t *testing.T) {
 			".idea/notes.txt":               []byte("ordinary material under replacement rules"),
 		}},
 	}
-	g, err := captured.Graph(context.Background(), 3, shared.Options{
+	scope, err := captured.GraphScope(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := scope.Graph(context.Background(), 3, shared.Options{
 		TagRules: []shared.TagRule{{Name: shared.ToolingTag, Pattern: `^custom_tools$`}},
 	})
 	if err != nil {

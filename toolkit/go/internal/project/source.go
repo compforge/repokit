@@ -19,6 +19,11 @@ func (r Repository) GraphComponents() []shared.Component {
 	return out
 }
 
+// ComponentLayout discovers ownership from snapshot paths without loading tooling metadata.
+func ComponentLayout(files map[string][]byte) Repository {
+	return Repository{Components: discover(files)}
+}
+
 // SourceComponents discovers ownership from admitted documents without
 // inspecting tooling or installation metadata during graph budget retries.
 func SourceComponents(docs []shared.Document) []shared.Component {
@@ -26,7 +31,7 @@ func SourceComponents(docs []shared.Document) []shared.Component {
 	for _, doc := range docs {
 		files[doc.Path] = doc.Content
 	}
-	return Repository{Components: discover(files)}.GraphComponents()
+	return ComponentLayout(files).GraphComponents()
 }
 
 // TypeScriptDeclarationsPath is the snapshot's optional CodeGraph declaration summary.
