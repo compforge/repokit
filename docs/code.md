@@ -48,6 +48,8 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 在[实例方法覆盖示例](../apps/cli/internal/cli/testdata/code/typescript/methods.ts)中，`update` 内的调用指向 `replacement`。
 `reset` 在调用前换成了新实例，因此查询 `Item.run` 的调用方只会返回 `reset`。
 
+`callers` 和 `callees` 从指定声明开始分析。`callees` 沿调用和依赖寻找目标，`callers` 可能扫描快照内所有准入文档来寻找引用。两者都保留仓库快照和输入遗漏诊断，语义诊断只覆盖此次分析涉及的文档。
+
 调用关系只按该声明的图身份查询。接口方法可以有指向接口契约的调用边，具体实现只能获得 CodeGraph 实际解析或推断出的入边。空结果表示已分析范围内没有发现对应调用。查询范围遵循 CodeGraph 的分析材料准入规则。函数作为值传给框架时，可以有读取引用而没有直接调用。判断未引用或入口不可达的候选见 `code dead`。
 
 `repocli code callees --at service.go:12:8` 沿相反方向列出一跳调用。每个调用点单独一行，包含调用位置、被调用声明的位置及置信度。同一函数被调用两次会出现两行。嵌套函数体内的调用归属于对应的声明。

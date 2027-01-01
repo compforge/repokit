@@ -2,12 +2,14 @@
 package navigation
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io/fs"
 	"slices"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 )
 
@@ -30,11 +32,53 @@ type Declaration struct {
 	Diagnostics []cg.Diagnostic         `json:"diagnostics,omitempty"`
 }
 
-func Callable(ctx context.Context, req Position) (Declaration, *cg.Graph, error) {
-	return resolve(ctx, req, "callable", cg.Function, cg.Method, cg.Constructor)
+// +spec=Convert the one-based UTF-8 byte column within its own line. A column past the line cannot select another declaration.
+// +link=repo://docs/code.md
+func (r Position) symbolRoot(data []byte) (cganalysis.Root, error) {
+	start := 0
+	for range r.Line - 1 {
+		end := bytes.IndexByte(data[start:], '\n')
+		if end < 0 {
+			return cganalysis.Root{}, fmt.Errorf("line outside %s:%d", r.Path, r.Line)
+		}
+		start += end + 1
+	}
+	line, _, _ := bytes.Cut(data[start:], []byte{'\n'})
+	if r.Column > len(line) {
+		return cganalysis.Root{}, fmt.Errorf("column outside %s:%d:%d", r.Path, r.Line, r.Column)
+	}
+	return cganalysis.SymbolRoot(r.Path, start+r.Column-1), nil
 }
 
-func resolve(ctx context.Context, req Position, description string, kinds ...cg.NodeKind) (Declaration, *cg.Graph, error) {
+func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (Declaration, *cg.Graph, error) {
+	report, captured, err := capture(ctx, req)
+	if err != nil {
+		return report, nil, err
+	}
+	session, diagnostics, err := captured.CallSession(ctx, req.Path)
+	report.Diagnostics = diagnostics
+	if err != nil {
+		return report, nil, err
+	}
+	defer session.Release()
+	root, err := req.symbolRoot(captured.Contents.Files[req.Path])
+	if err != nil {
+		return report, nil, err
+	}
+	graph, result, err := session.Analyze(ctx, cganalysis.Request{Goal: goal, Roots: []cganalysis.Root{root}, Level: cganalysis.O2})
+	report.Diagnostics = append(report.Diagnostics, result.Gaps()...)
+	if err != nil {
+		return report, nil, fmt.Errorf("resolve calls at %s:%d:%d: %w", req.Path, req.Line, req.Column, err)
+	}
+	target, ok := graph.Node(result.SubjectID)
+	if !ok {
+		return report, nil, fmt.Errorf("missing callable %q in call graph", result.SubjectID)
+	}
+	report.Target = target
+	return report, graph, nil
+}
+
+func capture(ctx context.Context, req Position) (Declaration, *analysis.CapturedSnapshot, error) {
 	if err := req.Validate(); err != nil {
 		return Declaration{}, nil, err
 	}
@@ -48,23 +92,23 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 	if !retained && !opaque {
 		return report, nil, fmt.Errorf("file %q unavailable in selected snapshot", req.Path)
 	}
+	return report, captured, nil
+}
+
+func resolveType(ctx context.Context, req Position) (Declaration, *cg.Graph, error) {
+	report, captured, err := capture(ctx, req)
+	if err != nil {
+		return report, nil, err
+	}
 	result, err := captured.BuildGraph(ctx, max(1, len(captured.Contents.Files)), cg.Options{Resources: analysis.RepositoryResources(0), Admission: cg.AnalysisAdmission()})
 	if err != nil {
 		return report, nil, err
 	}
 	report.Diagnostics = append(result.InputDiagnostics, result.Report.Gaps()...)
 	if _, ok := result.Sources[req.Path]; !ok {
-		for _, d := range result.InputDiagnostics {
-			if d.Location.Path == req.Path {
-				return report, nil, fmt.Errorf("file omitted from code graph: %s", d.Message)
-			}
-		}
-		if opaque {
-			return report, nil, fmt.Errorf("file %q exceeds the snapshot file byte limit", req.Path)
-		}
-		return report, nil, fmt.Errorf("file %q omitted from code graph", req.Path)
+		return report, nil, captured.OmittedDocumentError(req.Path, result.InputDiagnostics)
 	}
-	target, err := declarationAt(result.Graph, req, description, kinds...)
+	target, err := typeAt(result.Graph, req)
 	if err != nil {
 		return report, nil, err
 	}
@@ -72,10 +116,10 @@ func resolve(ctx context.Context, req Position, description string, kinds ...cg.
 	return report, result.Graph, nil
 }
 
-func declarationAt(graph *cg.Graph, req Position, description string, kinds ...cg.NodeKind) (cg.Node, error) {
+func typeAt(graph *cg.Graph, req Position) (cg.Node, error) {
 	var target cg.Node
 	for _, n := range graph.Find(req.Path, "", "") {
-		if !slices.Contains(kinds, n.Kind) {
+		if !slices.Contains(typeKinds, n.Kind) {
 			continue
 		}
 		loc := n.NameLocation
@@ -88,7 +132,7 @@ func declarationAt(graph *cg.Graph, req Position, description string, kinds ...c
 		target = n
 	}
 	if target.ID == "" {
-		return cg.Node{}, fmt.Errorf("no indexed %s declaration name at %s:%d:%d", description, req.Path, req.Line, req.Column)
+		return cg.Node{}, fmt.Errorf("no indexed type declaration name at %s:%d:%d", req.Path, req.Line, req.Column)
 	}
 	return target, nil
 }

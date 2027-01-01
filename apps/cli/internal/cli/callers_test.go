@@ -16,7 +16,7 @@ func TestCallersLookupFailureDiagnostics(t *testing.T) {
 	put(t, root, "large.go", "package demo\nfunc Target() {}\n//"+strings.Repeat("x", 2<<20))
 	for _, tc := range []struct{ at, reason string }{
 		{"large.go:2:6", "byte limit"},
-		{"source file.ts:1:1", "no indexed callable declaration name"},
+		{"source file.ts:1:1", "no callable declaration name"},
 	} {
 		t.Run(tc.at, func(t *testing.T) {
 			var out, stderr bytes.Buffer

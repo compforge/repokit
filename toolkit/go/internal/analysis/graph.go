@@ -184,6 +184,14 @@ func (captured *CapturedSnapshot) BuildGraph(ctx context.Context, maxDocuments i
 // +spec=Select by deepest ownership before charging the shared document and byte budgets.
 // +link=repo://docs/view.md
 func (captured *CapturedSnapshot) buildGraph(ctx context.Context, maxDocuments int, opts shared.Options, selectFile func(string, []shared.Tag) bool) (*GraphResult, error) {
+	source, err := newRetainedGraphSource(captured.Report.Snapshot, captured.Contents)
+	if err != nil {
+		return nil, err
+	}
+	return GraphFromSource(ctx, source, GraphOptions{CodeGraph: snapshotOptions(maxDocuments, opts), Select: selectFile})
+}
+
+func snapshotOptions(maxDocuments int, opts shared.Options) shared.Options {
 	if opts.Admission == nil {
 		opts.Admission = viewerAdmission(opts.Level)
 	}
@@ -192,11 +200,44 @@ func (captured *CapturedSnapshot) buildGraph(ctx context.Context, maxDocuments i
 		opts.MaxDocumentBytes = 2 << 20
 	}
 	opts.MaxSourceBytes = 128 << 20
+	return opts
+}
+
+// CallSession retains the entire eligible catalog for reverse references.
+// CodeGraph decides which documents need semantic analysis for each direction.
+// +link=repo://docs/codegraph.md
+func (captured *CapturedSnapshot) CallSession(ctx context.Context, path string) (*shared.Session, []shared.Diagnostic, error) {
 	source, err := newRetainedGraphSource(captured.Report.Snapshot, captured.Contents)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return GraphFromSource(ctx, source, GraphOptions{CodeGraph: opts, Select: selectFile})
+	opts := snapshotOptions(max(1, len(captured.Contents.Files)), shared.Options{Resources: RepositoryResources(0), Admission: shared.AnalysisAdmission()})
+	materials, err := prepareGraphMaterials(ctx, source, GraphOptions{CodeGraph: opts, Prioritize: []string{path}})
+	if err != nil {
+		return nil, nil, err
+	}
+	paths := make([]string, len(materials.documents))
+	for i, doc := range materials.documents {
+		paths[i] = doc.Path
+	}
+	if !slices.Contains(paths, path) {
+		return nil, materials.diagnostics, captured.OmittedDocumentError(path, materials.diagnostics)
+	}
+	session, err := shared.NewSession(cganalysis.Snapshot{ID: source.SnapshotID(), Documents: paths, Components: materials.components(len(paths))}, source, materials.options)
+	return session, materials.diagnostics, err
+}
+
+// OmittedDocumentError explains why a required path is absent from the admitted catalog.
+func (captured *CapturedSnapshot) OmittedDocumentError(path string, diagnostics []shared.Diagnostic) error {
+	for _, d := range diagnostics {
+		if d.Location.Path == path {
+			return fmt.Errorf("file omitted from code graph: %s", d.Message)
+		}
+	}
+	if _, opaque := captured.Contents.Opaque[path]; opaque {
+		return fmt.Errorf("file %q exceeds the snapshot file byte limit", path)
+	}
+	return fmt.Errorf("file %q omitted from code graph", path)
 }
 
 // +spec=Keep material scope fixed. O1 attributes local initializers to their owner and retains dependency bridges.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 )
 
 type CalleeSite struct {
@@ -19,7 +20,7 @@ type CalleesReport struct {
 
 // +spec=Each outgoing Calls edge is one direct call site owned by the selected declaration.
 func Callees(ctx context.Context, req Position) (CalleesReport, error) {
-	decl, graph, err := Callable(ctx, req)
+	decl, graph, err := Callable(ctx, req, cganalysis.Callees)
 	report := CalleesReport{Declaration: decl}
 	if err != nil {
 		return report, err

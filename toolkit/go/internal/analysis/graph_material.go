@@ -49,6 +49,68 @@ type GraphOptions struct {
 // +spec=`Graph, sources and diagnostics share the supplied view; metadata precedes prioritized sources and every omission is reported`
 // +link=repo://docs/codegraph.md
 func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions) (*GraphResult, error) {
+	materials, err := prepareGraphMaterials(ctx, source, opts)
+	if err != nil {
+		return nil, err
+	}
+	docs, diagnostics := materials.documents, materials.diagnostics
+	cgOpts := materials.options
+	var graph *shared.Graph
+	var report cganalysis.GraphReport
+	n := len(docs)
+	for {
+		cgOpts.Components = materials.components(n)
+		graph, report, err = shared.Analyze(ctx, source.SnapshotID(), docs[:n], cgOpts)
+		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
+			break
+		}
+		n /= 2
+	}
+	if err != nil {
+		if materials.hasSummary(n) {
+			return nil, fmt.Errorf("build code graph with %s: %w", project.TypeScriptDeclarationsPath, err)
+		}
+		return nil, fmt.Errorf("build code graph: %w", err)
+	}
+	if n < len(docs) {
+		diagnostics = append(diagnostics, shared.Diagnostic{Code: "graph_budget", Subject: shared.DocumentSubject, Message: fmt.Sprintf("graph: omitted %d of %d documents; prioritized materials retained", len(docs)-n, len(docs))})
+	}
+	sources := map[string][]byte{}
+	for _, doc := range docs[:n] {
+		sources[doc.Path] = doc.Content
+	}
+	return &GraphResult{Candidates: materials.candidates, Graph: graph, Report: report, InputDiagnostics: diagnostics, Documents: n, Sources: sources}, nil
+}
+
+type declarationSummary struct {
+	Root string `json:"root"`
+	shared.TypeScriptDeclarations
+}
+
+type graphMaterials struct {
+	documents    []shared.Document
+	diagnostics  []shared.Diagnostic
+	candidates   int
+	options      shared.Options
+	summary      int
+	declarations *declarationSummary
+}
+
+func (m *graphMaterials) hasSummary(n int) bool { return m.summary >= 0 && m.summary < n }
+
+// Budget retries derive ownership from the retained prefix only.
+func (m *graphMaterials) components(n int) []shared.Component {
+	components := m.options.Components
+	if components == nil {
+		components = project.SourceComponents(m.documents[:n])
+	}
+	if m.hasSummary(n) {
+		components = withTypeScript(components, m.declarations.Root, &m.declarations.TypeScriptDeclarations, nil)
+	}
+	return components
+}
+
+func prepareGraphMaterials(ctx context.Context, source GraphSource, opts GraphOptions) (*graphMaterials, error) {
 	if opts.CodeGraph.Admission == nil {
 		opts.CodeGraph.Admission = &shared.AdmissionPolicy{ExcludedTags: []shared.Tag{shared.DependencyTag}}
 	}
@@ -126,16 +188,10 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		docs = append(docs, doc)
 		size += int64(len(data))
 	}
-	var graph *shared.Graph
-	var report cganalysis.GraphReport
-	n := len(docs)
 	// +spec=Use only admitted snapshot bytes. An explicit environment takes precedence.
 	// +link=repo://docs/codegraph.md#typescript-声明环境
 	summary := -1
-	var declarations *struct {
-		Root string `json:"root"`
-		shared.TypeScriptDeclarations
-	}
+	var declarations *declarationSummary
 	if !slices.ContainsFunc(cgOpts.Components, func(c shared.Component) bool {
 		return c.TypeScriptDeclarations != nil || c.TypeScriptLibrary != nil || c.TypeScriptProvider != nil
 	}) {
@@ -152,34 +208,8 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 			}
 		}
 	}
-	for {
-		cgOpts.Components = opts.CodeGraph.Components
-		if cgOpts.Components == nil {
-			cgOpts.Components = project.SourceComponents(docs[:n])
-		}
-		if summary >= 0 && summary < n {
-			cgOpts.Components = withTypeScript(cgOpts.Components, declarations.Root, &declarations.TypeScriptDeclarations, nil)
-		}
-		graph, report, err = shared.Analyze(ctx, source.SnapshotID(), docs[:n], cgOpts)
-		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
-			break
-		}
-		n /= 2
-	}
-	if err != nil {
-		if summary >= 0 && summary < n {
-			return nil, fmt.Errorf("build code graph with %s: %w", project.TypeScriptDeclarationsPath, err)
-		}
-		return nil, fmt.Errorf("build code graph: %w", err)
-	}
-	if n < len(docs) {
-		diagnostics = append(diagnostics, shared.Diagnostic{Code: "graph_budget", Subject: shared.DocumentSubject, Message: fmt.Sprintf("graph: omitted %d of %d documents; prioritized materials retained", len(docs)-n, len(docs))})
-	}
-	sources := map[string][]byte{}
-	for _, doc := range docs[:n] {
-		sources[doc.Path] = doc.Content
-	}
-	return &GraphResult{Candidates: len(files), Graph: graph, Report: report, InputDiagnostics: diagnostics, Documents: n, Sources: sources}, nil
+
+	return &graphMaterials{documents: docs, diagnostics: diagnostics, candidates: len(files), options: cgOpts, summary: summary, declarations: declarations}, nil
 }
 
 // A supplied summary can cover several components or a subtree of one.
