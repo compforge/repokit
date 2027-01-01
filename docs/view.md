@@ -331,7 +331,7 @@ diagnostics 汇总捕获诊断和图解析诊断，支持按路径、代码或�
 RepoKit 在文档预算检查前按标签排除 tooling、dependency、binary 和 archive。
 超过单文件捕获上限的材料在计算完整摘要时保留前 512 字节，供 CodeGraph 识别无扩展名的二进制文件。
 文件头仅用于分类，不作为源码入图。超限文本仍报告 `document_byte_limit`，同目录的脚本正常参与分析。
-同一 AdmissionPolicy 同时传给 Builder，保持选材与构图准入一致；被排除材料不占用文档预算；
+同一 AdmissionPolicy 同时传给 `codegraph.Analyze`，保持选材与构图准入一致；被排除材料不占用文档预算；
 构图还按所选快照中的 `.gitignore` 排除匹配文件，即使文件已被 Git 跟踪；嵌套规则和 `!` 例外由 Git 解释。
 Git 内容快照仍按原有规则捕获这些文件。其他隐藏目录与普通说明文件仍按普通材料处理。
 `.dockerignore`、`.gitignore`、`.env` / `.env.*` 等常见配置由共享 config 标签标注。

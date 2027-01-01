@@ -4,7 +4,9 @@
 [Code 分析](code.md)、Repository / Component 识别、Diff / Impact 与 View。
 工程 Component 的识别与质量规则由 RepoKit 结合仓库上下文判断，不进入共享图内核。
 
-同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。RepoKit 直接读取原生依赖投影，
+同一快照的 Symbol、Document、Directory 共享 CodeGraph 的构图结果。
+类型层次查询使用只读 Cypher，GoGraph 通过 `GraphReader` 访问与原生查询相同的公开投影。
+RepoKit 直接读取原生依赖投影，
 用文件两端各自的归属构建 [Component Graph](repository.md#component-graph)。[代码图浏览](view.md) 可在这些视角间切换。
 
 普通仓库和 monorepo 共用同一条依赖链路。Symbol 的跨文件关系投影为 Document 依赖，
@@ -16,7 +18,7 @@ RepoKit 根据依赖两端的文件归属计算 Component 依赖。同一 Compon
 module。import 提供跨 Document 使用的线索，具体引用到哪个 Symbol 还要结合导出、别名和使用点
 绑定。即使没有显式 import，Go 同一 package 内也可能存在跨文件调用。
 
-全图构建时，RepoKit 将选定的 Document 一次交给 CodeGraph。CodeGraph 解释 `package.json`
+全图构建时，RepoKit 将选定的 Document 一次交给 `codegraph.Analyze`。CodeGraph 解释 `package.json`
 中的静态包入口和子路径，以及 `tsconfig.json` 中显式的 `rootDir` 和 `outDir`。
 例如，测试导入的 `dist/work.js` 尚未生成时，可以沿输出布局定位到唯一的 `src/work.ts`。
 调用方在 `Options.Imports` 中按导入位置给出的目标优先，包括显式空目标。
@@ -39,7 +41,7 @@ RepoKit 通过共享 [`compforge/codegraph`](https://github.com/compforge/codegr
 源码范围、细分语义依赖。公开值模型来自 `codegraph/pkg`，影响查询保留原始 relation kind 与证据，仅投影仓库查询所需的节点身份。构图时通过 `Options.Components` 提供组件根和清单，通过 `Options.Imports` 提供导入候选；import 的探索与影响关系、配置继承、
 Go package 关系和测试候选仍由 RepoKit 负责。
 
-diff 的共享 Builder 显式采用 AnalysisAdmission 的实体粒度，保留核心声明及 dependency bridges，
+diff 通过 `codegraph.Batch` 汇集同一版本的事实，显式采用 `AnalysisAdmission` 的实体粒度，保留核心声明及 dependency bridges，
 按需发布节点；仓库捕获层已确定的材料范围保持不变，包括显式测试候选。view 默认以 O1 发布同样粒度的符号与依赖，可显式选择 O0 或 O2。
 省略的局部变量仍参与语言绑定，修改行由保留的所属声明覆盖；无法定位时使用文件级保守种子。
 `MaxNodes` 和 `MaxRelations` 约束共享图的发布规模。控制流、到达定义和类型收窄单独消耗 `FlowSteps`。
@@ -102,7 +104,7 @@ Evidence 记录各自的 basis、confidence 和可选支撑位置；仓库解析
   → 调用方加入待探索文件
   → 将预算内文件提交共享 Extractor，按队列顺序消费 Facts，解析仓库内目标
   → 按需展开确定目标、有限歧义候选和 Go package 成员，继续提交新发现的文件
-  → 将 Facts、组件和有路径或配置依据的导入候选交给共享 Builder，统一构图
+  → 将 Facts、组件和有路径或配置依据的导入候选交给 CodeGraph Batch，调用 Analyze 发布图
   → 从共享图取得声明和静态调用，组合仓库上下文关系
   → 返回共享 Graph、ImpactIndex、实际解析文件及 Diagnostic
   → 沿有目标的关系反向查询，返回候选节点的稳定置信度优先 Path
@@ -115,7 +117,7 @@ Go 的 `_test.go` 分组属于语言编译语义，与调用方是否将它作�
 ### 提取事实与绑定上下文
 
 Facts 保存完整单文件材料，探索过程中不构图。before / after 共享有界 Extractor，
-各自的 Builder 依据该版本的材料与上下文重新绑定，目标删除或配置变化不会复用旧关系。
+各自的 Batch 依据该版本的材料与上下文重新绑定，目标删除或配置变化不会复用旧关系。
 声明及原始关系直接取自共享 Graph。文件级影响分析从 DocumentDependencies 读取依赖，依据原始关系 ID 还原每条路径的证据和置信度。
 
 Go 模块根和有路径、配置依据的 Python / JS / TS 模块目标分别进入 `Components` 和 `Imports`；
@@ -129,7 +131,7 @@ Python 祖先初始化文件仍是加载依赖，只有模块目标参与符号�
 以裁剪快照代替建图边界会丢失解析依据。Changeset、Testset 和 Workset 的范围由 [impact](diff.md#comparison-and-analysis-scope) 定义，
 未选中组件的生产源码不因 import 或测试归属而自动准入。
 
-构图和查询有不同的生命周期。`NewBuilder` 接受单个版本的文件目录和构建选项，创建空图；
+构图和查询有不同的生命周期。RepoKit 的 `NewBuilder` 接受单个版本的文件目录和构建选项，创建空图；
 `Add` 接受一批入口，批量提交已知文件的提取任务，按入口和依赖队列顺序有界展开，探索结束后一次构图。随后 `Result` 提供图、声明、解析范围及缺口，
 其 `Query` 只查询这些关系，不读取源码。`Build` 是已知探索文件列表时的批量入口，使用同一个 Builder。
 构图入口没有 test dir 或 diff 参数；查询中的起点和候选是普通节点身份。
@@ -248,9 +250,9 @@ RepoKit 在调用 `ReadDirectory` 之前检查目录范围、标签与祖先忽�
 调用方需包含建图所需的清单。`IsSourceMaterial` 识别源码或清单格式，工作目录与 commit/index 视图
 使用同一套材料准入规则。
 `go.mod` 等清单作为 Document 交给 CodeGraph，模块名和关系不由 RepoKit 或调用方重新解析。
-`GraphResult` 保留 Graph、BuildReport、实际接纳的 Sources 和单独的 InputDiagnostics。
+`GraphResult` 保留 Graph、`analysis.GraphReport`、实际接纳的 Sources 和单独的 InputDiagnostics。
 图身份由 `Graph.Snapshot()` 读取，沿用调用方的快照身份。
-仓库图、代码导航和影响分析通过 `BuildReport.Gaps()` 读取按源码位置排序的诊断和分析备注，再按各自的范围筛选。
+仓库图、代码导航和影响分析通过 `GraphReport.Gaps()` 读取按源码位置排序的诊断和分析备注，再按各自的范围筛选。
 仅检查 `Diagnostics` 会遗漏 `Remarks.Missed` 中的未解析目标和 `Remarks.Analysis` 中的动态调用等记录。
 
 `RetryOnBudget` 默认关闭，严格消费者保留结构化预算错误。允许局部覆盖的调用方可显式开启，

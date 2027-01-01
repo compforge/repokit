@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/codegraph/semantics/typescript/tsgo"
 	cmdutil "github.com/compforge/repokit/apps/cli/internal/cli/command"
 	"github.com/compforge/repokit/apps/cli/internal/viewer"
@@ -46,9 +47,9 @@ Counts cover the full selected graph. Samples omit the dynamic category unless f
 			if maxDocuments <= 0 {
 				return fmt.Errorf("--max-documents must be positive")
 			}
-			view.Level = cg.AnalysisLevel(strings.ToUpper(level))
+			view.Level = cganalysis.Level(strings.ToUpper(level))
 			switch view.Level {
-			case cg.O0, cg.O1, cg.O2:
+			case cganalysis.O0, cganalysis.O1, cganalysis.O2:
 			default:
 				return fmt.Errorf("--level must be O0, O1 or O2")
 			}
@@ -64,7 +65,7 @@ Counts cover the full selected graph. Samples omit the dynamic category unless f
 			if cmd.Flags().Changed("addr") {
 				return fmt.Errorf("--addr cannot be used with --diagnostics")
 			}
-			if _, ok := (cg.BuildReport{}).DiagnosticCounts()[cg.DiagnosticCategory(category)]; cmd.Flags().Changed("category") && !ok {
+			if _, ok := (cganalysis.GraphReport{}).DiagnosticCounts()[cg.DiagnosticCategory(category)]; cmd.Flags().Changed("category") && !ok {
 				return fmt.Errorf("unknown diagnostic category %q", category)
 			}
 			if limit < 0 {
@@ -145,12 +146,12 @@ func readTypeScriptEnvironment(path string) (*tsgo.Environment, error) {
 	return &env, nil
 }
 
-func viewBudgetError(level cg.AnalysisLevel, repository string, cause error) error {
+func viewBudgetError(level cganalysis.Level, repository string, cause error) error {
 	hint := "Select component roots with --component or fewer documents with --max-documents."
 	switch level {
-	case cg.O2:
+	case cganalysis.O2:
 		hint = "Try --level O1 for cross-file dependencies or narrow the scope with --component."
-	case cg.O1:
+	case cganalysis.O1:
 		hint = "Try --level O0 for declarations or narrow the scope with --component."
 	}
 	return &errs.Error{Code: "graph.failed", Op: "graph", Subject: repository, Message: "Graph exceeds the analysis budget.", Hint: hint, Cause: cause}

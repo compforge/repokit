@@ -60,20 +60,20 @@ type frontier struct {
 // Builder starts with an empty graph. Add explores only the supplied file and
 // its bounded dependency workset within one captured version.
 type Builder struct {
-	req           BuildOptions
-	result        BuildResult
-	enabled       map[Kind]bool
-	resolver      *resolver
-	configIssues  []Diagnostic
-	depths        map[string]int
-	dependencies  map[string][]string
-	visited       map[string]bool
-	workset       map[string]shared.Document
-	sourceGraph   *shared.Graph
-	sourceBuilder *shared.Builder
-	extractor     *shared.Extractor
-	components    []shared.Component
-	imports       []shared.ImportResolution
+	req          BuildOptions
+	result       BuildResult
+	enabled      map[Kind]bool
+	resolver     *resolver
+	configIssues []Diagnostic
+	depths       map[string]int
+	dependencies map[string][]string
+	visited      map[string]bool
+	workset      map[string]shared.Document
+	sourceGraph  *shared.Graph
+	sourceBatch  *shared.Batch
+	extractor    *shared.Extractor
+	components   []shared.Component
+	imports      []shared.ImportResolution
 }
 
 // +spec=Dependency material cannot supply source declarations or import candidates.
@@ -138,7 +138,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 			return nil, err
 		}
 	}
-	sourceBuilder, err := shared.NewBuilder(snapshotID(req), shared.Options{
+	sourceBatch, err := shared.NewBatch(snapshotID(req), shared.Options{
 		Admission: req.Admission, MaxDocuments: req.MaxFiles, Resources: shared.ResourcePolicy{MaxNodes: req.MaxNodes, MaxRelations: req.MaxRelations,
 			Analysis: shared.AnalysisLimits{FlowSteps: DefaultFlowSteps}},
 		TagRules: req.TagRules, ResourceReferences: nodejs.ResourceReferences(),
@@ -148,7 +148,7 @@ func NewBuilder(ctx context.Context, req BuildOptions) (*Builder, error) {
 	}
 	return &Builder{req: req, result: BuildResult{Index: NewImpactIndex()}, enabled: enabled, resolver: resolver,
 		configIssues: configIssues, depths: map[string]int{}, dependencies: map[string][]string{}, visited: map[string]bool{},
-		workset: map[string]shared.Document{}, sourceGraph: sourceBuilder.Result(), sourceBuilder: sourceBuilder, extractor: extractor, components: moduleComponents(req.Components, modules)}, nil
+		workset: map[string]shared.Document{}, sourceGraph: sourceBatch.Result(), sourceBatch: sourceBatch, extractor: extractor, components: moduleComponents(req.Components, modules)}, nil
 }
 
 func (b *Builder) link(from, to string, kind Kind, file string, line int) {
@@ -298,12 +298,12 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if failure := b.sourceBuilder.AddFailure(document, err); failure != nil {
+			if failure := b.sourceBatch.AddFailure(document, err); failure != nil {
 				return failure
 			}
 			result.Diagnostics = append(result.Diagnostics, Diagnostic{Path: name, Code: "parse_error", Subject: shared.DocumentSubject, Location: shared.Location{Path: name}, Message: err.Error()})
 		} else {
-			if err := b.sourceBuilder.Add(sfacts); err != nil {
+			if err := b.sourceBatch.Add(sfacts); err != nil {
 				return fmt.Errorf("admit source facts: %w", err)
 			}
 			// Resource roots supply file endpoints, not source declarations. Both
@@ -417,10 +417,10 @@ func (b *Builder) Add(ctx context.Context, files ...string) error {
 	if pending {
 		// Exploration consumes Facts only. Bind once the admitted workset and
 		// repository context are known, then project the immutable read model.
-		if err := b.sourceBuilder.SetInputs(b.components, b.imports); err != nil {
+		if err := b.sourceBatch.SetInputs(b.components, b.imports); err != nil {
 			return err
 		}
-		graph, _, err := b.sourceBuilder.Build(ctx)
+		graph, _, err := b.sourceBatch.Analyze(ctx)
 		if err != nil {
 			return fmt.Errorf("build source workset: %w", err)
 		}

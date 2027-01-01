@@ -39,7 +39,7 @@ func TestCodeOutlineGoMembers(t *testing.T) {
 func TestOutlineFromGraph(t *testing.T) {
 	const source = "class A:\n    class Inner:\n        flag = 'secret'\n        def first(self): pass\nclass B:\n    class Inner:\n        def second(self): pass\n"
 	ctx := context.Background()
-	g, _, err := cg.Build(ctx, "review-before", []cg.Document{{Path: "nested.py", Content: []byte(source)}}, cg.Options{})
+	g, _, err := cg.Analyze(ctx, "review-before", []cg.Document{{Path: "nested.py", Content: []byte(source)}}, cg.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestOutlineBindingHeaders(t *testing.T) {
 		{"vars.ts", "export const limit: number = 123;", "limit", "export const limit: number"},
 	} {
 		ctx := context.Background()
-		g, _, err := cg.Build(ctx, "source", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
+		g, _, err := cg.Analyze(ctx, "source", []cg.Document{{Path: tc.path, Content: []byte(tc.source)}}, cg.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}

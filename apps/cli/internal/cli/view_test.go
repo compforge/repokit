@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/compforge/repokit/toolkit/go/errs"
 )
@@ -63,7 +64,7 @@ func TestViewDiagnostics(t *testing.T) {
 	if err := json.Unmarshal(resultData(t, data), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Analysis.Level != cg.O1 || report.Analysis.Candidates != 5 || report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
+	if report.Analysis.Level != cganalysis.O1 || report.Analysis.Candidates != 5 || report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
 		report.Counts["unresolved_import"] != 2 || report.Counts["unresolved_import_binding"] == 0 ||
 		report.Matched != 2 || len(report.Diagnostics) != 1 ||
 		report.Diagnostics[0].Code != "unresolved_import" || report.Diagnostics[0].Location.Path != "consumer.ts" {
@@ -251,9 +252,9 @@ func TestViewTypeScriptBins(t *testing.T) {
 
 func TestViewBudgetGuidance(t *testing.T) {
 	for _, tc := range []struct {
-		level cg.AnalysisLevel
+		level cganalysis.Level
 		hint  string
-	}{{cg.O2, "--level O1"}, {cg.O1, "--level O0"}, {cg.O0, "--max-documents"}} {
+	}{{cganalysis.O2, "--level O1"}, {cganalysis.O1, "--level O0"}, {cganalysis.O0, "--max-documents"}} {
 		err := viewBudgetError(tc.level, ".", cg.ErrBuildBudget)
 		var problem *errs.Error
 		if !errors.Is(err, cg.ErrBuildBudget) || !errors.As(err, &problem) || !strings.Contains(problem.Hint, tc.hint) {

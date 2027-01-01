@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	shared "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/codegraph"
 	"github.com/compforge/repokit/toolkit/go/internal/project"
 )
@@ -22,7 +23,7 @@ import (
 type GraphResult struct {
 	Candidates       int
 	Graph            *shared.Graph
-	Report           shared.BuildReport
+	Report           cganalysis.GraphReport
 	InputDiagnostics []shared.Diagnostic
 	Documents        int
 	Sources          map[string][]byte
@@ -126,7 +127,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		size += int64(len(data))
 	}
 	var graph *shared.Graph
-	var report shared.BuildReport
+	var report cganalysis.GraphReport
 	n := len(docs)
 	// +spec=Use only admitted snapshot bytes. An explicit environment takes precedence.
 	// +link=repo://docs/codegraph.md#typescript-声明环境
@@ -159,7 +160,7 @@ func GraphFromSource(ctx context.Context, source GraphSource, opts GraphOptions)
 		if summary >= 0 && summary < n {
 			cgOpts.Components = withTypeScript(cgOpts.Components, declarations.Root, &declarations.TypeScriptDeclarations, nil)
 		}
-		graph, report, err = shared.Build(ctx, source.SnapshotID(), docs[:n], cgOpts)
+		graph, report, err = shared.Analyze(ctx, source.SnapshotID(), docs[:n], cgOpts)
 		if err == nil || !opts.RetryOnBudget || !errors.Is(err, shared.ErrBuildBudget) || n <= 1 || ctx.Err() != nil {
 			break
 		}
