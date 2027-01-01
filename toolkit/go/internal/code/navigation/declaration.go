@@ -51,13 +51,20 @@ func (r Position) symbolRoot(data []byte) (cganalysis.Root, error) {
 	return cganalysis.SymbolRoot(r.Path, start+r.Column-1), nil
 }
 
-func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (report Declaration, graph *cg.Graph, err error) {
+type CallDeclaration struct {
+	Declaration
+	Remarks cganalysis.Remarks
+}
+
+// +spec=Keep input and graph diagnostics separate from resolution remarks even when a lookup fails.
+// +link=repo://docs/code.md
+func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (report CallDeclaration, graph *cg.Graph, err error) {
 	if err := req.Validate(); err != nil {
-		return Declaration{}, nil, err
+		return CallDeclaration{}, nil, err
 	}
 	input, err := analysis.OpenCallInput(ctx, req.InputRequest)
 	if err != nil {
-		return Declaration{}, nil, err
+		return CallDeclaration{}, nil, err
 	}
 	defer func() {
 		report.Snapshot = input.Report(err)
@@ -80,7 +87,8 @@ func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (report D
 		return report, nil, err
 	}
 	graph, result, err := session.Analyze(ctx, cganalysis.Request{Goal: goal, Roots: []cganalysis.Root{root}, Level: cganalysis.O2})
-	report.Diagnostics = append(report.Diagnostics, result.Gaps()...)
+	report.Diagnostics = append(report.Diagnostics, result.Diagnostics...)
+	report.Remarks = result.Remarks
 	if err != nil {
 		return report, nil, fmt.Errorf("resolve calls at %s:%d:%d: %w", req.Path, req.Line, req.Column, err)
 	}

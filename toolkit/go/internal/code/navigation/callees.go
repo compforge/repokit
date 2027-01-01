@@ -15,13 +15,14 @@ type CalleeSite struct {
 
 type CalleesReport struct {
 	Declaration
-	Callees []CalleeSite `json:"callees"`
+	Remarks cganalysis.Remarks `json:"remarks"`
+	Callees []CalleeSite       `json:"callees"`
 }
 
 // +spec=Each outgoing Calls edge is one direct call site owned by the selected declaration.
 func Callees(ctx context.Context, req Position) (CalleesReport, error) {
 	decl, graph, err := Callable(ctx, req, cganalysis.Callees)
-	report := CalleesReport{Declaration: decl}
+	report := CalleesReport{Declaration: decl.Declaration, Remarks: decl.Remarks}
 	if err != nil {
 		return report, err
 	}

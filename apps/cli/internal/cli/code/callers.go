@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/spf13/cobra"
@@ -34,13 +35,20 @@ func writeCallers(w io.Writer, report repokit.CallersReport) error {
 			return err
 		}
 	}
-	return writeCoverage(w, report.Snapshot.Complete, len(report.Diagnostics))
+	return writeCoverage(w, report.Snapshot.Complete, len(report.Diagnostics), len(report.Remarks.Missed))
 }
 
-func writeCoverage(w io.Writer, complete bool, diagnostics int) error {
+func writeCoverage(w io.Writer, complete bool, diagnostics, missed int) error {
+	var details []string
 	if !complete || diagnostics > 0 {
-		_, err := fmt.Fprintf(w, "Capture complete=%t; %d graph diagnostic(s). See --json for coverage details.\n", complete, diagnostics)
-		return err
+		details = append(details, fmt.Sprintf("Capture complete=%t; %d graph diagnostic(s)", complete, diagnostics))
 	}
-	return nil
+	if missed > 0 {
+		details = append(details, fmt.Sprintf("%d unresolved binding(s)", missed))
+	}
+	if len(details) == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "%s. See --json for coverage details.\n", strings.Join(details, "; "))
+	return err
 }

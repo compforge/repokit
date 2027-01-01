@@ -4,11 +4,11 @@ package callers
 import (
 	"context"
 	"fmt"
-	"github.com/compforge/repokit/toolkit/go/internal/code/navigation"
 
 	cg "github.com/compforge/codegraph"
 	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
+	"github.com/compforge/repokit/toolkit/go/internal/code/navigation"
 )
 
 type Request = navigation.Position
@@ -23,13 +23,14 @@ type Report struct {
 	Target      cg.Node                 `json:"target"`
 	Callers     []Site                  `json:"callers"`
 	Diagnostics []cg.Diagnostic         `json:"diagnostics,omitempty"`
+	Remarks     cganalysis.Remarks      `json:"remarks"`
 }
 
 // +spec=Select by declaration name range in one snapshot. Preserve each incoming Calls edge, including its precision and call site.
 // +link=repo://docs/code.md
 func Analyze(ctx context.Context, req Request) (Report, error) {
 	decl, graph, err := navigation.Callable(ctx, req, cganalysis.Callers)
-	report := Report{Snapshot: decl.Snapshot, Target: decl.Target, Diagnostics: decl.Diagnostics}
+	report := Report{Snapshot: decl.Snapshot, Target: decl.Target, Diagnostics: decl.Diagnostics, Remarks: decl.Remarks}
 	if err != nil {
 		return report, err
 	}
