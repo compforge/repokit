@@ -39,7 +39,7 @@ func Analyze(ctx context.Context, req Request) (Report, error) {
 		return Report{}, err
 	}
 	report := Report{SchemaVersion: 2, Mode: req.Mode, Scope: scope, Snapshot: graph.Snapshot,
-		Documents: graph.Documents, Nodes: current.candidates, Roots: current.roots, Diagnostics: graph.Diagnostics}
+		Documents: graph.Documents, Nodes: current.candidates, Roots: current.roots, Diagnostics: current.gaps}
 	if before != nil {
 		previousGraph, err := build(before)
 		if err != nil {
@@ -49,7 +49,7 @@ func Analyze(ctx context.Context, req Request) (Report, error) {
 		if err != nil {
 			return Report{}, fmt.Errorf("before analysis: %w", err)
 		}
-		report.Baseline = &Baseline{Snapshot: previousGraph.Snapshot, Documents: previousGraph.Documents, Diagnostics: previousGraph.Diagnostics, Roots: previous.roots}
+		report.Baseline = &Baseline{Snapshot: previousGraph.Snapshot, Documents: previousGraph.Documents, Diagnostics: previous.gaps, Roots: previous.roots}
 		report.Nodes, err = compare(ctx, previous, current, scope.ChangedFiles, renames)
 		if err != nil {
 			return Report{}, err

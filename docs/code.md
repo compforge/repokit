@@ -68,7 +68,14 @@ Go 调用方可以在同一份报告上反复调用 `EntriesInRange(path, firstL
 
 `callers` 和 `callees` 从指定声明开始分析。`callees` 沿调用和依赖寻找目标，`callers` 可能扫描快照内所有准入文档来寻找引用。可重复传入 `--component` 限制候选范围。用 `--json` 查看 `data.snapshot` 中的[文件清单和读取统计](codegraph.md)，其中 `readCount` 包括搜索时读过但未参与语义分析的文件。语义诊断只覆盖此次分析涉及的文档。
 
-默认输出分别提示采集不完整、图诊断和未解析的绑定。计数覆盖本次分析，不能直接当作目标声明遗漏的调用数。
+默认输出提示采集缺口、图诊断、未解析调用、动态与外部调用记录，以及按需跳过的导入。
+用 `--json` 查看 `data.coverage`。其中 `goal`、`level` 和 `status` 说明本次分析目标、深度和进度。
+`documents` 是已发布的文档数，`pending` 与 `unindexed` 可能重叠。发现过程完成后仍可能有未解析调用。
+
+- `missed`、`dynamic`、`external` 按调用记录计数。`callees` 只统计所选声明内的调用。
+  `callers` 的未解析调用尚无确定目标，因此统计已分析文档内的调用记录，不能据此推断遗漏的入边数。
+- `diagnostics` 与 `deferredImports` 覆盖本次发布。`deferredImports` 按导入点计数，同一导入的绑定和使用处不会重复计数。
+
 `--json` 中，`data.diagnostics` 保留输入和图诊断，顶层 warning 指向这些记录或快照诊断。
 `data.remarks` 沿用 CodeGraph 的分类，`passed` 统计成功解析的关系，`missed` 保留未解析的绑定，
 `analysis` 说明动态行为、外部依赖等已知边界。两类备注均可按源码位置检查。

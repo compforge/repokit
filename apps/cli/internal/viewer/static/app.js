@@ -646,14 +646,11 @@ function showNode(n) {
     }
     return;
   }
-  const issues = model.diagnostics.filter(
-    (d) => d.location.path === n.location.path,
-  );
-  const dynamic = issues.filter(isDynamic).length;
-  if (issues.length > dynamic)
-    panel.append(button((issues.length - dynamic) + " document diagnostics", () => showDiagnostics(n.location.path)));
-  if (dynamic)
-    panel.append(button("Include " + dynamic + " dynamic diagnostics", () => showDiagnostics(n.location.path, true)));
+  for (const [channel, records] of Object.entries(graphFindings())) {
+    const count = records.filter(d => d.location.path === n.location.path).length;
+    if (count)
+      panel.append(button(channelLabels[channel] + " (" + count + ")", () => showDiagnostics(n.location.path, channel)));
+  }
   panel.append(make("h3", "Captured source"));
   const pre = make("pre", "Loading…", "source");
   panel.append(pre);
@@ -745,25 +742,30 @@ function showRelations(relations) {
       ),
     );
 }
-const isDynamic = (d) => d.category === "dynamic";
+const channelLabels = {diagnostic: "Diagnostics", missed: "Unresolved", analysis: "Boundaries", all: "All"};
+let diagnosticChannel = "diagnostic";
+function graphFindings() {
+  return {diagnostic: model.diagnostics, missed: model.remarks.missed, analysis: model.remarks.analysis};
+}
 function diagnosticStats() {
   return model.snapshot.diagnostics.length + " capture gaps · " +
-    (model.diagnostics.length - model.categories.dynamic) + " graph diagnostics · " + model.categories.dynamic + " dynamic diagnostics";
+    model.coverage.diagnostics + " graph diagnostics · " + model.coverage.missed + " unresolved · " +
+    model.coverage.analysis + " boundaries";
 }
 function setDiagnosticCategories(counts) {
   const select = $("diagnostic-category");
   const previous = select.value;
   select.replaceChildren();
-  for (const [key, count] of [["", model.diagnostics.length], ...Object.entries(counts)]) {
+  for (const [key, count] of [["", Object.values(counts).reduce((sum, n) => sum + n, 0)], ...Object.entries(counts)]) {
     const option = make("option", (key || "All categories") + " (" + count + ")");
     option.value = key;
     select.append(option);
   }
   select.value = previous;
 }
-function showDiagnostics(path = "", includeDynamic = false) {
+function showDiagnostics(path = "", channel = "diagnostic") {
   $("diagnostic-category").value = "";
-  $("include-dynamic").checked = includeDynamic;
+  diagnosticChannel = channel;
   $("diagnostic-search").value = path;
   renderDiagnostics();
   activateTab("diagnostics");
@@ -780,36 +782,41 @@ function renderDiagnostics() {
   const panel = $("diagnostic-list");
   panel.replaceChildren();
   const query = $("diagnostic-search").value.trim().toLowerCase();
-  // +spec=A category includes all its diagnostics. Graph filters never classify capture gaps.
+  // +spec=Only capture gaps and graph diagnostics count toward the tab, even when filtering remarks.
   // +link=repo://docs/view.md
   const category = $("diagnostic-category").value;
-  const includeDynamic = Boolean(category) || $("include-dynamic").checked;
-  $("diagnostic-count").textContent = model.diagnostics.length + model.snapshot.diagnostics.length - (includeDynamic ? 0 : model.categories.dynamic);
+  const capture = model.snapshot.diagnostics;
+  const {diagnostics, missed, analysis} = model.coverage;
+  const warnings = capture.length + diagnostics;
+  $("diagnostic-count").textContent = warnings;
+  const counts = {diagnostic: warnings, missed, analysis, all: warnings + missed + analysis};
+  for (const [key, label] of Object.entries(channelLabels)) {
+    const control = $("channel-" + key);
+    control.textContent = label + " (" + counts[key] + ")";
+    control.className = diagnosticChannel === key ? "active" : "";
+    control.setAttribute("aria-pressed", String(diagnosticChannel === key));
+  }
   if (activeTab === "diagnostics") $("stats").textContent = diagnosticStats();
   const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.reason || ""} ${d.importFailure || ""} ${d.message}`.toLowerCase().includes(query);
-  const issues = model.snapshot.diagnostics.filter(matches);
-  let dynamic = 0;
-  for (const d of model.diagnostics) {
-    if ((category && d.category !== category) || !matches(d)) continue;
-    if (isDynamic(d)) {
-      dynamic++;
-      if (!includeDynamic) continue;
+  const all = diagnosticChannel === "all";
+  const issues = all || diagnosticChannel === "diagnostic" ? capture.filter(matches) : [];
+  for (const [channel, records] of Object.entries(graphFindings())) {
+    if (!all && diagnosticChannel !== channel) continue;
+    for (const d of records) {
+      if ((!category || d.category === category) && matches(d)) issues.push(d);
     }
-    issues.push(d);
   }
-  $("dynamic-coverage").hidden = Boolean(category) || (!dynamic && !includeDynamic);
-  $("dynamic-count").textContent = dynamic;
   panel.append(
     make(
       "p",
-      `${issues.length} recorded gaps. An empty list does not prove complete static analysis.`,
+      `${issues.length} matching findings. An empty list does not prove complete static analysis.`,
     ),
   );
   for (const d of issues.slice(0, 200)) {
     const item = make("div", undefined, "item");
     item.append(make("span", d.code, "badge"), make("p", d.message));
     if (d.category) {
-      const evidence = [d.category, d.reason, d.importFailure].filter(Boolean);
+      const evidence = [channelLabels[d.channel], d.category, d.reason, d.importFailure].filter(Boolean);
       item.append(make("p", evidence.join(" · "), "meta"));
     }
     if (d.location?.path)
@@ -827,7 +834,7 @@ function renderDiagnostics() {
     panel.append(
       make(
         "p",
-        "Showing the first 200 diagnostics. Refine your search to narrow the list.",
+        "Showing the first 200 findings. Refine your search to narrow the list.",
       ),
     );
 }
@@ -859,7 +866,12 @@ $("reset-graph").addEventListener("click", () => {
 });
 $("diagnostic-category").addEventListener("change", renderDiagnostics);
 $("diagnostic-search").addEventListener("input", renderDiagnostics);
-$("include-dynamic").addEventListener("change", renderDiagnostics);
+for (const channel of Object.keys(channelLabels)) {
+  $("channel-" + channel).addEventListener("click", () => {
+    diagnosticChannel = channel;
+    renderDiagnostics();
+  });
+}
 const tabs = [...document.querySelectorAll('[role="tab"]')];
 for (const [index, tab] of tabs.entries()) {
   tab.addEventListener("click", () => activateTab(tab.id.slice(4)));

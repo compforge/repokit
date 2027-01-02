@@ -27,7 +27,8 @@ func TestCallersPosition(t *testing.T) {
 }
 
 func TestWriteCallersPropagatesWriteError(t *testing.T) {
-	report := repokit.CallersReport{Target: cg.Node{NameLocation: &cg.Location{Path: "a.go", Line: 1, Column: 6}}}
+	var report repokit.CallersReport
+	report.Target = cg.Node{NameLocation: &cg.Location{Path: "a.go", Line: 1, Column: 6}}
 	r, w := io.Pipe()
 	r.Close()
 	defer w.Close()

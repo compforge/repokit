@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	shared "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 	"github.com/compforge/repokit/toolkit/go/internal/impact"
 )
@@ -14,6 +15,7 @@ import (
 type graphIndex struct {
 	incoming   map[string][]int
 	graph      *analysis.GraphSnapshot
+	gaps       []shared.Diagnostic
 	nodes      map[string]shared.Node
 	declared   map[string]bool
 	parent     map[string]string
@@ -25,6 +27,11 @@ type graphIndex struct {
 
 func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*graphIndex, error) {
 	d := &graphIndex{incoming: map[string][]int{}, graph: graph, nodes: map[string]shared.Node{}, declared: map[string]bool{}, parent: map[string]string{}, owner: map[string]string{}, next: map[string][]string{}, candidates: []Candidate{}, roots: []Root{}}
+	// Dead-code risk includes every semantic gap, including dynamic uses.
+	d.gaps = graph.Diagnostics
+	if len(graph.Remarks.Missed) > 0 || len(graph.Remarks.Analysis) > 0 {
+		d.gaps = cganalysis.GraphReport{Diagnostics: graph.Diagnostics, Remarks: graph.Remarks}.Gaps()
+	}
 	for _, node := range graph.Nodes {
 		d.nodes[node.ID] = node
 	}
@@ -101,7 +108,7 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 		}
 		// A missing caller may be in another file: localizing all risk to the
 		// candidate's own diagnostic locations would incorrectly imply safety.
-		if len(graph.Diagnostics) > 0 {
+		if len(d.gaps) > 0 {
 			risks = append(risks, "graph_gaps")
 		}
 		if node.Entrypoint {

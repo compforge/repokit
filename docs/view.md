@@ -96,7 +96,7 @@ repocli view --diagnostics --code unresolved_import_binding --limit 0 --json
 `--diagnostics` 复用网页的工作树捕获、选材、预算和构图入口，输出报告后退出，不监听端口。
 可用 `--repo`、`--max-documents` 和 `--timeout` 指定范围和预算，不能同时指定 `--addr`。
 
-默认展示前 5 条非 `dynamic` 类图诊断。显式指定筛选条件时，动态诊断也参与匹配。用 `--code` 精确选择诊断码，用 `--category` 选择
+默认展示前 5 条图诊断或未解析绑定。显式指定筛选条件时，分析边界也参与匹配。用 `--code` 精确选择诊断码，用 `--category` 选择
 `internal`、`external`、`environment`、`dynamic`、`unsupported` 或 `unknown`。两个条件同时提供时取交集。
 用 `--limit 0` 展示全部匹配项。筛选与截取只影响明细，采集缺口与全图统计始终保留。
 构图成功时诊断数量不影响退出码。
@@ -108,14 +108,15 @@ JSON 使用[统一结果](cli-output.md)。`data.snapshot` 提供快照标识、
 比较结果时先核对快照、级别和文档覆盖，再查看 `counts` 中的 `document_limit`、`document_byte_limit` 和 `source_unavailable`。
 候选数在读取内容前统计，读入后识别为二进制或非 UTF-8 的材料也可能被排除。
 
+`data.coverage` 给出当前批次的图诊断数 `diagnostics`、未解析绑定数 `missed` 和分析边界记录数 `analysis`。
+View 一次分析选入的文档，候选范围和上限见 `data.analysis`。[调用查询](code.md#从声明查调用方)另有按目标统计的覆盖范围。
 
-`graphDiagnostics` 与 `categories.dynamic` 相加等于图诊断总数。
+`counts`、`reasons` 和 `categories` 分别按诊断码、诊断码下的原因和分类统计三个通道的记录，均不含快照采集缺口。
 `dynamicCalls` 统计所有 `code=dynamic_call` 的记录，包含其他分类下的调用。
-`counts` 按 code 统计全部图诊断，
-`reasons` 按 code 细分已提供的 reason。`matched` 是截取前的匹配数，
-`diagnostics` 保留选中明细的原始位置等证据。顶层 diagnostics 对应采集缺口和选中明细。
+`matched` 是截取前的匹配数。`data.diagnostics` 保存样本及其位置，`channel` 标明 `diagnostic`、`missed` 或 `analysis`。
+顶层 warning 仅对应采集缺口和选中的图诊断。
 
-`categories` 统计全部图诊断，包含零值与动态调用，不含快照采集缺口。每条明细的 `category`
+每条明细的 `category`
 由 CodeGraph 按现有证据判定。查看 `reason` 和 `importFailure` 可区分接收者未知、模块未加载和转导出等情况。
 例如 `dynamic_call` 可能源于未知接收者，使用 `--category unknown` 会显示这样的调用。
 `internal` 为零仍可能存在尚未定位到仓内的漏绑。声明材料见 [TypeScript 声明环境](codegraph.md#typescript-声明环境)。
@@ -310,9 +311,10 @@ diagnostics，并填入对应路径。
 diagnostics 汇总捕获诊断和图解析诊断，支持按路径、代码或消息搜索。条目保留位置、相关对象、关系
 及可用的 outline，帮助读者解释某个文件为何缺失、某种关系为何无法确认。
 
-默认折叠 `category=dynamic` 的成员引用、调用和导入，勾选后可查看逐条位置和消息。
-例如 `JSON.parse(raw).name` 的成员读取可归入动态引用，接收者来源未知的 `dynamic_call` 仍显示在默认列表。
-选择图诊断分类时，列表包含该类的全部记录。搜索可按路径、诊断码、消息、绑定原因和导入失败原因缩小范围。快照捕获缺口始终参与搜索，原始图诊断保持完整。
+标签数字只统计采集缺口和图诊断，搜索和筛选不会改变它。默认的 Diagnostics 显示这两类记录。
+Unresolved 显示未解析绑定，例如接收者来源未知的 `dynamic_call`。Boundaries 解释动态行为和外部依赖等已知边界。
+All 展示全部记录。图分类的数量覆盖所有通道，筛选时与当前通道取交集。
+采集缺口没有图分类，在 Diagnostics 和 All 中仍参与搜索。搜索支持路径、诊断码、消息、绑定原因和导入失败原因。
 
 该页与 graph 共用快照，诊断数量不表示代码缺陷数量。confidence 表达静态证据强度，不是改动影响
 概率；没有诊断不证明分析完备，没有边也不证明无依赖。

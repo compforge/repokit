@@ -43,7 +43,7 @@ func TestViewCommandHelpAndUsage(t *testing.T) {
 // +case:id=view_diagnostics,expect=`A one-shot report exposes matching locations without hiding other counts or starting the HTTP listener`
 func TestViewDiagnostics(t *testing.T) {
 	root := fixture(t)
-	put(t, root, "consumer.ts", "import {a} from './source file'; import {b} from './missing'; import {c} from './absent'; export function f(){ return a() + b() + c() }\n")
+	put(t, root, "consumer.ts", "import {a} from './source file'; import {b} from './missing'; import {c} from './absent'; export function f(){ return a() + b() + c() + unknownFn() }\n")
 	run := func(flags ...string) []byte {
 		t.Helper()
 		var out, stderr bytes.Buffer
@@ -64,7 +64,7 @@ func TestViewDiagnostics(t *testing.T) {
 	if err := json.Unmarshal(resultData(t, data), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Analysis.Level != cganalysis.O1 || report.Analysis.Candidates != 5 || report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
+	if report.Coverage.Diagnostics < 2 || report.Coverage.Missed == 0 || report.Analysis.Level != cganalysis.O1 || report.Analysis.Candidates != 5 || report.Documents != 5 || report.CrossFileCalls != 1 || report.DocumentPairs == 0 ||
 		report.Counts["unresolved_import"] != 2 || report.Counts["unresolved_import_binding"] == 0 ||
 		report.Matched != 2 || len(report.Diagnostics) != 1 ||
 		report.Diagnostics[0].Code != "unresolved_import" || report.Diagnostics[0].Location.Path != "consumer.ts" {
@@ -74,6 +74,15 @@ func TestViewDiagnostics(t *testing.T) {
 	if err := json.Unmarshal(data, &result); err != nil || result.Command != "repocli view" || result.Outcome != "succeeded" ||
 		len(result.Diagnostics) != 1 || result.Diagnostics[0].Evidence != "/data/diagnostics/0" {
 		t.Fatalf("unexpected result %s: %v", data, err)
+	}
+	data = run("--category", "unknown", "--json")
+	result = commandResult{}
+	report = viewReport{}
+	if err := json.Unmarshal(resultData(t, data), &report); err != nil || len(report.Diagnostics) == 0 || report.Diagnostics[0].Channel != "missed" {
+		t.Fatal(err, report)
+	}
+	if err := json.Unmarshal(data, &result); err != nil || len(result.Diagnostics) != 0 {
+		t.Fatalf("missed bindings promoted to warnings: %s", data)
 	}
 	data = run("--category", "environment", "--code", "unresolved_import", "--limit", "1", "--json")
 	report = viewReport{}
@@ -104,21 +113,22 @@ func TestViewAnalysisLevels(t *testing.T) {
 func TestViewDiagnosticSampling(t *testing.T) {
 	g := &repokit.GraphSnapshot{
 		Snapshot: repokit.SnapshotReport{Diagnostics: []repokit.Diagnostic{{Code: "unavailable"}}},
-		Diagnostics: []cg.Diagnostic{
+		Remarks: cganalysis.Remarks{Analysis: []cg.Diagnostic{
 			{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
 			{Code: "dynamic_reference", Reason: "dynamic_receiver", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
 			{Code: "unresolved_import", ImportFailure: "dynamic_specifier"},
+		}, Missed: []cg.Diagnostic{
 			{Code: "unresolved_reference", Reason: "receiver_type_unknown"},
 			{Code: "unresolved_reference", Reason: "receiver_type_unknown"},
-		},
+		}},
 	}
 	r := summarizeView(g, "", "", 0)
-	if r.GraphDiagnostics != 2 || r.DynamicCalls != 1 || r.Matched != 2 || len(r.Diagnostics) != 2 ||
+	if r.Coverage.Missed != 2 || r.DynamicCalls != 1 || r.Matched != 2 || len(r.Diagnostics) != 2 ||
 		r.Reasons["unresolved_reference"]["receiver_type_unknown"] != 2 || len(r.Snapshot.Diagnostics) != 1 {
 		t.Fatal(r)
 	}
 	r = summarizeView(g, "", cg.DiagnosticDynamic, 1)
-	if r.GraphDiagnostics != 2 || r.Matched != 3 || len(r.Diagnostics) != 1 || r.Categories[cg.DiagnosticDynamic] != 3 {
+	if r.Coverage.Missed != 2 || r.Matched != 3 || len(r.Diagnostics) != 1 || r.Categories[cg.DiagnosticDynamic] != 3 {
 		t.Fatal(r)
 	}
 	r = summarizeView(g, "dynamic_reference", "", 0)
@@ -134,12 +144,12 @@ func TestViewDiagnosticSampling(t *testing.T) {
 
 // +case=Filtering for missing evidence includes unresolved callee reads with a dynamic call code.
 func TestViewCategoryIncludesCalleeGaps(t *testing.T) {
-	g := &repokit.GraphSnapshot{Diagnostics: []cg.Diagnostic{
+	g := &repokit.GraphSnapshot{Remarks: cganalysis.Remarks{Missed: []cg.Diagnostic{
 		{Code: "dynamic_call", Reason: "receiver_type_unknown", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
-		{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}},
+	}, Analysis: []cg.Diagnostic{{Code: "dynamic_call", Resolution: cg.Resolution{Status: cg.StatusDynamic}}},
 	}}
 	r := summarizeView(g, "", "", 0)
-	if r.GraphDiagnostics != 1 || r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Category != cg.DiagnosticUnknown {
+	if r.Coverage.Missed != 1 || r.Matched != 1 || len(r.Diagnostics) != 1 || r.Diagnostics[0].Category != cg.DiagnosticUnknown {
 		t.Fatal(r)
 	}
 	r = summarizeView(g, "", cg.DiagnosticUnknown, 0)

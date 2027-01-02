@@ -42,6 +42,7 @@ type GraphSnapshot struct {
 	Nodes                 []shared.Node         `json:"nodes"`
 	Relations             []shared.Relation     `json:"relations"`
 	Diagnostics           []shared.Diagnostic   `json:"diagnostics"`
+	Remarks               cganalysis.Remarks    `json:"remarks"`
 	Documents             int                   `json:"documents"`
 	Sources               map[string][]byte     `json:"-"`
 }
@@ -118,11 +119,11 @@ func (scope *GraphScope) graph(ctx context.Context, maxDocuments int, opts share
 	if err != nil {
 		return nil, err
 	}
-	diagnostics := append(result.InputDiagnostics, result.Report.Gaps()...)
+	diagnostics := append(result.InputDiagnostics, result.Report.Diagnostics...)
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
-	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Documents: result.Documents, Sources: result.Sources}
+	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Remarks: result.Report.Remarks, Documents: result.Documents, Sources: result.Sources}
 	level := opts.Level
 	if level == "" {
 		level = cganalysis.O2

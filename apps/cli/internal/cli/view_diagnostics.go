@@ -15,22 +15,22 @@ import (
 )
 
 type viewReport struct {
-	Analysis         repokit.GraphAnalysis         `json:"analysis"`
-	TypeScript       []repokit.TypeScriptReport    `json:"typeScript,omitempty"`
-	Snapshot         repokit.SnapshotReport        `json:"snapshot"`
-	Documents        int                           `json:"documents"`
-	DocumentPairs    int                           `json:"documentPairs"`
-	DirectoryPairs   int                           `json:"directoryPairs"`
-	CrossFileCalls   int                           `json:"crossFileCalls"`
-	GraphDiagnostics int                           `json:"graphDiagnostics"`
-	DynamicCalls     int                           `json:"dynamicCalls"`
-	Counts           map[string]int                `json:"counts"`
-	Reasons          map[string]map[string]int     `json:"reasons"`
-	Code             string                        `json:"code,omitempty"`
-	Matched          int                           `json:"matched"`
-	Categories       map[cg.DiagnosticCategory]int `json:"categories"`
-	Category         cg.DiagnosticCategory         `json:"category,omitempty"`
-	Diagnostics      []viewer.Diagnostic           `json:"diagnostics"`
+	Analysis       repokit.GraphAnalysis         `json:"analysis"`
+	TypeScript     []repokit.TypeScriptReport    `json:"typeScript,omitempty"`
+	Snapshot       repokit.SnapshotReport        `json:"snapshot"`
+	Documents      int                           `json:"documents"`
+	DocumentPairs  int                           `json:"documentPairs"`
+	DirectoryPairs int                           `json:"directoryPairs"`
+	CrossFileCalls int                           `json:"crossFileCalls"`
+	Coverage       viewer.Coverage               `json:"coverage"`
+	DynamicCalls   int                           `json:"dynamicCalls"`
+	Counts         map[string]int                `json:"counts"`
+	Reasons        map[string]map[string]int     `json:"reasons"`
+	Code           string                        `json:"code,omitempty"`
+	Matched        int                           `json:"matched"`
+	Categories     map[cg.DiagnosticCategory]int `json:"categories"`
+	Category       cg.DiagnosticCategory         `json:"category,omitempty"`
+	Diagnostics    []viewer.Diagnostic           `json:"diagnostics"`
 }
 
 // +spec=Sampling affects graph diagnostic details only. Keep capture gaps and full graph counts visible.
@@ -40,8 +40,7 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 		Analysis: g.Analysis, TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
 		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
-		Categories: cganalysis.GraphReport{Diagnostics: g.Diagnostics}.DiagnosticCounts(),
-		Code:       code, Category: category, Diagnostics: []viewer.Diagnostic{},
+		Code: code, Category: category, Diagnostics: []viewer.Diagnostic{},
 	}
 	// A call site can belong to a module rather than a located declaration.
 	paths := make(map[string]string, len(g.Nodes))
@@ -57,7 +56,7 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 			}
 		}
 	}
-	for _, d := range g.Diagnostics {
+	r.Coverage, r.Categories = viewer.Findings(g, func(d viewer.Diagnostic) {
 		r.Counts[d.Code]++
 		if d.Reason != "" {
 			if r.Reasons[d.Code] == nil {
@@ -65,27 +64,23 @@ func summarizeView(g *repokit.GraphSnapshot, code string, category cg.Diagnostic
 			}
 			r.Reasons[d.Code][d.Reason]++
 		}
-		group := d.Category()
-		if code != "" && code != d.Code || category != "" && category != group {
-			continue
+		if code != "" && code != d.Code || category != "" && category != d.Category {
+			return
 		}
-		// Category is independent of the raw code. A failed callee lookup can
-		// have code dynamic_call and still need investigation as unknown.
-		if code == "" && category == "" && group == cg.DiagnosticDynamic {
-			continue
+		if code == "" && category == "" && d.Channel == viewer.Analysis {
+			return
 		}
 		r.Matched++
 		if limit == 0 || len(r.Diagnostics) < limit {
-			r.Diagnostics = append(r.Diagnostics, viewer.Diagnostic{Diagnostic: d, Category: group})
+			r.Diagnostics = append(r.Diagnostics, d)
 		}
-	}
+	})
 	r.DynamicCalls = r.Counts["dynamic_call"]
-	r.GraphDiagnostics = len(g.Diagnostics) - r.Categories[cg.DiagnosticDynamic]
 	return r
 }
 
 func (r viewReport) summary() string {
-	return fmt.Sprintf("%d documents · %d graph diagnostics · %d dynamic diagnostics · %d capture gaps", r.Documents, r.GraphDiagnostics, r.Categories[cg.DiagnosticDynamic], len(r.Snapshot.Diagnostics))
+	return fmt.Sprintf("%d documents · %d graph diagnostics · %d unresolved bindings · %d analysis boundaries · %d capture gaps", r.Documents, r.Coverage.Diagnostics, r.Coverage.Missed, r.Coverage.Analysis, len(r.Snapshot.Diagnostics))
 }
 
 func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
@@ -137,7 +132,7 @@ func writeViewReport(out io.Writer, r viewReport, asJSON bool) error {
 	text.WriteByte('\n')
 	for _, d := range r.Diagnostics {
 		fmt.Fprintf(&text, "  %s:%d:%d  %s  %q", d.Location.Path, d.Location.Line, d.Location.Column, d.Code, d.Message)
-		fmt.Fprintf(&text, " [%s]", d.Category)
+		fmt.Fprintf(&text, " [%s · %s]", d.Channel, d.Category)
 		if d.ImportFailure != "" {
 			fmt.Fprintf(&text, " import=%s", d.ImportFailure)
 		}

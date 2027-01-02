@@ -53,9 +53,11 @@ func TestDeadcodeDiffBaselineGaps(t *testing.T) {
 			name        string
 			complete    bool
 			diagnostics []shared.Diagnostic
+			missed      bool
 			gap         bool
 		}{
 			{name: "complete", complete: true},
+			{name: "missed", complete: true, missed: true, gap: true},
 			{name: "capture_gap", complete: false, gap: true},
 			{name: "graph_gap", complete: true, diagnostics: []shared.Diagnostic{{Code: "parse_error"}}, gap: true},
 		} {
@@ -69,6 +71,9 @@ func TestDeadcodeDiffBaselineGaps(t *testing.T) {
 				}
 				graph.Snapshot.Complete = coverage.complete
 				graph.Diagnostics = coverage.diagnostics
+				if coverage.missed {
+					graph.Remarks.Missed = []shared.Diagnostic{{Code: "unresolved_call"}}
+				}
 				before := inspectComparisonFixture(t, graph)
 				after := inspectComparisonFixture(t, comparisonFixture("new"))
 				got, err := compare(context.Background(), before, after, []string{"changed.go"}, nil)

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	shared "github.com/compforge/codegraph/pkg"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
@@ -287,15 +288,30 @@ func TestGraphModuleDeclarationPrecedesSourceWithinDocumentLimit(t *testing.T) {
 
 // +case=Loading and refreshing the same graph preserve diagnostic evidence and full category counts.
 func TestDiagnosticCategoriesOnRefresh(t *testing.T) {
-	g := &repokit.GraphSnapshot{Diagnostics: []shared.Diagnostic{{Code: "dynamic_call", Resolution: shared.Resolution{Status: shared.StatusDynamic}, Reason: "receiver_type_unknown"}}}
+	g := &repokit.GraphSnapshot{
+		Diagnostics: []shared.Diagnostic{{Code: "parse_error"}},
+		Remarks: cganalysis.Remarks{
+			Passed:   4,
+			Missed:   []shared.Diagnostic{{Code: "dynamic_call", Resolution: shared.Resolution{Status: shared.StatusDynamic}, Reason: "receiver_type_unknown"}},
+			Analysis: []shared.Diagnostic{{Code: "dynamic_call", Resolution: shared.Resolution{Status: shared.StatusDynamic}}},
+		},
+	}
 	s := &server{current: g, load: func(context.Context) (*repokit.GraphSnapshot, error) { return g, nil }}
 	for method, path := range map[string]string{"GET": "/api/graph", "POST": "/api/refresh"} {
 		w := request(s.handler(), method, path)
 		var got struct {
 			Diagnostics []Diagnostic
-			Categories  map[shared.DiagnosticCategory]int
+			Coverage    Coverage
+			Remarks     struct {
+				Passed           int
+				Missed, Analysis []Diagnostic
+			}
+			Categories map[shared.DiagnosticCategory]int
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Diagnostics) != 1 || got.Diagnostics[0].Code != "dynamic_call" || got.Diagnostics[0].Category != shared.DiagnosticUnknown || got.Categories[shared.DiagnosticUnknown] != 1 || len(got.Categories) != 6 {
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Diagnostics) != 1 || got.Diagnostics[0].Channel != Input || got.Diagnostics[0].Code != "parse_error" ||
+			got.Coverage != (Coverage{Diagnostics: 1, Missed: 1, Analysis: 1}) || got.Remarks.Passed != 4 ||
+			len(got.Remarks.Missed) != 1 || got.Remarks.Missed[0].Channel != Missed || got.Remarks.Missed[0].Category != shared.DiagnosticUnknown ||
+			len(got.Remarks.Analysis) != 1 || got.Remarks.Analysis[0].Channel != Analysis || got.Categories[shared.DiagnosticDynamic] != 1 || got.Categories[shared.DiagnosticUnknown] != 2 || len(got.Categories) != 6 {
 			t.Fatal(err, w.Body.String())
 		}
 	}

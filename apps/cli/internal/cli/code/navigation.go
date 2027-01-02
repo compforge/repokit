@@ -82,7 +82,7 @@ func writeCallees(w io.Writer, r repokit.CalleesReport) error {
 			return err
 		}
 	}
-	return writeCoverage(w, r.Snapshot.Complete, len(r.Diagnostics), len(r.Remarks.Missed))
+	return writeCoverage(w, r.Snapshot.Complete, len(r.Diagnostics), r.Coverage)
 }
 
 func writeHierarchy(w io.Writer, r repokit.HierarchyReport) error {
@@ -99,7 +99,7 @@ func writeHierarchy(w io.Writer, r repokit.HierarchyReport) error {
 			return err
 		}
 	}
-	return writeCoverage(w, r.Snapshot.Complete, len(r.Diagnostics), 0)
+	return writeCoverage(w, r.Snapshot.Complete, len(r.Diagnostics), nil)
 }
 
 func writeTypes(w io.Writer, label string, entries []repokit.HierarchyEntry, children bool) error {
