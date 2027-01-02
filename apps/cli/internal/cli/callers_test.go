@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph"
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
@@ -125,12 +126,35 @@ export function notify() { send(); }
 			t.Fatalf("unexpected warning %+v", d)
 		}
 	}
-	if text := run(args...); !strings.Contains(text, fmt.Sprintf("%d graph diagnostic(s); 1 unresolved binding(s)", len(r.Diagnostics))) || strings.Contains(text, "./store") {
+	if c := r.Coverage; c == nil || c.Goal != cganalysis.Callees || c.Status != cganalysis.Complete || c.Level != cganalysis.O2 || c.Documents != 1 || c.Missed != 1 || c.DeferredImports != 1 {
+		t.Fatalf("callee coverage: %+v", c)
+	}
+	if text := run(args...); !strings.Contains(text, "1 unresolved call(s) in the selected declaration") || !strings.Contains(text, "1 deferred import(s)") || strings.Contains(text, "./store") {
 		t.Fatalf("coverage: %s", text)
 	}
 	var callers repokit.CallersReport
 	codeQuery(t, root, home, &callers, "callers", "--at", "main.ts:4:17")
+	if c := callers.Coverage; c == nil || c.Goal != cganalysis.Callers || c.Missed != 1 || c.Status != cganalysis.Complete {
+		t.Fatalf("caller coverage: %+v", c)
+	}
 	if len(callers.Callers) != 1 || callers.Remarks.Passed == 0 || len(callers.Remarks.Missed) != 1 || callers.Remarks.Missed[0].Message != "unknownFn" {
 		t.Fatalf("callers=%v remarks=%+v", callers.Callers, callers.Remarks)
+	}
+}
+
+// +case=Unresolved calls in a sibling declaration only affect reverse lookup.
+// +link=repo://docs/code.md
+func TestCallCoverageDirection(t *testing.T) {
+	root, home := fixture(t), t.TempDir()
+	put(t, root, "entry.ts", "export function ready(){}\nexport function other(){ unknownFn() }")
+	for _, goal := range []string{"callers", "callees"} {
+		var out, stderr bytes.Buffer
+		args := []string{"code", goal, "--at", "entry.ts:1:17", "--repo", root, "--home", home}
+		if code := Execute(t.Context(), args, nil, &out, &stderr); code != 0 {
+			t.Fatal(code, out.String(), stderr.String())
+		}
+		if strings.Contains(out.String(), "unresolved call") != (goal == "callers") {
+			t.Fatalf("%s: %s", goal, out.String())
+		}
 	}
 }

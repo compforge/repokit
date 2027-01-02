@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 
+	cganalysis "github.com/compforge/codegraph/pkg/analysis"
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/spf13/cobra"
 )
@@ -35,20 +36,32 @@ func writeCallers(w io.Writer, report repokit.CallersReport) error {
 			return err
 		}
 	}
-	return writeCoverage(w, report.Snapshot.Complete, len(report.Diagnostics), len(report.Remarks.Missed))
+	return writeCoverage(w, report.Snapshot.Complete, len(report.Diagnostics), report.Coverage)
 }
 
-func writeCoverage(w io.Writer, complete bool, diagnostics, missed int) error {
+func writeCoverage(w io.Writer, complete bool, diagnostics int, coverage *cganalysis.Coverage) error {
 	var details []string
 	if !complete || diagnostics > 0 {
-		details = append(details, fmt.Sprintf("Capture complete=%t; %d graph diagnostic(s)", complete, diagnostics))
+		details = append(details, fmt.Sprintf("Capture complete=%t · %d graph diagnostic(s)", complete, diagnostics))
 	}
-	if missed > 0 {
-		details = append(details, fmt.Sprintf("%d unresolved binding(s)", missed))
+	if coverage != nil {
+		if coverage.Missed > 0 {
+			scope := "in the selected declaration"
+			if coverage.Goal == cganalysis.Callers {
+				scope = "across analyzed documents"
+			}
+			details = append(details, fmt.Sprintf("%d unresolved call(s) %s", coverage.Missed, scope))
+		}
+		if coverage.Dynamic+coverage.External > 0 {
+			details = append(details, fmt.Sprintf("%d dynamic, %d external call remark(s)", coverage.Dynamic, coverage.External))
+		}
+		if coverage.DeferredImports > 0 {
+			details = append(details, fmt.Sprintf("%d deferred import(s)", coverage.DeferredImports))
+		}
 	}
 	if len(details) == 0 {
 		return nil
 	}
-	_, err := fmt.Fprintf(w, "%s. See --json for coverage details.\n", strings.Join(details, "; "))
+	_, err := fmt.Fprintf(w, "%s. See --json for coverage details.\n", strings.Join(details, " · "))
 	return err
 }

@@ -53,7 +53,8 @@ func (r Position) symbolRoot(data []byte) (cganalysis.Root, error) {
 
 type CallDeclaration struct {
 	Declaration
-	Remarks cganalysis.Remarks
+	Remarks  cganalysis.Remarks   `json:"remarks"`
+	Coverage *cganalysis.Coverage `json:"coverage,omitempty"`
 }
 
 // +spec=Keep input and graph diagnostics separate from resolution remarks even when a lookup fails.
@@ -89,6 +90,8 @@ func Callable(ctx context.Context, req Position, goal cganalysis.Goal) (report C
 	graph, result, err := session.Analyze(ctx, cganalysis.Request{Goal: goal, Roots: []cganalysis.Root{root}, Level: cganalysis.O2})
 	report.Diagnostics = append(report.Diagnostics, result.Diagnostics...)
 	report.Remarks = result.Remarks
+	coverage := result.Coverage()
+	report.Coverage = &coverage
 	if err != nil {
 		return report, nil, fmt.Errorf("resolve calls at %s:%d:%d: %w", req.Path, req.Line, req.Column, err)
 	}

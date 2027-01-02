@@ -7,6 +7,7 @@ import (
 	cg "github.com/compforge/codegraph"
 
 	"github.com/compforge/repokit/apps/cli/internal/stats"
+	"github.com/compforge/repokit/apps/cli/internal/viewer"
 	"github.com/compforge/repokit/toolkit/go"
 	"github.com/compforge/repokit/toolkit/go/depot"
 	"github.com/compforge/repokit/toolkit/go/forge"
@@ -99,7 +100,9 @@ func describeResult(r *commandResult, data any) {
 		r.Summary = v.summary()
 		r.analysisDiagnostics(v.Snapshot.Diagnostics, "snapshot", "/data/snapshot/diagnostics")
 		for i, d := range v.Diagnostics {
-			r.graphDiagnostic(i, d.Diagnostic)
+			if d.Channel == viewer.Input {
+				r.graphDiagnostic(i, d.Diagnostic)
+			}
 		}
 	case repokit.SnapshotReport:
 		r.Summary = fmt.Sprintf("Captured %d files; complete=%t", v.FileCount, v.Complete)

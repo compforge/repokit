@@ -24,22 +24,71 @@ import (
 //go:embed static
 var assets embed.FS
 
-// Diagnostic adds the derived category to the original graph evidence on the wire.
+// Diagnostic preserves the CodeGraph channel independently of cause.
 type Diagnostic struct {
 	cg.Diagnostic
+	Channel  string                `json:"channel"`
 	Category cg.DiagnosticCategory `json:"category"`
 }
 
-func writeGraph(w http.ResponseWriter, graph *repokit.GraphSnapshot) {
-	diagnostics := make([]Diagnostic, len(graph.Diagnostics))
-	for i, d := range graph.Diagnostics {
-		diagnostics[i] = Diagnostic{Diagnostic: d, Category: d.Category()}
+const (
+	Input    = "diagnostic"
+	Missed   = "missed"
+	Analysis = "analysis"
+)
+
+// Coverage summarizes an explicit batch. It has no session goal or remaining queue.
+type Coverage struct {
+	Diagnostics int `json:"diagnostics"`
+	Missed      int `json:"missed"`
+	Analysis    int `json:"analysis"`
+}
+
+// +spec=Both the page and the sampled CLI report count all channels before filtering.
+// +link=repo://docs/view.md
+func Findings(g *repokit.GraphSnapshot, visit func(Diagnostic)) (Coverage, map[cg.DiagnosticCategory]int) {
+	counts := Coverage{Diagnostics: len(g.Diagnostics), Missed: len(g.Remarks.Missed), Analysis: len(g.Remarks.Analysis)}
+	categories := (cganalysis.GraphReport{}).DiagnosticCounts()
+	emit := func(channel string, records []cg.Diagnostic) {
+		for _, d := range records {
+			category := d.Category()
+			categories[category]++
+			visit(Diagnostic{Diagnostic: d, Channel: channel, Category: category})
+		}
 	}
-	writeJSON(w, struct {
+	emit(Input, g.Diagnostics)
+	emit(Missed, g.Remarks.Missed)
+	emit(Analysis, g.Remarks.Analysis)
+	return counts, categories
+}
+
+func writeGraph(w http.ResponseWriter, graph *repokit.GraphSnapshot) {
+	data := struct {
 		*repokit.GraphSnapshot
-		Diagnostics []Diagnostic                  `json:"diagnostics"`
-		Categories  map[cg.DiagnosticCategory]int `json:"categories"`
-	}{graph, diagnostics, cganalysis.GraphReport{Diagnostics: graph.Diagnostics}.DiagnosticCounts()})
+		Diagnostics []Diagnostic `json:"diagnostics"`
+		Remarks     struct {
+			Passed   int          `json:"passed"`
+			Missed   []Diagnostic `json:"missed"`
+			Analysis []Diagnostic `json:"analysis"`
+		} `json:"remarks"`
+		Coverage   Coverage                      `json:"coverage"`
+		Categories map[cg.DiagnosticCategory]int `json:"categories"`
+	}{GraphSnapshot: graph}
+	data.Remarks.Passed = graph.Remarks.Passed
+	data.Diagnostics = make([]Diagnostic, 0, len(graph.Diagnostics))
+	data.Remarks.Missed = make([]Diagnostic, 0, len(graph.Remarks.Missed))
+	data.Remarks.Analysis = make([]Diagnostic, 0, len(graph.Remarks.Analysis))
+	data.Coverage, data.Categories = Findings(graph, func(d Diagnostic) {
+		switch d.Channel {
+		case Input:
+			data.Diagnostics = append(data.Diagnostics, d)
+		case Missed:
+			data.Remarks.Missed = append(data.Remarks.Missed, d)
+		case Analysis:
+			data.Remarks.Analysis = append(data.Remarks.Analysis, d)
+		}
+	})
+	writeJSON(w, data)
 }
 
 type Loader func(context.Context) (*repokit.GraphSnapshot, error)
