@@ -5,7 +5,7 @@ const { runInNewContext } = require("node:vm");
 const { join } = require("node:path");
 
 // +case=Filtering findings preserves the warning count and separates binding misses from known boundaries.
-test("diagnostics filters by channel, category and document", () => {
+test("diagnostics filters by channel, category and document", async () => {
   const element = () => ({
     style: {}, value: "", children: [], events: {},
     setAttribute() {},
@@ -19,7 +19,7 @@ test("diagnostics filters by channel, category and document", () => {
     return elements.get(id);
   };
   const document = { getElementById: get, createElement: element, createTextNode: String, querySelectorAll: () => [] };
-  const context = { document, fetch: () => new Promise(() => {}) };
+  const context = { document, AbortController, URLSearchParams, clearTimeout, setTimeout, fetch: () => new Promise(() => {}) };
   const app = readFileSync(join(__dirname, "static/app.js"), "utf8");
   runInNewContext(app, context);
   const scope = {analysis: {level: "O0", candidates: 12}, documents: 10};
@@ -29,18 +29,15 @@ test("diagnostics filters by channel, category and document", () => {
   const item = (code, path, category, channel) => ({code, category, channel, message: code, location: {path}});
   const categories = {dynamic: 2, environment: 1, unknown: 1, external: 1};
   context.data = {
-    categories, snapshot: {diagnostics: [item("capture_error", "a.py")]},
-    diagnostics: [item("unresolved_import", "a.py", "environment", "diagnostic")],
+    state: "ready", version: "x", categories, captureGaps: 1,
     coverage: {diagnostics: 1, missed: 1, analysis: 3},
-    remarks: {
-      missed: [{...item("dynamic_call", "a.py", "unknown", "missed"), reason: "receiver_type_unknown"}],
-      analysis: [
-        item("dynamic_call", "b.py", "dynamic", "analysis"),
-        item("dynamic_reference", "a.py", "dynamic", "analysis"),
-        item("external_reference", "b.py", "external", "analysis"),
-      ],
-    },
   };
+  const pages = [];
+  context.fetch = (path, {signal}) => new Promise(resolve => {
+    pages.push({url: new URL(path, "http://localhost"), signal, reply: (items, total) => resolve({
+      ok: true, json: async () => ({items, total, limit: 1}),
+    })});
+  });
   runInNewContext("model = data; renderDiagnostics()", context);
   const evidence = get("typescript-evidence");
   assert.equal(evidence.hidden, true);
@@ -51,34 +48,38 @@ test("diagnostics filters by channel, category and document", () => {
   context.data.typeScript.push({bin:"app/node_modules",skipped:"no local declarations"});
   context.renderDiagnostics();
   assert.match(evidence.textContent, /app\/node_modules · skipped .*no local declarations/);
-  const codes = () => get("diagnostic-list").children.slice(1).map(row => row.children[0].textContent);
-  const visible = ["capture_error", "unresolved_import"];
-  assert.deepEqual(codes(), visible);
+  const codes = () => get("diagnostic-list").children.map(row => row.children[0].textContent);
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const first = pages.at(-1);
+  first.reply([item("capture_error", "a.py")], 2);
+  await flush();
+  assert.deepEqual(codes(), ["capture_error"]);
   assert.equal(get("diagnostic-count").textContent, 2);
   assert.equal(get("channel-all").textContent, "All (6)");
-  const select = key => get("channel-" + key).events.click();
-  select("missed");
+  assert.equal(get("diagnostic-range").textContent, "1–1 of 2");
+  get("next-page").onclick();
+  const stale = pages.at(-1);
+  assert.equal(stale.url.searchParams.get("offset"), "1");
+  get("channel-missed").events.click();
+  const latest = pages.at(-1);
+  assert.equal(stale.signal.aborted, true);
+  assert.equal(latest.url.searchParams.get("version"), "x");
+  assert.equal(latest.url.searchParams.get("channel"), "missed");
+  assert.equal(latest.url.searchParams.get("offset"), "0");
+  latest.reply([item("dynamic_call", "b.py", "unknown", "missed")], 1);
+  await flush();
+  stale.reply([item("wrong", "a.py")], 2);
+  await flush();
   assert.deepEqual(codes(), ["dynamic_call"]);
-  select("analysis");
-  assert.deepEqual(codes(), ["dynamic_call", "dynamic_reference", "external_reference"]);
-  context.showDiagnostics("a.py", "analysis");
-  assert.deepEqual(codes(), ["dynamic_reference"]);
-  select("all");
-  assert.deepEqual(codes(), [...visible, "dynamic_call", "dynamic_reference"]);
+  assert.equal(get("next-page").disabled, true);
   assert.equal(get("diagnostic-count").textContent, 2);
   context.setDiagnosticCategories(categories);
   assert.equal(get("diagnostic-category").children[0].textContent, "All categories (5)");
-  get("diagnostic-search").value = "";
-  get("diagnostic-category").value = "dynamic";
-  get("diagnostic-category").events.change();
-  assert.deepEqual(codes(), ["capture_error", "dynamic_call", "dynamic_reference"]);
   get("diagnostic-category").value = "unknown";
   get("diagnostic-category").events.change();
-  assert.deepEqual(codes(), ["capture_error", "dynamic_call"]);
-  get("diagnostic-search").value = "receiver_type_unknown";
-  get("diagnostic-search").events.input();
-  assert.deepEqual(codes(), ["dynamic_call"]);
-  context.showDiagnostics("a.py");
-  assert.equal(get("diagnostic-category").value, "");
-  assert.deepEqual(codes(), visible);
+  assert.equal(pages.at(-1).url.searchParams.get("category"), "unknown");
+  context.showDiagnostics("a.py", "all");
+  assert.equal(pages.at(-1).url.searchParams.get("q"), "a.py");
+  assert.equal(pages.at(-1).url.searchParams.get("category"), "");
+  assert.equal(pages.at(-1).url.searchParams.get("channel"), "all");
 });

@@ -79,56 +79,26 @@ function degreeStops({ ranked, metrics }) {
   return stops;
 }
 
-// Select the presentation grain independently of the path the reader took.
-// Component roots are directory roles. Their paths refer to the same layout
-// even if the graph's document budget excluded all files under a root.
-function graphAtLevel(snapshot, level, scope) {
-  const { components, nodes, relations } = snapshot;
-  const dirs = new Map(nodes.filter(n => n.kind === "Directory").map(n => [n.path, n]));
-  const symbols = new Set(snapshot.symbolIds);
-  function within(n) {
-    if (!scope) return true;
-    const path = n.path || n.location?.path;
-    if (!path) return false;
-    if (scope.kind === "Component") return ownerOf(components, path)?.root === scope.path;
-    if (scope.kind === "Document") return path === scope.path;
-    return scope.path === "." || path === scope.path || path.startsWith(scope.path + "/");
-  }
-  if (level === "Component") {
-    const roots = components.map(c => ({
-      id: dirs.get(c.root)?.id || "component:" + c.root,
-      kind: "Component", path: c.root, name: c.root,
-    }));
-    const ids = new Map(roots.map(n => [n.path, n.id]));
-    const links = [];
-    for (const dep of snapshot.componentDependencies || []) {
-      for (const proof of dep.evidence) {
-        links.push({
-          source: ids.get(dep.source), target: ids.get(dep.target), kind: dep.kind,
-          location: {path: proof.path}, targetPath: proof.targetPath,
-          declaration: proof.declaration, sourceRelationIds: proof.sourceRelationIds,
-          confidence: proof.confidence || "exact",
-        });
-      }
+// A component may have no admitted documents or directory node.
+function componentGraph(components, snapshot) {
+  const dirs = new Map(snapshot.nodes.map(n => [n.path, n]));
+  const roots = components.map(c => ({
+    id: dirs.get(c.root)?.id || "component:" + c.root,
+    kind: "Component", path: c.root, name: c.root,
+  }));
+  const ids = new Map(roots.map(n => [n.path, n.id]));
+  const links = [];
+  for (const dep of snapshot.componentDependencies || []) {
+    for (const proof of dep.evidence) {
+      links.push({
+        source: ids.get(dep.source), target: ids.get(dep.target), kind: dep.kind,
+        location: {path: proof.path}, targetPath: proof.targetPath,
+        declaration: proof.declaration, sourceRelationIds: proof.sourceRelationIds,
+        confidence: proof.confidence || "exact",
+      });
     }
-    return {nodes: roots, relations: links};
   }
-  if (level === "All") return {nodes, relations};
-  const selected = nodes.filter(n => within(n) && (level === "Symbol" ? symbols.has(n.id) : n.kind === level));
-  const ids = new Set(selected.map(n => n.id));
-  let links;
-  if (level === "Document") {
-    links = [...(snapshot.documentDependencies || []), ...relations.filter(r => r.kind === "links_to")];
-  } else if (level === "Directory") {
-    links = [...(snapshot.directoryDependencies || []), ...relations.filter(r => r.kind === "located_in")];
-  } else {
-    const kinds = new Set(["calls", "reads", "writes", "uses_type", "captures", "extends", "implements", "overrides", "contains", "encloses"]);
-    links = relations.filter(r => kinds.has(r.kind));
-  }
-  return {
-    nodes: selected,
-    relations: links.filter(r => ids.has(r.source) && ids.has(r.target)),
-  };
+  return {nodes: roots, relations: links};
 }
 
 function ownerOf(components, path) {

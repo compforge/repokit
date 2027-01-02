@@ -613,6 +613,8 @@ footer {
   max-width: 600px;
   margin: 8px 0 20px;
 }
+.pagination { align-items: center; }
+.pagination,
 #diagnostic-channels {
   display: flex;
   flex-wrap: wrap;

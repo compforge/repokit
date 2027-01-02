@@ -5,7 +5,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -53,7 +52,9 @@ func Findings(g *repokit.GraphSnapshot, visit func(Diagnostic)) (Coverage, map[c
 		for _, d := range records {
 			category := d.Category()
 			categories[category]++
-			visit(Diagnostic{Diagnostic: d, Channel: channel, Category: category})
+			if visit != nil {
+				visit(Diagnostic{Diagnostic: d, Channel: channel, Category: category})
+			}
 		}
 	}
 	emit(Input, g.Diagnostics)
@@ -62,42 +63,17 @@ func Findings(g *repokit.GraphSnapshot, visit func(Diagnostic)) (Coverage, map[c
 	return counts, categories
 }
 
-func writeGraph(w http.ResponseWriter, graph *repokit.GraphSnapshot) {
-	data := struct {
-		*repokit.GraphSnapshot
-		Diagnostics []Diagnostic `json:"diagnostics"`
-		Remarks     struct {
-			Passed   int          `json:"passed"`
-			Missed   []Diagnostic `json:"missed"`
-			Analysis []Diagnostic `json:"analysis"`
-		} `json:"remarks"`
-		Coverage   Coverage                      `json:"coverage"`
-		Categories map[cg.DiagnosticCategory]int `json:"categories"`
-	}{GraphSnapshot: graph}
-	data.Remarks.Passed = graph.Remarks.Passed
-	data.Diagnostics = make([]Diagnostic, 0, len(graph.Diagnostics))
-	data.Remarks.Missed = make([]Diagnostic, 0, len(graph.Remarks.Missed))
-	data.Remarks.Analysis = make([]Diagnostic, 0, len(graph.Remarks.Analysis))
-	data.Coverage, data.Categories = Findings(graph, func(d Diagnostic) {
-		switch d.Channel {
-		case Input:
-			data.Diagnostics = append(data.Diagnostics, d)
-		case Missed:
-			data.Remarks.Missed = append(data.Remarks.Missed, d)
-		case Analysis:
-			data.Remarks.Analysis = append(data.Remarks.Analysis, d)
-		}
-	})
-	writeJSON(w, data)
-}
-
-type Loader func(context.Context) (*repokit.GraphSnapshot, error)
+type OnCapture = func(repokit.Repository, repokit.SnapshotReport)
+type Loader func(context.Context, OnCapture) (*repokit.GraphSnapshot, error)
 
 type server struct {
-	mu      sync.RWMutex
-	refresh sync.Mutex
-	current *repokit.GraphSnapshot
-	load    Loader
+	mu         sync.RWMutex
+	refresh    sync.Mutex
+	current    *repokit.GraphSnapshot
+	status     overview
+	generation uint64
+	initial    chan struct{}
+	load       Loader
 }
 
 func ValidateAddress(addr string) error {
@@ -127,44 +103,51 @@ func Run(ctx context.Context, addr string, load Loader, out io.Writer) error {
 		return err
 	}
 	defer listener.Close()
-	if _, err := fmt.Fprintln(out, "Building code graph…"); err != nil {
-		return err
+	ctx, cancel := context.WithCancel(ctx)
+	s := &server{load: load, initial: make(chan struct{})}
+	captured := make(chan error, 1)
+	go s.start(ctx, captured)
+	defer func() { cancel(); <-s.initial }()
+	select {
+	case err := <-captured:
+		if err != nil {
+			return err
+		}
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	initial, err := load(ctx)
-	if err != nil {
-		return err
-	}
-	s := &server{current: initial, load: load}
 	srv := &http.Server{Handler: s.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
-	if _, err := fmt.Fprintf(out, "Code graph: http://%s\n%s · %d/%d documents · %d nodes · %d relations · %d diagnostics\nPress Ctrl+C to stop.\n",
-		listener.Addr(), initial.Analysis.Level, initial.Documents, initial.Analysis.Candidates, len(initial.Nodes), len(initial.Relations), len(initial.Diagnostics)+len(initial.Snapshot.Diagnostics)); err != nil {
+	if _, err := fmt.Fprintf(out, "Code graph: http://%s\nPress Ctrl+C to stop.\n", listener.Addr()); err != nil {
 		return err
 	}
-	stopped := make(chan struct{})
-	defer close(stopped)
-	go func() {
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(listener) }()
+	initial := s.initial
+	for {
 		select {
+		case <-initial:
+			initial = nil
+			s.mu.RLock()
+			status := s.status
+			s.mu.RUnlock()
+			if status.Error != "" {
+				fmt.Fprintln(out, "Analysis failed.", status.Error)
+			} else {
+				fmt.Fprintf(out, "%s · %d/%d documents · %d nodes · %d relations · %d diagnostics\n", status.Analysis.Level, status.Documents, status.Analysis.Candidates, status.Nodes, status.Relations, status.Coverage.Diagnostics+status.CaptureGaps)
+			}
 		case <-ctx.Done():
-			shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
+			shutdown, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			defer stop()
 			if err := srv.Shutdown(shutdown); err != nil {
 				_ = srv.Close()
 			}
-		case <-stopped:
+			<-served
+			return nil
+		case err := <-served:
+			return err
 		}
-	}()
-	err = srv.Serve(listener)
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
 	}
-	return err
-}
-
-func (s *server) snapshot() *repokit.GraphSnapshot {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.current
 }
 
 func (s *server) handler() http.Handler {
@@ -174,8 +157,11 @@ func (s *server) handler() http.Handler {
 		panic(err)
 	} // Embedded directory is a build-time invariant.
 	mux.Handle("GET /", http.FileServer(http.FS(static)))
-	mux.HandleFunc("GET /api/graph", func(w http.ResponseWriter, r *http.Request) { writeGraph(w, s.snapshot()) })
-	mux.HandleFunc("GET /api/source", s.source)
+	mux.HandleFunc("GET /api/summary", s.summary)
+	mux.HandleFunc("GET /api/graph", s.published(graphView))
+	mux.HandleFunc("POST /api/evidence", s.published(evidence))
+	mux.HandleFunc("GET /api/diagnostics", s.published(diagnosticPage))
+	mux.HandleFunc("GET /api/source", s.published(source))
 	mux.HandleFunc("POST /api/refresh", s.reload)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
@@ -214,23 +200,15 @@ func (s *server) reload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.refresh.Unlock()
-	next, err := s.load(r.Context())
+	next, err := s.load(r.Context(), nil)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	s.mu.Lock()
-	s.current = next
-	s.mu.Unlock()
-	writeGraph(w, next)
+	writeJSON(w, s.publish(next))
 }
 
-func (s *server) source(w http.ResponseWriter, r *http.Request) {
-	snapshot := s.snapshot()
-	if r.URL.Query().Get("snapshot") != snapshot.Snapshot.Snapshot {
-		http.Error(w, "snapshot changed; reload the graph", http.StatusConflict)
-		return
-	}
+func source(w http.ResponseWriter, r *http.Request, snapshot *repokit.GraphSnapshot) {
 	path := r.URL.Query().Get("path")
 	data, ok := snapshot.Sources[path]
 	if !ok {

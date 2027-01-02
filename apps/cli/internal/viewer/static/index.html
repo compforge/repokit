@@ -21,18 +21,18 @@
         </div>
       </div>
       <div id="stats" class="stats">Loading snapshot…</div>
-      <button id="refresh">↻ Refresh snapshot</button>
+      <button id="refresh" disabled>↻ Refresh snapshot</button>
     </header>
     <div id="notice" role="status" hidden></div>
     <nav class="tabs" role="tablist" aria-label="Repository views">
       <button id="tab-components" role="tab" aria-selected="true" aria-controls="panel-components">Component <span id="component-count"></span></button>
-      <button id="tab-graph" role="tab" aria-selected="false" aria-controls="panel-graph" tabindex="-1">graph</button>
-      <button id="tab-diagnostics" role="tab" aria-selected="false" aria-controls="panel-diagnostics" tabindex="-1">diagnostics <span id="diagnostic-count"></span></button>
+      <button id="tab-graph" disabled role="tab" aria-selected="false" aria-controls="panel-graph" tabindex="-1">graph</button>
+      <button id="tab-diagnostics" disabled role="tab" aria-selected="false" aria-controls="panel-diagnostics" tabindex="-1">diagnostics <span id="diagnostic-count"></span></button>
       <small id="snapshot" class="snapshot"></small>
     </nav>
     <section id="panel-components" class="page-panel" role="tabpanel" aria-labelledby="tab-components">
       <h1>Repository components</h1>
-      <button id="show-dependencies" type="button">Explore component dependencies</button>
+      <button id="show-dependencies" disabled type="button">Explore component dependencies</button>
       <p>Component roots, languages, manifests and package tools from this snapshot.</p>
       <ul id="component-list" class="component-list"><li>Loading components…</li></ul>
     </section>
@@ -50,6 +50,11 @@
       <p class="meta" id="diagnostic-hint">Category totals span all finding types. Capture gaps appear under Diagnostics and All, outside graph categories.</p>
       <label for="diagnostic-search">Search diagnostics</label>
       <input id="diagnostic-search" type="search" placeholder="Filter by path, code, reason or message…" />
+      <div class="pagination">
+        <button id="previous-page" disabled>Previous</button>
+        <span id="diagnostic-range" role="status"></span>
+        <button id="next-page" disabled>Next</button>
+      </div>
       <div id="diagnostic-list"><p>Loading diagnostics…</p></div>
     </section>
     <main id="panel-graph" role="tabpanel" aria-labelledby="tab-graph" hidden>
@@ -64,11 +69,11 @@
       <section class="canvas">
         <div class="graph-controls" role="group" aria-label="Graph search and filters">
           <select id="level" aria-label="Graph level">
-            <option value="Component">Components</option>
+            <option value="Component" selected>Components</option>
             <option value="Directory">Directories</option>
             <option value="Document">Documents</option>
             <option value="Symbol">Symbols</option>
-            <option value="All" selected>All facts</option>
+            <option value="All">All facts</option>
           </select>
           <label class="layout-picker">Layout
             <select id="layout" aria-label="Graph layout">

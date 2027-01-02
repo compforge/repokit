@@ -65,7 +65,7 @@ test("semantic use kinds count neighbors while occurrence bindings do not", () =
   assert.equal(navigation.metrics.get("A").neighbors.size, 0);
 });
 
-const project = runInNewContext(readFileSync(join(__dirname, "static/reading-map.js"), "utf8") + "\n graphAtLevel;");
+const project = runInNewContext(readFileSync(join(__dirname, "static/reading-map.js"), "utf8") + "\n componentGraph;");
 test("directory roles and level changes preserve the original proofs", () => {
   const snapshot = {
     nodes: [
@@ -74,34 +74,14 @@ test("directory roles and level changes preserve the original proofs", () => {
       node("A","Function","a.ts"),node("B","Function","lib/b.ts"),
     ],
     components: [{root:"."},{root:"lib"},{root:"isolated"}],
-    symbolIds:["A","B"],
-    relations:[{...edge("A","B","calls"),id:"call"},edge("B","b","located_in"),
-      edge("b","child","located_in"),edge("child","root","located_in")],
-    documentDependencies:[{...edge("a","b","depends_on"),sourceRelationIds:["call"]}],
-    directoryDependencies:[{...edge("root","child","depends_on"),sourceRelationIds:["call"]}],
     componentDependencies:[{source:".",target:"lib",kind:"source",evidence:[
       {path:"a.ts",targetPath:"lib/b.ts",sourceRelationIds:["call"],confidence:"constrained"},
     ]}],
   };
-  const components = project(snapshot,"Component");
+  const components = project(snapshot.components,snapshot);
   assert.equal(components.nodes.length,3);
   assert.equal(components.relations[0].source,"root");
   assert.equal(components.relations[0].confidence,"constrained");
   assert.equal(components.relations[0].sourceRelationIds[0],"call");
-  const dirs = project(snapshot,"Directory");
-  assert.equal(dirs.relations.length,2);
-  assert.equal(dirs.relations.find(r => r.kind === "located_in").source,"child");
-  assert.equal(project(snapshot,"All").relations.filter(r => r.kind === "located_in").length,3);
-  assert.equal(project(snapshot,"Directory",components.nodes[0]).nodes.length,1);
-  const docs = project(snapshot,"Document",dirs.nodes[1]);
-  assert.equal(docs.nodes.length,1);
-  assert.equal(docs.nodes[0].id,"b");
-  assert.equal(docs.relations.length,0);
-  const symbols = project(snapshot,"Symbol",docs.nodes[0]);
-  assert.equal(symbols.nodes[0].id,"B");
-  assert.equal(project(snapshot,"Symbol").relations[0].kind,"calls");
-  const files = project(snapshot,"Document");
-  assert.equal(files.relations.length,1);
-  const map = build(files.nodes,files.relations,new Set(["Document"]),()=>true,false,false);
-  assert.equal(map.metrics.get("a").outgoing.size,1);
+  assert.equal(components.nodes[2].id,"component:isolated");
 });
