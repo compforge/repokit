@@ -124,14 +124,20 @@ View 一次分析选入的文档，候选范围和上限见 `data.analysis`。[�
 ## 模型与流程
 
 ```text
-工作区 → Git 内容捕获 → Document → CodeGraph
-                                 → 节点、关系、诊断 + 同版本源码
-                                 → Go HTTP server → Cytoscape.js
+工作区 → 捕获一次工作树 → 选定组件与文档
+                       ├─ 组件布局 → Component 首屏
+                       └─ 后台构图 → 发布只读快照 → 按需读取图、证据、诊断和源码
 ```
 
-CodeGraph 组合图引擎、语言提取和异步执行，提供代码图事实；RepoKit 拥有仓库输入与浏览体验。
-viewer 直接读取共享图，保留原始节点/关系 ID、具体类别、源码位置、confidence、basis 和 marker。
-它不经过 diff 的影响路径筛选，也不把 RepoKit 的配置范围或测试推荐混成共享图事实。
+命令在确认组件范围后打印地址。网页先展示组件列表，图和诊断在分析完成后开放。
+构图失败时页面保留组件列表和失败原因，可通过 Refresh snapshot 重试。
+选材、分析级别和预算仍作用于整个请求。切换图层只改变返回给浏览器的内容。
+一次性 `--diagnostics` 仍会等待构图结束。
+
+Viewer 保留一份 `GraphSnapshot`。Component、Directory、Document 和 Symbol 视图共享发布的节点和关系。
+Document 和 Directory 的 `depends_on` 保存端点、置信度和原始关系 ID。
+选中聚合边后点击 View source evidence，服务端按 ID 取回原始关系和端点。源码从同一快照读取。
+按层浏览不会为每一层复制整张图，选择 All facts 时仍需传输所有节点与关系。
 
 ## 页面布局
 
@@ -155,7 +161,7 @@ Component 按最近父组件的根目录包含关系嵌套，缩进与连线表�
 ### 选择观察层次
 
 Repository 页展示组件布局。选择 Explore component dependencies 查看[组件依赖](repository.md#component-graph)，
-也可以直接进入某个组件的目录范围。graph 页可独立选择 Components、Directories、Documents、Symbols 或 All facts。
+也可以直接进入某个组件的目录范围。graph 页默认从 Components 开始，可选择 Components、Directories、Documents、Symbols 或 All facts。
 
 - Components 使用组件根目录作为端点，区分源码、清单和构建三类证据。目录详情会标出仓库根和组件根，两个角色可以重合。
 - Directories、Documents 使用同一快照的聚合依赖。选择边后可通过 View source evidence 回查原始操作。
@@ -343,12 +349,12 @@ Git 内容快照仍按原有规则捕获这些文件。其他隐藏目录与普�
 
 图中 Document、Directory 仍保留 NodeKind 和既有关系，物料角色通过 Tags 表达。
 
-页面最多绘制 250 个节点和 800 条边，搜索结果最多显示 100 条，诊断列表最多显示 200 条；
-达到显示上限会提示继续缩小范围。展示限制不删除后端图事实。源码每次显示最多 400 行。
+页面最多绘制 250 个节点和 800 条边，搜索结果最多显示 100 条。诊断在服务端先筛选再分页，
+每页最多 100 条，Previous 和 Next 可浏览其余结果。展示限制不删除后端图事实。源码每次显示最多 400 行。
 
 页面只读内存中的捕获内容，不按请求路径重新访问磁盘。点击 Refresh snapshot 才重新捕获和构图，
-成功后原子替换上下文、图与源码的整个版本；失败仍可浏览旧图。来源请求携带 snapshot ID，版本过期返回冲突，
-防止另一个页面刷新后将旧位置配上新源码。构图仍是 best effort，捕获期间的变化单独报告。
+成功后整体替换上下文、图与源码，失败仍可浏览旧图。图、诊断、证据和源码请求携带发布版本。
+即使工作树内容摘要相同，外部声明也可能变化，因此每次发布都更新版本。过期请求返回 HTTP 409。构图仍是 best effort，捕获期间的变化单独报告。
 
 ## 交付与验证
 
@@ -360,5 +366,6 @@ viewer 的标准检查入口为 `make -C apps/cli format lint test build`。view
 刷新失败和并发、捕获忽略规则、展示资源、loopback 边界及取消退出。修改前端后额外运行
 `node --check internal/viewer/static/app.js`，并用实际浏览器验证搜索、图绘制、过滤、源码与刷新。
 
-组件上下文位于图 API 的顶层 `repository`、`components`；嵌套的 `snapshot` 使用内容报告 schema 2，
-不再承载结构元数据。两部分从同一捕获材料产生，刷新时与图、源码一同替换。
+浏览器从 `/api/summary` 获取 `repository`、`components`、快照标识和构图状态。
+初始状态为 `building` 时，`/api/summary?wait` 等待首次构图完成。进入 `ready` 后，
+浏览器按当前层次和范围请求 `/api/graph`，按筛选与页码请求 `/api/diagnostics`。

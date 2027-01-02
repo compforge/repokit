@@ -47,7 +47,7 @@ func put(t *testing.T, dir, name, content string) {
 }
 
 func loader(dir string) Loader {
-	return func(ctx context.Context) (*repokit.GraphSnapshot, error) {
+	return func(ctx context.Context, _ OnCapture) (*repokit.GraphSnapshot, error) {
 		return repokit.Graph(ctx, repokit.InputRequest{Repository: dir}, 100)
 	}
 }
@@ -64,18 +64,19 @@ func request(h http.Handler, method, path string) *httptest.ResponseRecorder {
 func TestGraphAndSourceAPI(t *testing.T) {
 	dir := repository(t)
 	put(t, dir, "package.json", `{"devDependencies":{"typescript":"*"},"packageManager":"pnpm@10.0.0"}`)
-	graph, err := loader(dir)(context.Background())
+	graph, err := loader(dir)(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &server{current: graph, load: loader(dir)}
+	s := &server{load: loader(dir)}
+	status := s.publish(graph)
 	h := s.handler()
-	w := request(h, "GET", "/api/graph")
+	w := request(h, "GET", "/api/graph?level=All&version="+url.QueryEscape(status.Version))
 	var got repokit.GraphSnapshot
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 		t.Fatal(w.Code, w.Body.String())
 	}
-	if len(got.Components) != 1 || got.Components[0].Name != "." || (*got.Components[0].Tools)[0].Name != "pnpm" {
+	if len(status.Components) != 1 || status.Components[0].Name != "." || (*status.Components[0].Tools)[0].Name != "pnpm" {
 		t.Fatalf("missing prepared context: %+v", got.Snapshot)
 	}
 	kinds := map[shared.RelationKind]bool{}
@@ -113,27 +114,27 @@ func TestGraphAndSourceAPI(t *testing.T) {
 	if strings.Contains(w.Body.String(), "Captured text without") {
 		t.Fatal("graph response leaked source body")
 	}
-	q := "/api/source?" + url.Values{"snapshot": {got.Snapshot.Snapshot}, "path": {"app.ts"}}.Encode()
+	q := "/api/source?" + url.Values{"version": {status.Version}, "path": {"app.ts"}}.Encode()
 	put(t, dir, "app.ts", "export function changed() {}\n")
 	put(t, dir, "package.json", `{"devDependencies":{"typescript":"*"},"packageManager":"yarn@1.0.0"}`)
-	if (*s.snapshot().Components[0].Tools)[0].Name != "pnpm" {
+	if (*s.current.Components[0].Tools)[0].Name != "pnpm" {
 		t.Fatal("context changed before refresh")
 	}
 
 	if w = request(h, "GET", q); w.Code != 200 || !strings.Contains(w.Body.String(), "entry()") || strings.Contains(w.Body.String(), "changed()") {
 		t.Fatal("source drifted from graph", w.Body.String())
 	}
-	if w = request(h, "POST", "/api/refresh"); w.Code != 200 || !strings.Contains(w.Body.String(), "changed") {
+	if w = request(h, "POST", "/api/refresh"); w.Code != 200 || !strings.Contains(w.Body.String(), "yarn") || strings.Contains(w.Body.String(), "changed") {
 		t.Fatal("refresh failed", w.Body.String())
 	}
-	if (*s.snapshot().Components[0].Tools)[0].Name != "yarn" {
+	if (*s.current.Components[0].Tools)[0].Name != "yarn" {
 		t.Fatal("refresh did not replace context")
 	}
 	if w = request(h, "GET", q); w.Code != http.StatusConflict {
 		t.Fatal("stale source request accepted", w.Code)
 	}
 	for _, path := range []string{"../outside", "ignored.ts", "/etc/passwd"} {
-		q = "/api/source?" + url.Values{"snapshot": {s.snapshot().Snapshot.Snapshot}, "path": {path}}.Encode()
+		q = "/api/source?" + url.Values{"version": {s.status.Version}, "path": {path}}.Encode()
 		if w = request(h, "GET", q); w.Code != 404 {
 			t.Fatalf("%s: %d", path, w.Code)
 		}
@@ -149,11 +150,12 @@ func TestGraphAndSourceAPI(t *testing.T) {
 func TestRefreshFailureAndConcurrency(t *testing.T) {
 	original := &repokit.GraphSnapshot{Snapshot: repokit.SnapshotReport{Snapshot: "old"}}
 	entered, release := make(chan struct{}), make(chan struct{})
-	s := &server{current: original, load: func(context.Context) (*repokit.GraphSnapshot, error) {
+	s := &server{load: func(context.Context, OnCapture) (*repokit.GraphSnapshot, error) {
 		close(entered)
 		<-release
 		return nil, errors.New("capture failed")
 	}}
+	s.publish(original)
 	h := s.handler()
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() { done <- request(h, "POST", "/api/refresh") }()
@@ -161,14 +163,14 @@ func TestRefreshFailureAndConcurrency(t *testing.T) {
 	if w := request(h, "POST", "/api/refresh"); w.Code != 409 {
 		t.Fatal(w.Code)
 	}
-	if w := request(h, "GET", "/api/graph"); w.Code != 200 || !strings.Contains(w.Body.String(), "old") {
+	if w := request(h, "GET", "/api/summary"); w.Code != 200 || !strings.Contains(w.Body.String(), "old") {
 		t.Fatal(w.Body.String())
 	}
 	close(release)
 	if w := <-done; w.Code != 500 {
 		t.Fatal(w.Code)
 	}
-	if s.snapshot() != original {
+	if s.current != original {
 		t.Fatal("failed refresh changed graph")
 	}
 }
@@ -230,7 +232,11 @@ func TestServerShutdown(t *testing.T) {
 	writer := &readyWriter{ready: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
-		done <- Run(ctx, "127.0.0.1:0", func(context.Context) (*repokit.GraphSnapshot, error) { return &repokit.GraphSnapshot{}, nil }, writer)
+		done <- Run(ctx, "127.0.0.1:0", func(ctx context.Context, capture OnCapture) (*repokit.GraphSnapshot, error) {
+			capture(repokit.Repository{}, repokit.SnapshotReport{})
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}, writer)
 	}()
 	select {
 	case <-writer.ready:
@@ -296,22 +302,17 @@ func TestDiagnosticCategoriesOnRefresh(t *testing.T) {
 			Analysis: []shared.Diagnostic{{Code: "dynamic_call", Resolution: shared.Resolution{Status: shared.StatusDynamic}}},
 		},
 	}
-	s := &server{current: g, load: func(context.Context) (*repokit.GraphSnapshot, error) { return g, nil }}
-	for method, path := range map[string]string{"GET": "/api/graph", "POST": "/api/refresh"} {
-		w := request(s.handler(), method, path)
-		var got struct {
-			Diagnostics []Diagnostic
-			Coverage    Coverage
-			Remarks     struct {
-				Passed           int
-				Missed, Analysis []Diagnostic
-			}
-			Categories map[shared.DiagnosticCategory]int
+	s := &server{load: func(context.Context, OnCapture) (*repokit.GraphSnapshot, error) { return g, nil }}
+	s.publish(g)
+	for _, tc := range []struct{ method, path string }{{"GET", "/api/summary"}, {"POST", "/api/refresh"}} {
+		w := request(s.handler(), tc.method, tc.path)
+		var got overview
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Coverage != (Coverage{Diagnostics: 1, Missed: 1, Analysis: 1}) || got.Categories[shared.DiagnosticDynamic] != 1 || got.Categories[shared.DiagnosticUnknown] != 2 || len(got.Categories) != 6 || strings.Contains(w.Body.String(), "dynamic_call") {
+			t.Fatal(err, w.Body.String())
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Diagnostics) != 1 || got.Diagnostics[0].Channel != Input || got.Diagnostics[0].Code != "parse_error" ||
-			got.Coverage != (Coverage{Diagnostics: 1, Missed: 1, Analysis: 1}) || got.Remarks.Passed != 4 ||
-			len(got.Remarks.Missed) != 1 || got.Remarks.Missed[0].Channel != Missed || got.Remarks.Missed[0].Category != shared.DiagnosticUnknown ||
-			len(got.Remarks.Analysis) != 1 || got.Remarks.Analysis[0].Channel != Analysis || got.Categories[shared.DiagnosticDynamic] != 1 || got.Categories[shared.DiagnosticUnknown] != 2 || len(got.Categories) != 6 {
+		w = request(s.handler(), "GET", "/api/diagnostics?channel=all&version="+url.QueryEscape(got.Version))
+		var page struct{ Items []Diagnostic }
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.Items) != 3 || page.Items[0].Channel != Input || page.Items[0].Code != "parse_error" || page.Items[1].Channel != Missed || page.Items[1].Category != shared.DiagnosticUnknown || page.Items[2].Channel != Analysis {
 			t.Fatal(err, w.Body.String())
 		}
 	}

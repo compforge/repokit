@@ -6,7 +6,7 @@ const make = (tag, text, cls) => {
   if (cls) e.className = cls;
   return e;
 };
-let model, currentGraph, proofs,
+let model, currentGraph,
   nodes = new Map(),
   sourceContributions = new Map(),
   mode = { type: "overview" },
@@ -75,48 +75,95 @@ function analysisSummary(data) {
 
 function setModel(data) {
   model = data;
-  setDiagnosticCategories(data.categories);
-  proofs = new Map(data.relations.map(r => [r.id, r]));
-  // Index once per snapshot: document aggregation visits every relationship.
-  sourceContributions = new Map();
-  for (const r of data.relations) {
-    if (r.kind !== "declares") continue;
-    if (!sourceContributions.has(r.target)) sourceContributions.set(r.target, new Set());
-    sourceContributions.get(r.target).add(r.location.path);
-  }
+  clearGraph();
+  diagnosticRequest?.abort();
+  clearTimeout(diagnosticTimer);
+  diagnosticOffset = 0;
+  const ready = data.state === "ready";
+  $("diagnostic-list").replaceChildren();
+  $("refresh").disabled = data.state === "building";
+  $("tab-graph").disabled = $("tab-diagnostics").disabled = $("show-dependencies").disabled = !ready;
   const repository = data.repository;
-  $("repo").textContent = repository
-    ? `${repository.forge.name}/${repository.path}`
-    : data.snapshot.checkout;
+  $("repo").textContent = repository ? repository.forge.name + "/" + repository.path : data.snapshot.checkout;
   $("repo").title = data.snapshot.checkout;
   $("component-count").textContent = data.components.length;
-  $("snapshot").textContent =
-    `${analysisSummary(data)}\n${data.snapshot.snapshot}`;
+  $("snapshot").textContent = (ready ? analysisSummary(data) + "\n" : "") + data.snapshot.snapshot;
   renderComponents();
-  renderDiagnostics();
-  selectLevel($("level").value);
-  if (!data.snapshot.complete)
-    notice("Snapshot has capture gaps. Open Diagnostics for details.");
-  else if (data.documents < data.analysis.candidates)
-    notice("Some candidate documents were omitted. Check Diagnostics for input limits and read errors.");
+  if (!ready) {
+    $("stats").textContent = data.components.length + " components";
+    notice(data.error || "Components ready. Analyzing captured documents…");
+    return;
+  }
+  setDiagnosticCategories(data.categories);
+  $("diagnostic-count").textContent = data.captureGaps + data.coverage.diagnostics;
+  notice(!data.snapshot.complete ? "Snapshot has capture gaps. Open Diagnostics for details."
+    : data.documents < data.analysis.candidates ? "Some candidate documents were omitted. Check Diagnostics for details." : "");
+  activateTab(activeTab);
 }
 
-function explore(level, scope) {
-  selectLevel(level, scope);
-  if (activeTab !== "graph") activateTab("graph");
+let graphRequest;
+function clearGraph() {
+  graphRequest?.abort();
+  graphRequest = undefined;
+  currentGraph = readingMap = undefined;
+  cy?.destroy();
+  cy = undefined;
+  $("degree").oninput = $("zoom-in").onclick = $("zoom-out").onclick = null;
+  $("result-count").textContent = "";
+  nodes.clear();
+  sourceContributions.clear();
+  ++detailEpoch;
+  $("details").replaceChildren();
+  $("results").replaceChildren();
 }
 
-function selectLevel(level, scope) {
+async function explore(level, scope) {
+  if (model?.state !== "ready") return;
+  clearGraph();
+  const request = new AbortController();
+  graphRequest = request;
   $("level").value = level;
+  if (activeTab !== "graph") activateTab("graph");
+  $("details").replaceChildren(make("p", "Loading graph…"));
+  const params = new URLSearchParams({version: model.version, level});
+  if (scope) {
+    params.set("scope", scope.kind);
+    params.set("path", scope.path);
+  }
+  try {
+    const data = await api("/api/graph?" + params, {signal: request.signal});
+    if (request.signal.aborted) return;
+    selectLevel(level, scope, level === "Component" ? componentGraph(model.components, data) : data);
+    return currentGraph;
+  } catch (err) {
+    if (!request.signal.aborted) $("details").replaceChildren(make("p", err.message));
+  } finally {
+    if (graphRequest === request) graphRequest = undefined;
+  }
+}
+
+async function openDocument(path) {
+  const graph = await explore("Document", {kind: "Directory", path: path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "."});
+  const doc = graph?.nodes.find(n => n.path === path);
+  if (doc) focusNode(doc);
+}
+
+function selectLevel(level, scope, data) {
   $("confidence").value = "all";
   $("search").value = "";
   $("clear-scope").hidden = !scope;
   $("clear-scope").textContent = scope ? scope.path + " ×" : "";
   $("clear-scope").title = "Show the entire repository";
-  const data = graphAtLevel(model, level, scope);
   currentGraph = data;
-  nodes = new Map(model.nodes.map(n => [n.id, n]));
-  for (const n of data.nodes) nodes.set(n.id, n);
+  nodes = new Map(data.nodes.map(n => [n.id, n]));
+  sourceContributions = new Map(Object.entries(data.contributions || {}).map(([id, paths]) => [id, new Set(paths)]));
+  if (level === "All") {
+    for (const r of data.relations) {
+      if (r.kind !== "declares") continue;
+      if (!sourceContributions.has(r.target)) sourceContributions.set(r.target, new Set());
+      sourceContributions.get(r.target).add(r.location.path);
+    }
+  }
   const kinds = [...new Set(data.relations.map((r) => r.kind))].sort();
   enabledKinds.clear();
   $("kinds").replaceChildren();
@@ -162,13 +209,10 @@ function selectLevel(level, scope) {
       "Select a document, symbol or relationship to inspect its source and evidence.",
     ),
   );
-  cy?.destroy();
-  cy = undefined;
   updateReadingMap();
-  activateTab(activeTab);
 }
 function updateReadingMap() {
-  if (!model) return;
+  if (!currentGraph) return;
   readingMap = buildReadingMap(currentGraph.nodes, currentGraph.relations, enabledNodeKinds, accepted, $("include-supporting").checked, $("level").value === "All");
   $("degree").value = 0;
   if (mode.id && !readingMap.metrics.has(mode.id)) mode = { type: "overview" };
@@ -494,13 +538,14 @@ function overviewLabels(graph) {
 
 // +spec=`Component, graph and diagnostics have separate panels sharing one snapshot`
 function activateTab(name) {
+  if (model?.state !== "ready" && name !== "components") return;
   activeTab = name;
   if (model) {
     $("stats").textContent = name === "components"
       ? `${model.components.length} components`
       : name === "diagnostics"
         ? diagnosticStats()
-        : `${model.documents} documents · ${model.nodes.length} nodes · ${model.relations.length} relations`;
+        : `${model.documents} documents · ${model.nodes} nodes · ${model.relations} relations`;
   }
   for (const tab of document.querySelectorAll('[role="tab"]')) {
     const selected = tab.id === `tab-${name}`;
@@ -509,8 +554,11 @@ function activateTab(name) {
     $(tab.getAttribute("aria-controls")).hidden = !selected;
   }
   if (name === "graph") {
-    if (cy) cy.resize();
+    if (!currentGraph && !graphRequest) explore($("level").value);
+    else if (cy) cy.resize();
     else renderGraph();
+  } else if (name === "diagnostics") {
+    renderDiagnostics(diagnosticOffset);
   }
 }
 // +spec=`Each component is nested under its nearest containing component root`
@@ -555,8 +603,10 @@ function renderComponents() {
         depot.append(make("p", `${bin.path} · ${bin.kind}`, "meta"));
       metadata.append(depot);
     }
-    item.append(metadata, button("Explore directories", () =>
-      explore("Directory", {kind: "Component", path: component.root})));
+    const exploreButton = button("Explore directories", () =>
+      explore("Directory", {kind: "Component", path: component.root}));
+    exploreButton.disabled = model.state !== "ready";
+    item.append(metadata, exploreButton);
     const children = make("ul", undefined, "component-children");
     children.hidden = true;
     row.append(item, children);
@@ -587,9 +637,9 @@ function showNode(n) {
   if (n.path === ".") panel.append(make("span", "Repository root", "badge"));
   if (n.kind === "Directory" && component?.root === path) {
     panel.append(make("span", "Component root", "badge"));
-    panel.append(button("View component dependencies", () => {
-      explore("Component");
-      const root = currentGraph.nodes.find(c => c.path === path);
+    panel.append(button("View component dependencies", async () => {
+      const graph = await explore("Component");
+      const root = graph?.nodes.find(c => c.path === path);
       if (root) focusNode(root);
     }));
   }
@@ -603,7 +653,7 @@ function showNode(n) {
       "meta",
     ),
   );
-  const metric = readingMap.metrics.get(n.id);
+  const metric = nodes.get(n.id) === n && readingMap.metrics.get(n.id);
   if (metric) {
     panel.append(make("p", `${metric.neighbors.size} distinct semantic neighbors · ${metric.incoming.size} incoming · ${metric.outgoing.size} outgoing`, "meta"));
     panel.append(button("Explore this neighborhood", () => focusNode(n)));
@@ -619,20 +669,16 @@ function showNode(n) {
   } else if (n.kind === "Document") {
     panel.append(button("Explore symbols", () => explore("Symbol", n)));
   }
-  const incoming = currentGraph.relations.filter((r) => r.target === n.id),
-    outgoing = currentGraph.relations.filter((r) => r.source === n.id);
-  panel.append(
-    make("h3", `${incoming.length} incoming · ${outgoing.length} outgoing`),
-  );
-  panel.append(
-    button("Inspect relationships", () =>
-      showRelations([...incoming, ...outgoing]),
-    ),
-  );
+  if (nodes.get(n.id) === n) {
+    const incoming = currentGraph.relations.filter(r => r.target === n.id);
+    const outgoing = currentGraph.relations.filter(r => r.source === n.id);
+    panel.append(make("h3", incoming.length + " incoming · " + outgoing.length + " outgoing"));
+    panel.append(button("Inspect relationships", () => showRelations([...incoming, ...outgoing])));
+  }
   if (n.kind === "Component") return;
   if (n.kind === "Directory") {
     panel.append(make("h3", "Captured children"));
-    for (const r of incoming.filter((r) => r.kind === "located_in")) {
+    for (const r of currentGraph.relations.filter(r => r.target === n.id && r.kind === "located_in")) {
       const child = nodes.get(r.source);
       if (child) panel.append(button(label(child), () => focusNode(child)));
     }
@@ -641,24 +687,18 @@ function showNode(n) {
   if (!n.location) {
     panel.append(make("h3", "Contributing documents"));
     for (const path of sourcePaths(n)) {
-      const doc = model.nodes.find((node) => node.kind === "Document" && node.location.path === path);
-      if (doc) panel.append(button(path, () => focusNode(doc)));
+      panel.append(button(path, () => openDocument(path)));
     }
     return;
   }
-  for (const [channel, records] of Object.entries(graphFindings())) {
-    const count = records.filter(d => d.location.path === n.location.path).length;
-    if (count)
-      panel.append(button(channelLabels[channel] + " (" + count + ")", () => showDiagnostics(n.location.path, channel)));
-  }
+  panel.append(button("Document diagnostics", () => showDiagnostics(n.location.path, "all")));
   panel.append(make("h3", "Captured source"));
   const pre = make("pre", "Loading…", "source");
   panel.append(pre);
-  const requestedSnapshot = model.snapshot.snapshot;
   api(
     "/api/source?" +
       new URLSearchParams({
-        snapshot: requestedSnapshot,
+        version: model.version,
         path: n.location.path,
         from: String(Math.max(1, (n.location.line || 1) - 5)),
       }),
@@ -690,8 +730,8 @@ function showNode(n) {
       if (epoch === detailEpoch) pre.textContent = err.message;
     });
 }
-function showRelations(relations) {
-  ++detailEpoch;
+function showRelations(relations, endpoints = nodes) {
+  const epoch = ++detailEpoch;
   const panel = $("details");
   panel.replaceChildren(
     make("h2", "Relationship evidence"),
@@ -707,27 +747,27 @@ function showRelations(relations) {
       make("span", r.confidence, `badge ${r.confidence}`),
     );
     for (const [index, id] of [r.source, r.target].entries()) {
-      const n = nodes.get(id);
-      if (n) item.append(button(label(n), () => {
-        if (!currentGraph.nodes.includes(n)) selectLevel("All");
-        showNode(n);
-      }));
+      const n = endpoints.get(id);
+      if (n) item.append(button(label(n), () => showNode(n)));
       if (index === 0) item.append(make("span", " → "));
     }
     if (r.targetPath) item.append(make("p", r.location.path + " → " + r.targetPath, "meta"));
     else if (r.location?.path) item.append(make("p", r.location.path + ":" + r.location.line, "meta"));
     if (r.declaration) item.append(make("p", r.declaration));
     if (r.sourceRelationIds?.length) {
-      const originals = r.sourceRelationIds.map(id => proofs.get(id)).filter(Boolean);
-      item.append(button("View source evidence (" + originals.length + ")", () => showRelations(originals)));
-    }
-    if (r.targetPath) {
-      const doc = model.nodes.find(n => n.kind === "Document" && n.path === r.location.path);
-      if (doc) item.append(button("Open " + doc.path, () => {
-        selectLevel("Document");
-        showNode(doc);
+      item.append(button("View source evidence (" + r.sourceRelationIds.length + ")", async () => {
+        try {
+          const data = await api("/api/evidence?" + new URLSearchParams({version: model.version}), {
+            method: "POST", body: JSON.stringify(r.sourceRelationIds),
+            headers: {"Content-Type": "application/json"},
+          });
+          if (epoch === detailEpoch) showRelations(data.relations, new Map(data.nodes.map(n => [n.id, n])));
+        } catch (err) {
+          if (epoch === detailEpoch) notice(err.message);
+        }
       }));
     }
+    if (r.targetPath) item.append(button("Open " + r.location.path, () => openDocument(r.location.path)));
     for (const proof of r.evidence || []) {
       const support = proof.location ? ` · ${proof.location.path}:${proof.location.line}` : "";
       item.append(make("p", `${proof.basis} · ${proof.confidence}${support}`, "meta"));
@@ -744,11 +784,9 @@ function showRelations(relations) {
 }
 const channelLabels = {diagnostic: "Diagnostics", missed: "Unresolved", analysis: "Boundaries", all: "All"};
 let diagnosticChannel = "diagnostic";
-function graphFindings() {
-  return {diagnostic: model.diagnostics, missed: model.remarks.missed, analysis: model.remarks.analysis};
-}
+let diagnosticRequest, diagnosticTimer, diagnosticOffset = 0;
 function diagnosticStats() {
-  return model.snapshot.diagnostics.length + " capture gaps · " +
+  return model.captureGaps + " capture gaps · " +
     model.coverage.diagnostics + " graph diagnostics · " + model.coverage.missed + " unresolved · " +
     model.coverage.analysis + " boundaries";
 }
@@ -767,11 +805,16 @@ function showDiagnostics(path = "", channel = "diagnostic") {
   $("diagnostic-category").value = "";
   diagnosticChannel = channel;
   $("diagnostic-search").value = path;
-  renderDiagnostics();
+  diagnosticOffset = 0;
   activateTab("diagnostics");
 }
-function renderDiagnostics() {
-  if (!model) return;
+async function renderDiagnostics(offset = 0) {
+  if (model?.state !== "ready") return;
+  clearTimeout(diagnosticTimer);
+  diagnosticRequest?.abort();
+  const request = new AbortController();
+  diagnosticRequest = request;
+  diagnosticOffset = offset;
   const evidence = $("typescript-evidence");
   const bins = model.typeScript ?? [];
   evidence.hidden = bins.length === 0;
@@ -785,9 +828,8 @@ function renderDiagnostics() {
   // +spec=Only capture gaps and graph diagnostics count toward the tab, even when filtering remarks.
   // +link=repo://docs/view.md
   const category = $("diagnostic-category").value;
-  const capture = model.snapshot.diagnostics;
   const {diagnostics, missed, analysis} = model.coverage;
-  const warnings = capture.length + diagnostics;
+  const warnings = model.captureGaps + diagnostics;
   $("diagnostic-count").textContent = warnings;
   const counts = {diagnostic: warnings, missed, analysis, all: warnings + missed + analysis};
   for (const [key, label] of Object.entries(channelLabels)) {
@@ -797,28 +839,31 @@ function renderDiagnostics() {
     control.setAttribute("aria-pressed", String(diagnosticChannel === key));
   }
   if (activeTab === "diagnostics") $("stats").textContent = diagnosticStats();
-  const matches = (d) => !query || `${d.location?.path || ""} ${d.code} ${d.reason || ""} ${d.importFailure || ""} ${d.message}`.toLowerCase().includes(query);
-  const all = diagnosticChannel === "all";
-  const issues = all || diagnosticChannel === "diagnostic" ? capture.filter(matches) : [];
-  for (const [channel, records] of Object.entries(graphFindings())) {
-    if (!all && diagnosticChannel !== channel) continue;
-    for (const d of records) {
-      if ((!category || d.category === category) && matches(d)) issues.push(d);
-    }
+  const params = new URLSearchParams({version: model.version, channel: diagnosticChannel, category, q: query, offset});
+  $("previous-page").disabled = $("next-page").disabled = true;
+  $("diagnostic-range").textContent = "Loading…";
+  let page;
+  try {
+    page = await api("/api/diagnostics?" + params, {signal: request.signal});
+  } catch (err) {
+    if (!request.signal.aborted) $("diagnostic-range").textContent = err.message;
+    return;
   }
-  panel.append(
-    make(
-      "p",
-      `${issues.length} matching findings. An empty list does not prove complete static analysis.`,
-    ),
-  );
-  for (const d of issues.slice(0, 200)) {
+  if (request.signal.aborted) return;
+  const end = offset + page.items.length;
+  $("diagnostic-range").textContent = page.total ? (offset + 1) + "–" + end + " of " + page.total : "No matching findings";
+  $("previous-page").disabled = offset === 0;
+  $("next-page").disabled = end >= page.total;
+  $("previous-page").onclick = () => renderDiagnostics(Math.max(0, offset - page.limit));
+  $("next-page").onclick = () => renderDiagnostics(end);
+  for (const d of page.items) {
     const item = make("div", undefined, "item");
     item.append(make("span", d.code, "badge"), make("p", d.message));
     if (d.category) {
       const evidence = [channelLabels[d.channel], d.category, d.reason, d.importFailure].filter(Boolean);
       item.append(make("p", evidence.join(" · "), "meta"));
     }
+    if (d.path) item.append(make("p", d.path, "meta"));
     if (d.location?.path)
       item.append(
         make(
@@ -830,13 +875,6 @@ function renderDiagnostics() {
     if (d.outline) item.append(make("p", JSON.stringify(d.outline), "meta"));
     panel.append(item);
   }
-  if (issues.length > 200)
-    panel.append(
-      make(
-        "p",
-        "Showing the first 200 findings. Refine your search to narrow the list.",
-      ),
-    );
 }
 $("layout").addEventListener("change", renderGraph);
 $("level").addEventListener("change", () => model && explore($("level").value));
@@ -860,12 +898,15 @@ $("reset-graph").addEventListener("click", () => {
   $("confidence").value = "all";
   $("include-supporting").checked = false;
   $("layout").value = "auto";
-  $("level").value = "All";
   for (const filter of document.querySelectorAll(".graph-controls details")) filter.open = false;
-  setModel(model);
+  explore("Component");
 });
-$("diagnostic-category").addEventListener("change", renderDiagnostics);
-$("diagnostic-search").addEventListener("input", renderDiagnostics);
+$("diagnostic-category").addEventListener("change", () => renderDiagnostics());
+$("diagnostic-search").addEventListener("input", () => {
+  clearTimeout(diagnosticTimer);
+  diagnosticRequest?.abort();
+  diagnosticTimer = setTimeout(() => renderDiagnostics(), 180);
+});
 for (const channel of Object.keys(channelLabels)) {
   $("channel-" + channel).addEventListener("click", () => {
     diagnosticChannel = channel;
@@ -890,7 +931,7 @@ for (const [index, tab] of tabs.entries()) {
 $("refresh").addEventListener("click", async () => {
   $("refresh").disabled = true;
   $("refresh").textContent = "Building…";
-  notice("Capturing a new snapshot. The current snapshot remains available.");
+  notice("Capturing and analyzing a new snapshot…");
   try {
     const data = await api("/api/refresh", {
       method: "POST",
@@ -899,7 +940,7 @@ $("refresh").addEventListener("click", async () => {
     notice();
     setModel(data);
   } catch (err) {
-    notice(`Refresh failed; keeping the previous snapshot. ${err.message}`);
+    notice("Refresh failed. " + err.message);
   } finally {
     $("refresh").disabled = false;
     $("refresh").textContent = "↻ Refresh snapshot";
@@ -913,6 +954,13 @@ for (const group of relationGroups) {
   item.append(swatch, document.createTextNode(group.label));
   $("relation-legend").append(item);
 }
-api("/api/graph")
-  .then(setModel)
-  .catch((err) => notice(`Cannot load graph: ${err.message}`));
+async function loadOverview() {
+  const data = await api("/api/summary");
+  setModel(data);
+  if (data.state === "building") setModel(await api("/api/summary?wait"));
+}
+loadOverview()
+  .catch(err => {
+    $("refresh").disabled = false;
+    notice("Cannot load graph. " + err.message);
+  });

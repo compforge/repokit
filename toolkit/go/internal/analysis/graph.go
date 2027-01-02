@@ -17,6 +17,9 @@ type ViewOptions struct {
 	Components []string
 	Level      cganalysis.Level
 	Workers    int
+	// OnCapture receives the read-only, scoped layout before analysis starts.
+	// Its snapshot also supplies the graph and source bytes.
+	OnCapture func(project.Repository, SnapshotReport) `json:"-"`
 }
 
 // GraphAnalysis reports the selected plan, material coverage and document limit.
@@ -81,6 +84,9 @@ func CaptureGraph(ctx context.Context, req InputRequest, maxDocuments int, view 
 	scope, err := captured.GraphScope(ctx, view.Components)
 	if err != nil {
 		return nil, err
+	}
+	if view.OnCapture != nil {
+		view.OnCapture(scope.repository(), captured.Report)
 	}
 	return scope.graph(ctx, maxDocuments, shared.Options{
 		Level: view.Level, Resources: RepositoryResources(view.Workers), ResourceReferences: nodejs.ResourceReferences(),

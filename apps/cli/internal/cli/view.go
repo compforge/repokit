@@ -28,7 +28,8 @@ func newViewCommand(opts *cmdutil.Options) *cobra.Command {
 	command := &cobra.Command{
 		Use: "view", Short: "Browse the working tree code graph or report diagnostics",
 		Long: `Capture tracked and non-ignored working-tree files and build the code graph.
-By default, serve an embedded local web UI. Use Refresh to capture edits.
+Browse components while analysis runs. Open the graph or diagnostics when ready.
+Use Refresh to capture edits.
 With --diagnostics, print one report and exit without starting a server.
 Counts cover the full selected graph. Samples include diagnostics and missed bindings. Filter by code or category to include analysis boundaries.
 --timeout bounds each build. The web server runs until interrupted.`,
@@ -75,7 +76,8 @@ Counts cover the full selected graph. Samples include diagnostics and missed bin
 		},
 		RunE: func(command *cobra.Command, _ []string) error {
 			session := repokit.ViewSession{Options: view, DisableTypeScriptDiscovery: environment == "off"}
-			load := func(ctx context.Context) (*repokit.GraphSnapshot, error) {
+			load := func(ctx context.Context, onCapture viewer.OnCapture) (*repokit.GraphSnapshot, error) {
+				session.Options.OnCapture = onCapture
 				buildCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 				defer cancel()
 				if environment != "" && environment != "off" {
@@ -92,7 +94,7 @@ Counts cover the full selected graph. Samples include diagnostics and missed bin
 				return graph, err
 			}
 			if diagnostics {
-				g, err := load(command.Context())
+				g, err := load(command.Context(), nil)
 				if err != nil {
 					return executionFailure(err)
 				}
