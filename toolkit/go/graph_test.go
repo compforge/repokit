@@ -159,7 +159,7 @@ func TestGraphSkipsNonSourceSymbolParsing(t *testing.T) {
 	}
 	documents := map[string]bool{}
 	hasSourceSymbol, hasManifest := false, false
-	for _, n := range graph.Nodes {
+	for _, n := range graph.Graph.Nodes() {
 		if n.Kind == shared.DocumentNodeKind {
 			documents[n.Path] = true
 			if n.Path == "go.mod" && n.Manifest != nil {

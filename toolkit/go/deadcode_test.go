@@ -123,13 +123,14 @@ func TestDeadcodeStructuredBuildBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	nodes, relations := full.Graph.Size()
 	for _, tc := range []struct {
 		resource string
 		limit    int
 		request  repokit.DeadcodeRequest
 	}{
-		{"MaxNodes", len(full.Nodes) - 1, repokit.DeadcodeRequest{InputRequest: input, MaxNodes: len(full.Nodes) - 1}},
-		{"MaxRelations", len(full.Relations) - 1, repokit.DeadcodeRequest{InputRequest: input, MaxRelations: len(full.Relations) - 1}},
+		{"MaxNodes", nodes - 1, repokit.DeadcodeRequest{InputRequest: input, MaxNodes: nodes - 1}},
+		{"MaxRelations", relations - 1, repokit.DeadcodeRequest{InputRequest: input, MaxRelations: relations - 1}},
 	} {
 		t.Run(tc.resource, func(t *testing.T) {
 			report, err := repokit.AnalyzeDeadcode(context.Background(), tc.request)

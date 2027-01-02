@@ -111,10 +111,20 @@ func TestPhysicalLocationIsNotAUse(t *testing.T) {
 	}
 }
 
-func comparisonFixture(ids ...string) *analysis.GraphSnapshot {
-	graph := &analysis.GraphSnapshot{
-		Snapshot: analysis.SnapshotReport{Complete: true},
-		Nodes:    []shared.Node{{ID: "doc", Kind: shared.DocumentNodeKind, Path: "changed.go"}},
+type graphFixture struct {
+	analysis.GraphSnapshot
+	Nodes     []shared.Node
+	Relations []shared.Relation
+}
+
+func (g *graphFixture) inspect(ctx context.Context) (*graphIndex, error) {
+	return inspectFacts(ctx, &g.GraphSnapshot, Request{Mode: "unreferenced"}, slices.Values(g.Nodes), slices.Values(g.Relations))
+}
+
+func comparisonFixture(ids ...string) *graphFixture {
+	graph := &graphFixture{
+		GraphSnapshot: analysis.GraphSnapshot{Snapshot: analysis.SnapshotReport{Complete: true}},
+		Nodes:         []shared.Node{{ID: "doc", Kind: shared.DocumentNodeKind, Path: "changed.go"}},
 	}
 	for _, id := range ids {
 		graph.Nodes = append(graph.Nodes, shared.Node{ID: id, Kind: shared.Function, Name: "f", QualifiedName: "p.f", Language: "go", Location: &shared.Location{Path: "changed.go"}})
@@ -123,9 +133,9 @@ func comparisonFixture(ids ...string) *analysis.GraphSnapshot {
 	return graph
 }
 
-func inspectComparisonFixture(t *testing.T, graph *analysis.GraphSnapshot) *graphIndex {
+func inspectComparisonFixture(t *testing.T, graph *graphFixture) *graphIndex {
 	t.Helper()
-	result, err := inspect(context.Background(), graph, Request{Mode: "unreferenced"})
+	result, err := graph.inspect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

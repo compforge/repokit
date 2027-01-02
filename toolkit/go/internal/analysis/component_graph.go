@@ -35,7 +35,8 @@ type ComponentEvidence struct {
 
 // +spec=Resolve both endpoints independently against the deepest component in this snapshot. Nesting alone never creates a dependency.
 // +link=repo://docs/repository.md
-func (s *GraphSnapshot) componentDependencies(ctx context.Context, graph *cg.Graph) error {
+func (s *GraphSnapshot) componentDependencies(ctx context.Context) error {
+	graph := s.Graph
 	type key struct{ from, to, kind string }
 	edges := make(map[key][]ComponentEvidence)
 	add := func(kind string, proof ComponentEvidence) {
@@ -46,7 +47,7 @@ func (s *GraphSnapshot) componentDependencies(ctx context.Context, graph *cg.Gra
 		k := key{from.Root, to.Root, kind}
 		edges[k] = append(edges[k], proof)
 	}
-	for _, edge := range s.DocumentDependencies {
+	for edge := range graph.Documents().Relations(cg.DependsOn) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -58,8 +59,8 @@ func (s *GraphSnapshot) componentDependencies(ctx context.Context, graph *cg.Gra
 	// providers of the same name are ambiguous even under different roots.
 	type identity struct{ manifest, name string }
 	providers := map[identity][]string{}
-	for _, n := range s.Nodes {
-		if n.Kind != cg.DocumentNodeKind || n.Manifest == nil || n.Manifest.Name == "" {
+	for n := range graph.Documents().Nodes() {
+		if n.Manifest == nil || n.Manifest.Name == "" {
 			continue
 		}
 		owner := s.Owner(n.Path)

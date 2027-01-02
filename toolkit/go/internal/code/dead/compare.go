@@ -16,7 +16,7 @@ func compare(ctx context.Context, before, after *graphIndex, changed []string, r
 	affected := map[string]bool{}
 	for i, graph := range []*graphIndex{before, after} {
 		seeds := []string{}
-		for _, node := range graph.graph.Nodes {
+		for _, node := range graph.nodes {
 			path := node.Path
 			if node.Location != nil {
 				path = node.Location.Path
@@ -40,13 +40,13 @@ func compare(ctx context.Context, before, after *graphIndex, changed []string, r
 	previous := map[string][]shared.Node{}
 	current := map[string]int{}
 	previousCandidates := map[string]Candidate{}
-	for _, node := range before.graph.Nodes {
+	for _, node := range before.nodes {
 		if before.declared[node.ID] {
 			key := identity(node, renames)
 			previous[key] = append(previous[key], node)
 		}
 	}
-	for _, node := range after.graph.Nodes {
+	for _, node := range after.nodes {
 		if after.declared[node.ID] {
 			current[identity(node, nil)]++
 		}
@@ -70,7 +70,7 @@ func compare(ctx context.Context, before, after *graphIndex, changed []string, r
 			candidate.Risks = append(candidate.Risks, "ambiguous_identity")
 		case len(prior) == 0:
 			candidate.Change = "introduced"
-			if len(before.gaps) > 0 || !before.graph.Snapshot.Complete {
+			if len(before.gaps) > 0 || !before.complete {
 				candidate.Change = "unmatched"
 				candidate.Risks = append(candidate.Risks, "baseline_gaps")
 			}
@@ -87,7 +87,7 @@ func compare(ctx context.Context, before, after *graphIndex, changed []string, r
 				candidate.Change = "became_test_only"
 			}
 			candidate.LostUses = lostUses(before, after, old.ID, candidate.ID, renames)
-			if len(before.gaps) > 0 || !before.graph.Snapshot.Complete {
+			if len(before.gaps) > 0 || !before.complete {
 				candidate.Risks = append(candidate.Risks, "baseline_gaps")
 			}
 		}
@@ -135,8 +135,7 @@ func lostUses(before, after *graphIndex, oldID, newID string, renames map[string
 
 func (d *graphIndex) incomingUses(target string) []Use {
 	uses := []Use{}
-	for _, index := range d.incoming[target] {
-		edge := d.graph.Relations[index]
+	for _, edge := range d.incoming[target] {
 		source := d.nodes[edge.Source]
 		location := &edge.Location
 		if location.Path == "" {

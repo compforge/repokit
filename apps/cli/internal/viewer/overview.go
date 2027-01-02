@@ -63,7 +63,8 @@ func (s *server) publish(g *repokit.GraphSnapshot) overview {
 	result := layout(g.Repository, g.Snapshot)
 	result.State = "ready"
 	result.Analysis, result.TypeScript = g.Analysis, g.TypeScript
-	result.Documents, result.Nodes, result.Relations = g.Documents, len(g.Nodes), len(g.Relations)
+	result.Documents = g.Documents
+	result.Nodes, result.Relations = g.Graph.Size()
 	result.Coverage, result.Categories = Findings(g, nil)
 	s.mu.Lock()
 	defer s.mu.Unlock()

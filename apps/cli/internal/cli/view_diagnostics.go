@@ -38,22 +38,23 @@ type viewReport struct {
 func summarizeView(g *repokit.GraphSnapshot, code string, category cg.DiagnosticCategory, limit int) viewReport {
 	r := viewReport{
 		Analysis: g.Analysis, TypeScript: g.TypeScript, Snapshot: g.Snapshot, Documents: g.Documents,
-		DocumentPairs: len(g.DocumentDependencies), DirectoryPairs: len(g.DirectoryDependencies),
 		Counts: map[string]int{}, Reasons: map[string]map[string]int{},
 		Code: code, Category: category, Diagnostics: []viewer.Diagnostic{},
 	}
-	// A call site can belong to a module rather than a located declaration.
-	paths := make(map[string]string, len(g.Nodes))
-	for _, n := range g.Nodes {
-		if n.Location != nil {
-			paths[n.ID] = n.Location.Path
-		}
+	for range g.Graph.Documents().Relations(cg.DependsOn) {
+		r.DocumentPairs++
 	}
-	for _, e := range g.Relations {
-		if e.Kind == cg.Calls && e.Location.Path != "" {
-			if target := paths[e.Target]; target != "" && target != e.Location.Path {
-				r.CrossFileCalls++
-			}
+	for range g.Graph.Directories().Relations(cg.DependsOn) {
+		r.DirectoryPairs++
+	}
+	// A call site can belong to a module rather than a located declaration.
+	for e := range g.Graph.View().Relations(cg.Calls) {
+		if e.Location.Path == "" {
+			continue
+		}
+		target, ok := g.Graph.Node(e.Target)
+		if ok && target.Location != nil && target.Location.Path != "" && target.Location.Path != e.Location.Path {
+			r.CrossFileCalls++
 		}
 	}
 	r.Coverage, r.Categories = viewer.Findings(g, func(d viewer.Diagnostic) {

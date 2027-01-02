@@ -1,6 +1,8 @@
 package viewer
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -122,16 +125,21 @@ func TestDiagnosticPages(t *testing.T) {
 func TestScopedGraphAndEvidence(t *testing.T) {
 	g := &repokit.GraphSnapshot{}
 	g.Components = []repokit.Component{{Root: "."}, {Root: "lib"}, {Root: "isolated"}}
-	g.Nodes = []cg.Node{
-		{ID: "root", Kind: cg.DirectoryNodeKind, Path: "."}, {ID: "child", Kind: cg.DirectoryNodeKind, Path: "lib"},
-		{ID: "a", Kind: cg.DocumentNodeKind, Path: "a.ts"}, {ID: "b", Kind: cg.DocumentNodeKind, Path: "lib/b.ts"},
-		{ID: "A", Kind: cg.Function, Location: &cg.Location{Path: "a.ts"}}, {ID: "B", Kind: cg.Function, Location: &cg.Location{Path: "lib/b.ts"}},
+	graph, _, err := cg.Analyze(t.Context(), "scope", []cg.Document{
+		{Path: "a.ts", Content: []byte("import { run } from './lib/b'; export function main(){ run() }")},
+		{Path: "lib/b.ts", Content: []byte("export function run(){}")},
+	}, cg.Options{})
+	if err != nil {
+		t.Fatal(err)
 	}
-	g.Relations = []cg.Relation{
-		{ID: "call", Kind: cg.Calls, Source: "A", Target: "B"}, {Kind: cg.LocatedIn, Source: "b", Target: "child"}, {Kind: cg.LocatedIn, Source: "child", Target: "root"},
+	g.Graph = graph.Facts()
+	calls := slices.Collect(graph.Symbols().Relations(cg.Calls))
+	if len(calls) != 1 {
+		t.Fatal(calls)
 	}
-	g.DocumentDependencies = []cg.Relation{{Kind: cg.DependsOn, Source: "a", Target: "b", SourceRelationIDs: []string{"call"}}}
-	g.DirectoryDependencies = []cg.Relation{{Kind: cg.DependsOn, Source: "root", Target: "child", SourceRelationIDs: []string{"call"}}}
+	proofID := calls[0].ID
+	n, r := graph.Size()
+	local := graph.Symbols().Within(func(path string) bool { return path == "lib/b.ts" })
 	s := &server{}
 	token := url.QueryEscape(s.publish(g).Version)
 	h := s.handler()
@@ -139,24 +147,62 @@ func TestScopedGraphAndEvidence(t *testing.T) {
 		query string
 		n, e  int
 	}{
-		{"Component", 2, 0}, {"Directory", 2, 2}, {"Document", 2, 1}, {"Symbol", 2, 1}, {"All", 6, 3},
-		{"Directory&scope=Component&path=.", 1, 0}, {"Document&scope=Directory&path=lib", 1, 0}, {"Symbol&scope=Document&path=lib/b.ts", 1, 0},
+		{"Component", 2, 0}, {"Directory", 2, 2}, {"Document", 2, 1}, {"Symbol", len(graph.SymbolIDs()), len(slices.Collect(graph.Symbols().Relations()))}, {"All", n, r},
+		{"Directory&scope=Component&path=.", 1, 0}, {"Document&scope=Directory&path=lib", 1, 0}, {"Symbol&scope=Document&path=lib/b.ts", len(slices.Collect(local.Nodes())), len(slices.Collect(local.Relations()))},
 	} {
 		w := request(h, "GET", "/api/graph?version="+token+"&level="+tc.query)
 		var got projection
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Nodes) != tc.n || len(got.Relations) != tc.e {
 			t.Fatal(tc, w.Body.String())
 		}
-		if tc.query == "Document" && got.Relations[0].SourceRelationIDs[0] != "call" {
+		if tc.query == "All" {
+			want, err := json.Marshal(projection{Nodes: graph.Nodes(), Relations: graph.Relations()})
+			if err != nil || !bytes.Equal(w.Body.Bytes(), append(want, '\n')) {
+				t.Fatal("stream changed raw facts or their order", err)
+			}
+		}
+		if strings.HasPrefix(tc.query, "Symbol&") {
+			if len(got.Contributions) == 0 {
+				t.Fatal("lost document contributions")
+			}
+			for _, node := range got.Nodes {
+				if node.Location == nil || node.Location.Path != "lib/b.ts" {
+					t.Fatal(node)
+				}
+			}
+		}
+		if tc.query == "Document" && !slices.Contains(got.Relations[0].SourceRelationIDs, proofID) {
 			t.Fatal(got)
 		}
 	}
-	req := httptest.NewRequest(http.MethodPost, "http://localhost/api/evidence?version="+token, strings.NewReader(`["call"]`))
+	req := httptest.NewRequest(http.MethodPost, "http://localhost/api/evidence?version="+token, strings.NewReader(fmt.Sprintf("[%q,%q]", "unknown", proofID)))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	var got projection
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Nodes) != 2 || len(got.Relations) != 1 || got.Relations[0].ID != "call" {
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Nodes) != 2 || len(got.Relations) != 1 || got.Relations[0].ID != proofID {
 		t.Fatal(w.Body.String())
+	}
+}
+
+// +case=Cancellation stops the response without consuming the remaining graph.
+func TestCanceledGraphRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	seen := 0
+	rows := func(yield func(int) bool) {
+		for i := range 5 {
+			seen++
+			if i == 1 {
+				cancel()
+			}
+			if !yield(i) {
+				return
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := writeRows(ctx, bufio.NewWriter(&out), rows); !errors.Is(err, context.Canceled) || seen != 2 {
+		t.Fatal(err, seen)
 	}
 }
 

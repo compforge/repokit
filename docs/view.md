@@ -40,7 +40,7 @@ repocli view --level O2 --workers 2 --timeout 3m
 `--workers` 限制并行提取文档的数量。默认按可用并行度选择，最多 4 个。设为 1 可串行提取，后续全图分析仍会使用内存。
 预算耗尽时本次构图失败。可以显式改用较低级别，或用 `--max-documents` 缩小材料范围。刷新失败保留上一次成功的快照。
 
-Viewer 从 CodeGraph 的原生接口读取符号 ID、文档依赖和目录依赖。投影复用已发布的关系与证据，不受 Cypher 查询结果行数限制。
+Viewer 用 CodeGraph 的原生视图读取符号、文档和目录。各层复用同一组发布表和证据，不受 Cypher 查询结果行数限制。
 
 ## 使用 TypeScript 第三方声明
 
@@ -134,7 +134,10 @@ View 一次分析选入的文档，候选范围和上限见 `data.analysis`。[�
 选材、分析级别和预算仍作用于整个请求。切换图层只改变返回给浏览器的内容。
 一次性 `--diagnostics` 仍会等待构图结束。
 
-Viewer 保留一份 `GraphSnapshot`。Component、Directory、Document 和 Symbol 视图共享发布的节点和关系。
+Viewer 在 `GraphSnapshot.Graph` 中保存 CodeGraph 的只读 `GraphFacts`，分析报告单独保存一份。
+Go 调用方通过 `snapshot.Graph.View()`、`Symbols()`、`Documents()` 和 `Directories()` 读取数据。
+`Within` 保留范围内的孤立节点和两端都在范围内的边。Component 归属与清单依赖由 RepoKit 解释。
+HTTP 接口按层逐条编码节点与关系。为保证顺序，遍历时仍需暂存匹配的键。
 Document 和 Directory 的 `depends_on` 保存端点、置信度和原始关系 ID。
 选中聚合边后点击 View source evidence，服务端按 ID 取回原始关系和端点。源码从同一快照读取。
 按层浏览不会为每一层复制整张图，选择 All facts 时仍需传输所有节点与关系。
