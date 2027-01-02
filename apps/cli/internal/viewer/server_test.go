@@ -72,12 +72,12 @@ func TestGraphAndSourceAPI(t *testing.T) {
 	status := s.publish(graph)
 	h := s.handler()
 	w := request(h, "GET", "/api/graph?level=All&version="+url.QueryEscape(status.Version))
-	var got repokit.GraphSnapshot
+	var got projection
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 		t.Fatal(w.Code, w.Body.String())
 	}
 	if len(status.Components) != 1 || status.Components[0].Name != "." || (*status.Components[0].Tools)[0].Name != "pnpm" {
-		t.Fatalf("missing prepared context: %+v", got.Snapshot)
+		t.Fatalf("missing prepared context: %+v", status.Snapshot)
 	}
 	kinds := map[shared.RelationKind]bool{}
 	for _, r := range got.Relations {
@@ -103,7 +103,7 @@ func TestGraphAndSourceAPI(t *testing.T) {
 			hasDocument = true
 		}
 	}
-	for _, d := range got.Diagnostics {
+	for _, d := range graph.Diagnostics {
 		if d.Code == "unsupported_language" && d.Location.Path == "notes.unknown" {
 			hasDiagnostic = true
 		}
@@ -271,13 +271,13 @@ func TestGraphModuleDeclarationPrecedesSourceWithinDocumentLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		hasModule := false
-		for _, node := range graph.Nodes {
+		for _, node := range graph.Graph.Nodes() {
 			if node.Kind == shared.Module && node.Name == "example.com/app" {
 				hasModule = true
 			}
 		}
 		if !hasModule {
-			t.Fatalf("limit %d: module=%v, nodes=%+v", limit, hasModule, graph.Nodes)
+			t.Fatalf("limit %d: module=%v, nodes=%+v", limit, hasModule, graph.Graph.Nodes())
 		}
 		_, hasSource := graph.Sources["a.go"]
 		if hasSource != (limit == 2) || graph.Documents != limit {

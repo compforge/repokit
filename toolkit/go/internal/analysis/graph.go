@@ -37,13 +37,9 @@ type GraphSnapshot struct {
 	project.Repository
 	Analysis              GraphAnalysis         `json:"analysis"`
 	TypeScript            []tsenv.Report        `json:"typeScript,omitempty"`
-	SymbolIDs             []string              `json:"symbolIds"`
-	DocumentDependencies  []shared.Relation     `json:"documentDependencies"`
-	DirectoryDependencies []shared.Relation     `json:"directoryDependencies"`
+	Graph                 shared.GraphFacts     `json:"-"`
 	ComponentDependencies []ComponentDependency `json:"componentDependencies"`
 	Snapshot              SnapshotReport        `json:"snapshot"`
-	Nodes                 []shared.Node         `json:"nodes"`
-	Relations             []shared.Relation     `json:"relations"`
 	Diagnostics           []shared.Diagnostic   `json:"diagnostics"`
 	Remarks               cganalysis.Remarks    `json:"remarks"`
 	Documents             int                   `json:"documents"`
@@ -129,7 +125,7 @@ func (scope *GraphScope) graph(ctx context.Context, maxDocuments int, opts share
 	if diagnostics == nil {
 		diagnostics = []shared.Diagnostic{}
 	}
-	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Nodes: result.Graph.Nodes(), Relations: result.Graph.Relations(), Diagnostics: diagnostics, Remarks: result.Report.Remarks, Documents: result.Documents, Sources: result.Sources}
+	s := &GraphSnapshot{Repository: layout, TypeScript: declarations, Snapshot: report, Graph: result.Graph.Facts(), Diagnostics: diagnostics, Remarks: result.Report.Remarks, Documents: result.Documents, Sources: result.Sources}
 	level := opts.Level
 	if level == "" {
 		level = cganalysis.O2
@@ -138,13 +134,7 @@ func (scope *GraphScope) graph(ctx context.Context, maxDocuments int, opts share
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	s.SymbolIDs = result.Graph.SymbolIDs()
-	s.DocumentDependencies = result.Graph.DocumentDependencies()
-	s.DirectoryDependencies = result.Graph.DirectoryDependencies()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.componentDependencies(ctx, result.Graph); err != nil {
+	if err := s.componentDependencies(ctx); err != nil {
 		return nil, err
 	}
 	return s, nil

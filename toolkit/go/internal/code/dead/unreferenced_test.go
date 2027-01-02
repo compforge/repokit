@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	cg "github.com/compforge/codegraph/pkg"
-	"github.com/compforge/repokit/toolkit/go/internal/analysis"
 )
 
 func TestDeadcodeIncomingUsageRule(t *testing.T) {
-	graph := &analysis.GraphSnapshot{}
+	graph := &graphFixture{}
 	for _, id := range []string{"unused", "called", "referenced", "weak", "self", "exported", "base", "decorated", "package"} {
 		kind := cg.Function
 		if id == "package" {
@@ -34,12 +33,12 @@ func TestDeadcodeIncomingUsageRule(t *testing.T) {
 		cg.Relation{Source: "child", Target: "base", Kind: cg.Extends},
 		cg.Relation{Source: "annotation", Target: "decorated", Kind: cg.Decorates},
 	)
-	nodes, err := unreferencedDeclarations(context.Background(), graph)
+	index, err := graph.inspect(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var ids []string
-	for _, node := range nodes {
+	for _, node := range index.candidates {
 		ids = append(ids, node.ID)
 	}
 	if !reflect.DeepEqual(ids, []string{"unused"}) {
@@ -47,7 +46,7 @@ func TestDeadcodeIncomingUsageRule(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := unreferencedDeclarations(ctx, graph); !errors.Is(err, context.Canceled) {
+	if _, err := graph.inspect(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

@@ -59,7 +59,7 @@ func TestLibraryHasNoCLIHistorySideEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if graph.Snapshot.Snapshot != snapshot.Snapshot || len(graph.Nodes) == 0 {
+	if graph.Snapshot.Snapshot != snapshot.Snapshot || len(graph.Graph.Nodes()) == 0 {
 		t.Fatal("graph lost its captured input")
 	}
 	if _, err := repokit.Diff(context.Background(), repokit.DiffRequest{Repository: root}); err != nil {

@@ -97,7 +97,7 @@ func TestGraphPreservesDirectoryAndTags(t *testing.T) {
 		t.Fatal(err)
 	}
 	byID := map[string]cg.Node{}
-	for _, n := range g.Nodes {
+	for _, n := range g.Graph.Nodes() {
 		byID[n.ID] = n
 	}
 	doc := byID[cg.DocumentID("kitex_gen/service.pb.go")]
@@ -110,13 +110,13 @@ func TestGraphPreservesDirectoryAndTags(t *testing.T) {
 		t.Fatal(manifest)
 	}
 	parents := map[string]string{}
-	for _, r := range g.Relations {
+	for _, r := range g.Graph.Relations() {
 		if r.Kind == cg.LocatedIn {
 			parents[r.Source] = r.Target
 		}
 	}
 	var work string
-	for _, n := range g.Nodes {
+	for _, n := range g.Graph.Nodes() {
 		if n.Kind == cg.Function && n.Name == "Work" && n.IsSymbol() && n.Location.Path == doc.Location.Path {
 			work = n.ID
 		}

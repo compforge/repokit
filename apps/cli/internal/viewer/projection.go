@@ -1,19 +1,24 @@
 package viewer
 
 import (
+	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
+	"iter"
+	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	cg "github.com/compforge/codegraph"
 	"github.com/compforge/repokit/toolkit/go"
 )
 
-// Keep projected edges backed by their original evidence. Endpoints and proofs
-// of an aggregate edge are requested separately when the reader opens it.
 type projection struct {
-	Nodes                 []*cg.Node                    `json:"nodes"`
-	Relations             []*cg.Relation                `json:"relations"`
+	Nodes                 []cg.Node                     `json:"nodes"`
+	Relations             []cg.Relation                 `json:"relations"`
 	ComponentDependencies []repokit.ComponentDependency `json:"componentDependencies,omitempty"`
 	Contributions         map[string][]string           `json:"contributions,omitempty"`
 }
@@ -26,100 +31,129 @@ func graphView(w http.ResponseWriter, r *http.Request, g *repokit.GraphSnapshot)
 		http.Error(w, "invalid graph scope", http.StatusBadRequest)
 		return
 	}
+	var view cg.GraphView
 	switch level {
 	case "All":
-		writeJSON(w, struct {
-			Nodes     []cg.Node     `json:"nodes"`
-			Relations []cg.Relation `json:"relations"`
-		}{g.Nodes, g.Relations})
-		return
-	case "Component", "Directory", "Document", "Symbol":
+		view = g.Graph.View()
+	case "Component":
+		roots := map[string]bool{}
+		for _, c := range g.Components {
+			roots[c.Root] = true
+		}
+		view = g.Graph.Directories().Within(func(p string) bool { return roots[p] })
+	case "Directory":
+		view = g.Graph.Directories()
+		if scope != "" {
+			view = view.Within(func(p string) bool {
+				owner := g.Owner(p)
+				return owner != nil && owner.Root == path
+			})
+		}
+	case "Document":
+		view = g.Graph.Documents()
+		if scope != "" && path != "." {
+			view = view.Within(func(p string) bool { return p == path || strings.HasPrefix(p, path+"/") })
+		}
+	case "Symbol":
+		view = g.Graph.Symbols()
+		if scope != "" {
+			view = view.Within(func(p string) bool { return p == path })
+		}
 	default:
 		http.Error(w, "invalid graph level", http.StatusBadRequest)
 		return
 	}
-	view := projection{Nodes: []*cg.Node{}, Relations: []*cg.Relation{}}
-	selected := map[string]bool{}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if err := streamGraph(r.Context(), bufio.NewWriterSize(w, 64<<10), g, view, level); err != nil && r.Context().Err() == nil {
+		slog.Error("stream graph", "level", level, "error", err)
+	}
+}
+
+// +spec=Read one publication throughout the response. Even All streams individual facts.
+// +link=repo://docs/view.md
+func streamGraph(ctx context.Context, w *bufio.Writer, g *repokit.GraphSnapshot, view cg.GraphView, level string) error {
+	nodes := view.Nodes()
+	var selected map[string]bool
 	if level == "Symbol" {
-		view.Contributions = map[string][]string{}
-	}
-	roots := map[string]bool{}
-	if level == "Component" {
-		for _, c := range g.Components {
-			roots[c.Root] = true
-		}
-		view.ComponentDependencies = g.ComponentDependencies
-	}
-	for i := range g.Nodes {
-		n := &g.Nodes[i]
-		switch level {
-		case "Component":
-			if n.Kind != cg.DirectoryNodeKind || !roots[n.Path] {
-				continue
-			}
-		case "Directory":
-			if n.Kind != cg.DirectoryNodeKind {
-				continue
-			}
-			if scope != "" {
-				owner := g.Owner(n.Path)
-				if owner == nil || owner.Root != path {
-					continue
-				}
-			}
-		case "Document":
-			if n.Kind != cg.DocumentNodeKind || scope != "" && path != "." && n.Path != path && !strings.HasPrefix(n.Path, path+"/") {
-				continue
-			}
-		case "Symbol":
-			if !n.IsSymbol() || scope != "" && (n.Location == nil || n.Location.Path != path) {
-				continue
-			}
-		}
-		selected[n.ID] = true
-		view.Nodes = append(view.Nodes, n)
-	}
-	if level == "Component" {
-		writeJSON(w, view)
-		return
-	}
-	include := func(edge *cg.Relation) {
-		if selected[edge.Source] && selected[edge.Target] {
-			view.Relations = append(view.Relations, edge)
-		}
-	}
-	if level == "Document" {
-		for i := range g.DocumentDependencies {
-			include(&g.DocumentDependencies[i])
-		}
-	} else if level == "Directory" {
-		for i := range g.DirectoryDependencies {
-			include(&g.DirectoryDependencies[i])
-		}
-	}
-	for i := range g.Relations {
-		edge := &g.Relations[i]
-		switch level {
-		case "Directory":
-			if edge.Kind == cg.LocatedIn {
-				include(edge)
-			}
-		case "Document":
-			if edge.Kind == cg.LinksTo {
-				include(edge)
-			}
-		case "Symbol":
-			switch edge.Kind {
-			case cg.Uses, cg.Aliases, cg.Calls, cg.Reads, cg.Writes, cg.UsesType, cg.Captures, cg.Extends, cg.Implements, cg.Overrides, cg.Contains, cg.Encloses:
-				include(edge)
-			case cg.Declares:
-				if selected[edge.Target] {
-					view.Contributions[edge.Target] = append(view.Contributions[edge.Target], edge.Location.Path)
+		selected = map[string]bool{}
+		nodes = func(yield func(cg.Node) bool) {
+			for n := range view.Nodes() {
+				selected[n.ID] = true
+				if !yield(n) {
+					return
 				}
 			}
 		}
 	}
-	writeJSON(w, view)
+	w.WriteString(`{"nodes":[`)
+	if err := writeRows(ctx, w, nodes); err != nil {
+		return err
+	}
+	w.WriteString(`],"relations":[`)
+	if level != "Component" {
+		if err := writeRows(ctx, w, view.Relations()); err != nil {
+			return err
+		}
+	}
+	w.WriteString("]")
+	if level == "Component" && len(g.ComponentDependencies) > 0 {
+		w.WriteString(`,"componentDependencies":[`)
+		if err := writeRows(ctx, w, slices.Values(g.ComponentDependencies)); err != nil {
+			return err
+		}
+		w.WriteString("]")
+	}
+	if len(selected) > 0 {
+		// A declaration can contribute from outside the selected document.
+		contributions := map[string][]string{}
+		for e := range g.Graph.View().Relations(cg.Declares) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if selected[e.Target] {
+				contributions[e.Target] = append(contributions[e.Target], e.Location.Path)
+			}
+		}
+		if len(contributions) > 0 {
+			w.WriteString(`,"contributions":`)
+			data, err := json.Marshal(contributions)
+			if err != nil {
+				return err
+			}
+			w.Write(data)
+		}
+	}
+	w.WriteString("}\n")
+	return w.Flush()
+}
+
+func writeRows[T any](ctx context.Context, w *bufio.Writer, rows iter.Seq[T]) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Reuse one encoding buffer. Encode appends a newline that belongs
+	// only at the end of the response, not after every array element.
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	first := true
+	var row T
+	for row = range rows {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		buf.Reset()
+		if err := enc.Encode(&row); err != nil {
+			return err
+		}
+		if !first {
+			w.WriteByte(',')
+		}
+		first = false
+		if _, err := w.Write(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func evidence(w http.ResponseWriter, r *http.Request, g *repokit.GraphSnapshot) {
@@ -128,28 +162,18 @@ func evidence(w http.ResponseWriter, r *http.Request, g *repokit.GraphSnapshot) 
 		http.Error(w, "expected source relation IDs", http.StatusBadRequest)
 		return
 	}
-	wanted := make(map[string]*cg.Relation, len(ids))
-	for _, id := range ids {
-		wanted[id] = nil
-	}
 	endpoints := map[string]bool{}
-	for i := range g.Relations {
-		edge := &g.Relations[i]
-		if _, ok := wanted[edge.ID]; ok {
-			wanted[edge.ID] = edge
+	result := projection{Nodes: []cg.Node{}, Relations: []cg.Relation{}}
+	for _, id := range ids {
+		if edge, ok := g.Graph.SourceRelation(id); ok {
+			result.Relations = append(result.Relations, edge)
 			endpoints[edge.Source], endpoints[edge.Target] = true, true
 		}
 	}
-	view := projection{Nodes: []*cg.Node{}, Relations: []*cg.Relation{}}
-	for _, id := range ids {
-		if edge := wanted[id]; edge != nil {
-			view.Relations = append(view.Relations, edge)
+	for _, id := range slices.Sorted(maps.Keys(endpoints)) {
+		if node, ok := g.Graph.Node(id); ok {
+			result.Nodes = append(result.Nodes, node)
 		}
 	}
-	for i := range g.Nodes {
-		if endpoints[g.Nodes[i].ID] {
-			view.Nodes = append(view.Nodes, &g.Nodes[i])
-		}
-	}
-	writeJSON(w, view)
+	writeJSON(w, result)
 }

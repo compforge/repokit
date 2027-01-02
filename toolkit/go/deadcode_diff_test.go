@@ -176,7 +176,7 @@ func TestDeadcodeReachabilityRequiresBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, node := range graph.Nodes {
+	for _, node := range graph.Graph.Nodes() {
 		if node.Name == "API" {
 			req.Roots = []string{node.ID}
 		}
@@ -230,7 +230,7 @@ func TestDeadcodeScriptReachability(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				for _, node := range graph.Nodes {
+				for _, node := range graph.Graph.Nodes() {
 					if node.Name == "api" {
 						req.Roots = []string{node.QualifiedName}
 					}
@@ -260,7 +260,7 @@ func TestDeadcodeExplicitInitializationRoots(t *testing.T) {
 				t.Fatal(err)
 			}
 			var id, qualifiedName string
-			for _, node := range graph.Nodes {
+			for _, node := range graph.Graph.Nodes() {
 				if node.Name == "registration" {
 					id, qualifiedName = node.ID, node.QualifiedName
 				}

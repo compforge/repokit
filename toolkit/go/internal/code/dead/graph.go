@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"iter"
 	"slices"
 
 	shared "github.com/compforge/codegraph"
@@ -12,9 +13,16 @@ import (
 	"github.com/compforge/repokit/toolkit/go/internal/impact"
 )
 
+type incomingUse struct {
+	Source     string
+	Kind       shared.RelationKind
+	Location   shared.Location
+	Confidence shared.Confidence
+}
+
 type graphIndex struct {
-	incoming   map[string][]int
-	graph      *analysis.GraphSnapshot
+	incoming   map[string][]incomingUse
+	complete   bool
 	gaps       []shared.Diagnostic
 	nodes      map[string]shared.Node
 	declared   map[string]bool
@@ -26,16 +34,24 @@ type graphIndex struct {
 }
 
 func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*graphIndex, error) {
-	d := &graphIndex{incoming: map[string][]int{}, graph: graph, nodes: map[string]shared.Node{}, declared: map[string]bool{}, parent: map[string]string{}, owner: map[string]string{}, next: map[string][]string{}, candidates: []Candidate{}, roots: []Root{}}
+	view := graph.Graph.View()
+	return inspectFacts(ctx, graph, req, view.Nodes(), view.Relations())
+}
+
+func inspectFacts(ctx context.Context, graph *analysis.GraphSnapshot, req Request, nodes iter.Seq[shared.Node], relations iter.Seq[shared.Relation]) (*graphIndex, error) {
+	d := &graphIndex{incoming: map[string][]incomingUse{}, complete: graph.Snapshot.Complete, nodes: map[string]shared.Node{}, declared: map[string]bool{}, parent: map[string]string{}, owner: map[string]string{}, next: map[string][]string{}, candidates: []Candidate{}, roots: []Root{}}
 	// Dead-code risk includes every semantic gap, including dynamic uses.
 	d.gaps = graph.Diagnostics
 	if len(graph.Remarks.Missed) > 0 || len(graph.Remarks.Analysis) > 0 {
 		d.gaps = cganalysis.GraphReport{Diagnostics: graph.Diagnostics, Remarks: graph.Remarks}.Gaps()
 	}
-	for _, node := range graph.Nodes {
+	for node := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		d.nodes[node.ID] = node
 	}
-	for index, edge := range graph.Relations {
+	for edge := range relations {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -59,7 +75,7 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 			if edge.Kind.IsStructural() {
 				continue
 			}
-			d.incoming[edge.Target] = append(d.incoming[edge.Target], index)
+			d.incoming[edge.Target] = append(d.incoming[edge.Target], incomingUse{Source: edge.Source, Kind: edge.Kind, Location: edge.Location, Confidence: edge.Confidence})
 			d.next[edge.Source] = append(d.next[edge.Source], edge.Target)
 		}
 	}
@@ -78,7 +94,7 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 		if err != nil {
 			return nil, err
 		}
-		for _, node := range graph.Nodes {
+		for _, node := range d.nodes {
 			if !d.declared[node.ID] || !declaration(node) || live[node.ID] {
 				continue
 			}
@@ -89,12 +105,16 @@ func inspect(ctx context.Context, graph *analysis.GraphSnapshot, req Request) (*
 			selected = append(selected, node)
 		}
 	} else {
-		var err error
-		selected, err = unreferencedDeclarations(ctx, graph)
-		if err != nil {
-			return nil, err
-		}
-		for _, node := range selected {
+		// +spec=Structural edges and occurrence ownership never count as incoming uses.
+		// +link=repo://docs/code/dead.md#analysis-rules
+		for _, node := range d.nodes {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if !d.declared[node.ID] || !declaration(node) || len(d.incoming[node.ID]) != 0 {
+				continue
+			}
+			selected = append(selected, node)
 			reasons[node.ID] = "unreferenced"
 		}
 	}
@@ -161,7 +181,7 @@ func compareNodes(a, b shared.Node) int {
 func (d *graphIndex) reachabilityRoots(requested []string) (production, tests []string, err error) {
 	roots := map[string]string{}
 	boundaries := 0
-	for _, node := range d.graph.Nodes {
+	for _, node := range d.nodes {
 		if node.Entrypoint || node.Kind == shared.Export {
 			reason := "entrypoint"
 			if node.Kind == shared.Export {
@@ -178,7 +198,7 @@ func (d *graphIndex) reachabilityRoots(requested []string) (production, tests []
 		if node, ok := d.nodes[name]; ok && d.declared[node.ID] {
 			matches = []shared.Node{node}
 		} else {
-			for _, node := range d.graph.Nodes {
+			for _, node := range d.nodes {
 				if d.declared[node.ID] && node.QualifiedName == name {
 					matches = append(matches, node)
 				}
@@ -194,7 +214,7 @@ func (d *graphIndex) reachabilityRoots(requested []string) (production, tests []
 		return nil, nil, fmt.Errorf("unreachable mode requires recognized entrypoints/exports or explicit roots; no application or public API boundary was found")
 	}
 	// +spec=Explicit roots remain production roots even for test-file initializers.
-	for _, node := range d.graph.Nodes {
+	for _, node := range d.nodes {
 		if roots[node.ID] != "" {
 			continue
 		}
@@ -208,7 +228,7 @@ func (d *graphIndex) reachabilityRoots(requested []string) (production, tests []
 			roots[node.ID] = "test"
 		}
 	}
-	for _, node := range d.graph.Nodes {
+	for _, node := range d.nodes {
 		reason, ok := roots[node.ID]
 		if !ok {
 			continue

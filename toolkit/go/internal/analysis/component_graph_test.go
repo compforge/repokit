@@ -43,8 +43,8 @@ func TestComponentDependencyEvidence(t *testing.T) {
 		"client/start.ts":   "import {target} from '../lib/main'; export function run(){ return target() }",
 		"client/other.ts":   "import {run} from './start'; export function other(){return run()}",
 	}, cg.Options{})
-	if len(graph.Components) != 3 || len(graph.ComponentDependencies) != 3 || len(graph.DocumentDependencies) < 2 || len(graph.DirectoryDependencies) != 1 {
-		t.Fatalf("roots %v dependencies %+v files %v dirs %v gaps %v", graph.Components, graph.ComponentDependencies, graph.DocumentDependencies, graph.DirectoryDependencies, graph.Diagnostics)
+	if len(graph.Components) != 3 || len(graph.ComponentDependencies) != 3 || len(graph.Graph.DocumentDependencies()) < 2 || len(graph.Graph.DirectoryDependencies()) != 1 {
+		t.Fatalf("roots %v dependencies %+v files %v dirs %v gaps %v", graph.Components, graph.ComponentDependencies, graph.Graph.DocumentDependencies(), graph.Graph.DirectoryDependencies(), graph.Diagnostics)
 	}
 	for i, kind := range []string{"build", "manifest", "source"} {
 		edge := graph.ComponentDependencies[i]
@@ -76,8 +76,8 @@ func TestProjectionBudget(t *testing.T) {
 		"b.ts": "import {c} from './c'; export function b(){return c()}",
 		"c.ts": "export function c(){return 1}",
 	}, cg.Options{MaxResultRows: 1})
-	if len(graph.DocumentDependencies) != 2 || len(graph.SymbolIDs) < 3 {
-		t.Fatalf("incomplete projection: %v, %v", graph.DocumentDependencies, graph.SymbolIDs)
+	if len(graph.Graph.DocumentDependencies()) != 2 || len(graph.Graph.SymbolIDs()) < 3 {
+		t.Fatalf("incomplete projection: %v, %v", graph.Graph.DocumentDependencies(), graph.Graph.SymbolIDs())
 	}
 }
 
@@ -97,11 +97,11 @@ func TestPackageEntryProjections(t *testing.T) {
 			files[tt.root+"package.json"] = `{"name":"@example/core","exports":{".":"./api/index.js"}}`
 			graph := graphFixture(t, files, cg.Options{})
 			nodes := map[string]cg.Node{}
-			for _, node := range graph.Nodes {
+			for _, node := range graph.Graph.Nodes() {
 				nodes[node.ID] = node
 			}
 			var called bool
-			for _, edge := range graph.Relations {
+			for _, edge := range graph.Graph.Relations() {
 				if edge.Kind == cg.Calls && nodes[edge.Source].Name == "run" && nodes[edge.Target].Name == "work" {
 					target := nodes[edge.Target]
 					called = target.Location != nil && target.Location.Path == tt.root+"impl/work.ts"
@@ -119,8 +119,8 @@ func TestPackageEntryProjections(t *testing.T) {
 				}
 				t.Fatalf("missing dependency %s -> %s: %+v", from, to, edges)
 			}
-			assertDependency(graph.DocumentDependencies, "client/use.ts", tt.root+"impl/work.ts")
-			assertDependency(graph.DirectoryDependencies, "client", tt.root+"impl")
+			assertDependency(graph.Graph.DocumentDependencies(), "client/use.ts", tt.root+"impl/work.ts")
+			assertDependency(graph.Graph.DirectoryDependencies(), "client", tt.root+"impl")
 			if tt.root == "" {
 				if len(graph.ComponentDependencies) != 0 {
 					t.Fatalf("directory leaked into component graph: %+v", graph.ComponentDependencies)
@@ -145,23 +145,23 @@ func TestViewerLocalInitializer(t *testing.T) {
 			t.Fatalf("%s coverage: %+v", level, g.Analysis)
 		}
 		if level == cganalysis.O0 {
-			if len(g.DocumentDependencies) > 0 || len(g.DirectoryDependencies) > 0 {
+			if len(g.Graph.DocumentDependencies()) > 0 || len(g.Graph.DirectoryDependencies()) > 0 {
 				t.Fatal("declarations should not infer dependencies")
 			}
 			continue
 		}
-		if len(g.DocumentDependencies) != 1 || len(g.DirectoryDependencies) != 1 {
-			t.Fatalf("%s dependencies: %v", level, g.DocumentDependencies)
+		if len(g.Graph.DocumentDependencies()) != 1 || len(g.Graph.DirectoryDependencies()) != 1 {
+			t.Fatalf("%s dependencies: %v", level, g.Graph.DocumentDependencies())
 		}
 		names := map[string]string{}
-		for _, node := range g.Nodes {
+		for _, node := range g.Graph.Nodes() {
 			names[node.ID] = node.Name
 			if level == cganalysis.O1 && node.Name == "local" {
 				t.Fatal("ordinary local published as an independent symbol")
 			}
 		}
 		found := false
-		for _, edge := range g.Relations {
+		for _, edge := range g.Graph.Relations() {
 			if edge.Kind == cg.Calls && names[edge.Target] == "work" && (level == cganalysis.O2 || names[edge.Source] == "run") {
 				found = true
 			}
